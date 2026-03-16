@@ -82,9 +82,9 @@ document.addEventListener('DOMContentLoaded', function() {
     const lowBandwidth = !!(window.SitePerformance && window.SitePerformance.isLowBandwidthConnection());
     const canUseVoiceMessages = !isGroupChat && !!window.CHAT_ENABLE_VOICE_MESSAGES;
     const canUseVoiceCalls = !isGroupChat && !!window.CHAT_ENABLE_VOICE_CALLS;
-    const CHAT_POLL_ACTIVE_MS = lowBandwidth ? 4500 : 2500;
-    const CHAT_POLL_HIDDEN_MS = lowBandwidth ? 14000 : 8000;
-    const CHAT_POLL_ERROR_MS = lowBandwidth ? 18000 : 12000;
+    const CHAT_POLL_ACTIVE_MS = lowBandwidth ? 5500 : 3200;
+    const CHAT_POLL_HIDDEN_MS = lowBandwidth ? 18000 : 10000;
+    const CHAT_POLL_ERROR_MS = lowBandwidth ? 22000 : 14000;
     const CALL_AUDIO_SEGMENT_MS = 1200;
     let chatPollTimer = null;
     let chatPollInFlight = false;
@@ -190,6 +190,7 @@ document.addEventListener('DOMContentLoaded', function() {
     function buildFetchUrl(lastTime) {
         const params = new URLSearchParams({
             action: 'fetch',
+            include_meta: '1',
             _: String(Date.now())
         });
         if (isGroupChat) {
@@ -210,6 +211,48 @@ document.addEventListener('DOMContentLoaded', function() {
             _: String(Date.now())
         });
         return 'api?' + params.toString();
+    }
+
+    function normalizeFetchPayload(payload) {
+        if (Array.isArray(payload)) {
+            return {
+                messages: payload,
+                peerLastRead: null,
+                currentCall: undefined
+            };
+        }
+
+        if (!payload || typeof payload !== 'object') {
+            return {
+                messages: [],
+                peerLastRead: null,
+                currentCall: undefined
+            };
+        }
+
+        return {
+            messages: Array.isArray(payload.messages) ? payload.messages : [],
+            peerLastRead: Object.prototype.hasOwnProperty.call(payload, 'peer_last_read')
+                ? Math.max(0, Number(payload.peer_last_read || 0))
+                : null,
+            currentCall: Object.prototype.hasOwnProperty.call(payload, 'current_call')
+                ? (payload.current_call || null)
+                : undefined
+        };
+    }
+
+    async function applyFetchMeta(fetchPayload) {
+        if (isGroupChat || !fetchPayload || typeof fetchPayload !== 'object') {
+            return;
+        }
+
+        if (fetchPayload.peerLastRead !== null) {
+            updateSeenReceipts(fetchPayload.peerLastRead);
+        }
+
+        if (fetchPayload.currentCall !== undefined) {
+            await syncCallState(fetchPayload.currentCall);
+        }
     }
 
     function normalizeCallPayload(call) {
@@ -2887,21 +2930,22 @@ document.addEventListener('DOMContentLoaded', function() {
         const response = await fetch(buildFetchUrl(0), {
             cache: 'no-store'
         });
-        const rows = await response.json();
-        const messages = await decryptRows(rows);
+        const payload = normalizeFetchPayload(await response.json());
+        const messages = await decryptRows(payload.messages);
         chatBox.innerHTML = '';
         lastMsgTime = 0;
         renderedMessageIds = new Set();
         messageLookup = new Map();
         appendMessages(messages, forceScroll);
+        await applyFetchMeta(payload);
     }
 
     async function pollNewMessages() {
         const response = await fetch(buildFetchUrl(lastMsgTime), {
             cache: 'no-store'
         });
-        const rows = await response.json();
-        const messages = await decryptRows(rows);
+        const payload = normalizeFetchPayload(await response.json());
+        const messages = await decryptRows(payload.messages);
 
         let notify = false;
         let notifyMsg = '';
@@ -2916,6 +2960,7 @@ document.addEventListener('DOMContentLoaded', function() {
         });
 
         appendMessages(messages, false);
+        await applyFetchMeta(payload);
 
         if (notify && window.SiteNotifications && window.SiteNotifications.permission() === 'granted') {
             window.SiteNotifications.showNotification('پیام جدید', {
@@ -2965,24 +3010,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
         chatPollInFlight = true;
         try {
-            const results = await Promise.allSettled([
-                pollNewMessages(),
-                isGroupChat ? Promise.resolve() : refreshReadState()
-            ]);
-            const pollResult = results[0];
-            const readStateResult = results[1];
-
-            if (pollResult.status === 'rejected') {
-                throw pollResult.reason;
-            }
-
+            await pollNewMessages();
             clearTransientChatPollError();
-
-            if (!isGroupChat && readStateResult && readStateResult.status === 'rejected') {
-                scheduleChatPoll(currentChatPollInterval(false));
-                return;
-            }
-
             scheduleChatPoll(currentChatPollInterval(false));
         } catch (error) {
             window.ChatCrypto.setStatus('به‌روزرسانی پیام‌ها انجام نشد.', true);
@@ -3871,7 +3900,6 @@ document.addEventListener('DOMContentLoaded', function() {
 
         try {
             await loadAllMessages(true);
-            await refreshReadState();
         } catch (error) {
             window.ChatCrypto.setStatus('بارگذاری پیام‌ها انجام نشد.', true);
         }

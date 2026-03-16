@@ -703,16 +703,115 @@ document.addEventListener('DOMContentLoaded', function() {
 
     const incomingCallUi = createIncomingCallOverlay();
     const lowBandwidth = !!(window.SitePerformance && window.SitePerformance.isLowBandwidthConnection());
-    const incomingVisibleMs = lowBandwidth ? 3000 : 1800;
-    const incomingHiddenMs = lowBandwidth ? 7000 : 5000;
-    const incomingErrorMs = lowBandwidth ? 9000 : 5000;
+    const incomingVisibleIdleMs = lowBandwidth ? 9000 : 5000;
+    const incomingVisibleActiveMs = lowBandwidth ? 3500 : 2200;
+    const incomingHiddenMs = lowBandwidth ? 25000 : 15000;
+    const incomingErrorMs = lowBandwidth ? 22000 : 12000;
+    const incomingLeaderLeaseMs = lowBandwidth ? 26000 : 18000;
+    const incomingStoragePrefix = 'incoming-call-sync:' + String(window.MY_EMAIL || '').trim().toLowerCase();
+    const incomingLeaderKey = incomingStoragePrefix + ':leader';
+    const incomingStateKey = incomingStoragePrefix + ':state';
+    const incomingTabId = 'tab-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+
+    function readLocalJson(key) {
+        try {
+            const raw = window.localStorage.getItem(key);
+            return raw ? JSON.parse(raw) : null;
+        } catch (error) {
+            return null;
+        }
+    }
+
+    function writeLocalJson(key, value) {
+        try {
+            window.localStorage.setItem(key, JSON.stringify(value));
+            return true;
+        } catch (error) {
+            return false;
+        }
+    }
+
+    function removeLocalJson(key) {
+        try {
+            window.localStorage.removeItem(key);
+        } catch (error) {
+        }
+    }
+
+    function currentIncomingCallDelay(hasError) {
+        if (hasError || (window.SitePerformance && window.SitePerformance.isOffline())) {
+            return incomingErrorMs;
+        }
+
+        if (document.hidden) {
+            return incomingHiddenMs;
+        }
+
+        return currentIncomingCallSessionId ? incomingVisibleActiveMs : incomingVisibleIdleMs;
+    }
+
+    function readIncomingCallLeader() {
+        const record = readLocalJson(incomingLeaderKey);
+        return record && typeof record === 'object' ? record : null;
+    }
+
+    function hasIncomingCallLeadership() {
+        const record = readIncomingCallLeader();
+        return !!(
+            record
+            && String(record.tab_id || '') === incomingTabId
+            && Number(record.expires_at || 0) > Date.now()
+        );
+    }
+
+    function claimIncomingCallLeadership(force) {
+        const currentLeader = readIncomingCallLeader();
+        const now = Date.now();
+        const leaderIsActive = currentLeader && Number(currentLeader.expires_at || 0) > now;
+        if (!force && leaderIsActive && String(currentLeader.tab_id || '') !== incomingTabId) {
+            return false;
+        }
+
+        writeLocalJson(incomingLeaderKey, {
+            tab_id: incomingTabId,
+            expires_at: now + incomingLeaderLeaseMs
+        });
+        return true;
+    }
+
+    function refreshIncomingCallLeadership() {
+        if (!hasIncomingCallLeadership()) {
+            return;
+        }
+
+        writeLocalJson(incomingLeaderKey, {
+            tab_id: incomingTabId,
+            expires_at: Date.now() + incomingLeaderLeaseMs
+        });
+    }
+
+    function releaseIncomingCallLeadership() {
+        const record = readIncomingCallLeader();
+        if (!record || String(record.tab_id || '') !== incomingTabId) {
+            return;
+        }
+
+        removeLocalJson(incomingLeaderKey);
+    }
+
+    function broadcastIncomingCallState(call) {
+        writeLocalJson(incomingStateKey, {
+            updated_at: Date.now(),
+            call: call && call.session_id ? call : null
+        });
+    }
 
     function scheduleIncomingCallPoll(delay) {
         if (incomingCallPollTimer) {
             window.clearTimeout(incomingCallPollTimer);
         }
 
-        incomingCallPollTimer = window.setTimeout(runIncomingCallPollCycle, Math.max(500, Number(delay || 0)));
+        incomingCallPollTimer = window.setTimeout(runIncomingCallPollCycle, Math.max(1200, Number(delay || 0)));
     }
 
     function setIncomingCall(call) {
@@ -746,18 +845,27 @@ document.addEventListener('DOMContentLoaded', function() {
             } finally {
                 incomingCallUi.declineButton.disabled = false;
                 setIncomingCall(null);
+                if (hasIncomingCallLeadership()) {
+                    broadcastIncomingCallState(null);
+                }
             }
         };
     }
 
     async function runIncomingCallPollCycle() {
         if (incomingCallPollInFlight) {
-            scheduleIncomingCallPoll(2500);
+            scheduleIncomingCallPoll(currentIncomingCallDelay(false));
+            return;
+        }
+
+        if (!hasIncomingCallLeadership() && !claimIncomingCallLeadership(!document.hidden)) {
+            scheduleIncomingCallPoll(currentIncomingCallDelay(false));
             return;
         }
 
         incomingCallPollInFlight = true;
         try {
+            refreshIncomingCallLeadership();
             const response = await fetch(apiUrl + '?action=incoming_calls&_=' + Date.now(), {
                 cache: 'no-store',
             });
@@ -765,25 +873,60 @@ document.addEventListener('DOMContentLoaded', function() {
                 throw new Error('incoming-calls');
             }
             const payload = await response.json();
-            setIncomingCall(payload && payload.call ? payload.call : null);
-            if (window.SitePerformance && window.SitePerformance.isOffline()) {
-                scheduleIncomingCallPoll(incomingErrorMs);
-                return;
-            }
-
-            scheduleIncomingCallPoll(document.hidden ? incomingHiddenMs : incomingVisibleMs);
+            const nextCall = payload && payload.call ? payload.call : null;
+            setIncomingCall(nextCall);
+            broadcastIncomingCallState(nextCall);
+            scheduleIncomingCallPoll(currentIncomingCallDelay(false));
         } catch (error) {
-            scheduleIncomingCallPoll(incomingErrorMs);
+            scheduleIncomingCallPoll(currentIncomingCallDelay(true));
         } finally {
             incomingCallPollInFlight = false;
         }
     }
 
+    window.addEventListener('storage', function(event) {
+        if (event.key === incomingStateKey && event.newValue) {
+            try {
+                const payload = JSON.parse(event.newValue);
+                setIncomingCall(payload && payload.call ? payload.call : null);
+            } catch (error) {
+            }
+            return;
+        }
+
+        if (event.key === incomingLeaderKey && !hasIncomingCallLeadership() && !document.hidden) {
+            scheduleIncomingCallPoll(1800);
+        }
+    });
+
     document.addEventListener('visibilitychange', function() {
         if (!document.hidden) {
+            claimIncomingCallLeadership(true);
             scheduleIncomingCallPoll(300);
         }
     });
+
+    window.addEventListener('focus', function() {
+        claimIncomingCallLeadership(true);
+        scheduleIncomingCallPoll(300);
+    });
+
+    window.addEventListener('online', function() {
+        scheduleIncomingCallPoll(600);
+    });
+
+    window.addEventListener('beforeunload', function() {
+        releaseIncomingCallLeadership();
+        if (incomingCallPollTimer) {
+            window.clearTimeout(incomingCallPollTimer);
+            incomingCallPollTimer = null;
+        }
+    });
+
+    const savedIncomingCallState = readLocalJson(incomingStateKey);
+    if (savedIncomingCallState && typeof savedIncomingCallState === 'object') {
+        setIncomingCall(savedIncomingCallState.call || null);
+    }
 
     scheduleIncomingCallPoll(400);
 });

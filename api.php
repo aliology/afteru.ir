@@ -1645,6 +1645,7 @@ if ($action === 'fetch') {
         exit;
     }
 
+    $includeMeta = (string) ($_GET['include_meta'] ?? '') === '1';
     $groupId = normalize_group_id($_GET['gid'] ?? '');
     if ($groupId !== '') {
         $group = app_group_record($groupId);
@@ -1721,6 +1722,14 @@ if ($action === 'fetch') {
                 $readMap[$readKey] = $latestSeenTime;
                 return $readMap;
             });
+        }
+
+        if ($includeMeta) {
+            echo json_encode([
+                'ok' => true,
+                'messages' => $result,
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            exit;
         }
 
         echo json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -1849,6 +1858,16 @@ if ($action === 'fetch') {
             $readMap[$cidValue] = $latestSeenTime;
             return $readMap;
         });
+    }
+
+    if ($includeMeta) {
+        echo json_encode([
+            'ok' => true,
+            'messages' => $result,
+            'peer_last_read' => $peerLastRead,
+            'current_call' => app_call_public_payload(app_read_call_state($chatPair)),
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
     }
 
     echo json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
