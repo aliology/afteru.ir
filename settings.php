@@ -17,13 +17,31 @@ $myProfileInitial = app_avatar_initial($myDisplayLabel);
 $profileError = '';
 $passwordError = '';
 $deleteError = '';
+$switchAccountError = '';
 $successMessage = app_flash_pull('settings_notice', '');
 $latestAppUpdateText = app_format_persian_datetime(app_latest_app_update_timestamp());
 $latestAppUpdateParts = $latestAppUpdateText !== '' ? preg_split('/\s+/', trim($latestAppUpdateText), 2) : [];
 $latestAppUpdateDate = $latestAppUpdateParts[0] ?? '';
 $latestAppUpdateTime = $latestAppUpdateParts[1] ?? '';
+$ownerAccountEmail = 'aliologys@gmail.com';
 $adminAccountEmail = 'admin@afteru.ir';
+$switchableAccountEmails = [
+    normalize_email($ownerAccountEmail),
+    normalize_email($adminAccountEmail),
+];
+$normalizedMyEmail = normalize_email($myEmail);
 $isAdminUser = normalize_email($myEmail) === normalize_email($adminAccountEmail);
+$canUseAccountSwitcher = in_array($normalizedMyEmail, $switchableAccountEmails, true);
+$switchTargetEmail = '';
+
+if ($canUseAccountSwitcher) {
+    foreach ($switchableAccountEmails as $candidateEmail) {
+        if ($candidateEmail !== $normalizedMyEmail) {
+            $switchTargetEmail = $candidateEmail;
+            break;
+        }
+    }
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf_or_abort($_POST['csrf_token'] ?? '');
@@ -140,6 +158,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             app_start_session();
             app_flash_set('login_notice', 'حساب کاربری و همه داده‌های مرتبط با آن حذف شد.');
             app_redirect('index');
+        }
+    }
+
+    if ($action === 'switch_account') {
+        if (!$canUseAccountSwitcher || $switchTargetEmail === '') {
+            $switchAccountError = 'امکان جابه‌جایی سریع بین این حساب‌ها برای شما فعال نیست.';
+        } elseif (!app_user_exists($switchTargetEmail, $users)) {
+            $switchAccountError = 'حساب مقصد در سیستم پیدا نشد.';
+        } else {
+            session_regenerate_id(true);
+            $_SESSION['user'] = $switchTargetEmail;
+            $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+            app_flash_set('settings_notice', 'حساب فعال با موفقیت تغییر کرد.');
+            app_redirect('settings');
         }
     }
 }
@@ -271,6 +303,23 @@ if ($isAdminUser) {
             <button type="submit" id="password-submit">ذخیره رمز عبور جدید</button>
         </form>
     </div>
+
+    <?php if ($canUseAccountSwitcher && $switchTargetEmail !== ''): ?>
+        <div class="settings-card">
+            <h2>جابه‌جایی سریع حساب</h2>
+            <div class="settings-muted">این گزینه فقط برای شما فعال است و با یک لمس بین دو حساب شخصی و ادمین جابه‌جا می‌شود.</div>
+            <div class="settings-muted">حساب فعلی: <?=htmlspecialchars($myEmail)?></div>
+            <div class="settings-muted">حساب مقصد: <?=htmlspecialchars($switchTargetEmail)?></div>
+            <form method="POST" class="settings-form">
+                <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
+                <input type="hidden" name="action" value="switch_account">
+                <?php if ($switchAccountError !== ''): ?>
+                    <div class="settings-message error-message"><?=htmlspecialchars($switchAccountError)?></div>
+                <?php endif; ?>
+                <button type="submit">ورود سریع به <?=htmlspecialchars($switchTargetEmail)?></button>
+            </form>
+        </div>
+    <?php endif; ?>
 
     <div class="settings-card">
         <h2>اعلان مرورگر</h2>
