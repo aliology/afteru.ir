@@ -31,6 +31,7 @@ $switchableAccountEmails = [
 ];
 $normalizedMyEmail = normalize_email($myEmail);
 $isAdminUser = normalize_email($myEmail) === normalize_email($adminAccountEmail);
+$canViewWebsiteStats = in_array($normalizedMyEmail, $switchableAccountEmails, true);
 $canUseAccountSwitcher = in_array($normalizedMyEmail, $switchableAccountEmails, true);
 $switchTargetEmail = '';
 
@@ -186,7 +187,7 @@ $myProfileImageUrl = app_user_profile_image_url($myUser);
 $myProfileInitial = app_avatar_initial($myDisplayLabel);
 $websiteUserCount = 0;
 
-if ($isAdminUser) {
+if ($canViewWebsiteStats) {
     foreach ($users as $userRecord) {
         if (normalize_email($userRecord['email'] ?? '') === '') {
             continue;
@@ -327,7 +328,7 @@ if ($isAdminUser) {
         </div>
     </div>
 
-    <?php if ($isAdminUser): ?>
+    <?php if ($canViewWebsiteStats): ?>
         <div class="settings-card">
             <h2>پنل ادمین</h2>
             <div class="settings-admin-stat-label">تعداد کاربران سایت</div>
