@@ -87,10 +87,6 @@ app_close_session_readonly();
     <meta charset="utf-8">
     <title>ورود / ثبت‌نام چت</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;700&display=swap">
     <link rel="stylesheet" href="assets/styles.css?v=<?=filemtime(__DIR__.'/assets/styles.css')?>">
     <link rel="preload" href="assets/crypto.js?v=<?=filemtime(__DIR__.'/assets/crypto.js')?>" as="script">
 </head>
@@ -122,62 +118,10 @@ app_close_session_readonly();
 
     <script src="assets/crypto.js?v=<?=filemtime(__DIR__.'/assets/crypto.js')?>"></script>
     <script>
-        var particlesInteractive = !(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-        var lowBandwidth = !!(
-            navigator.connection
-            && (navigator.connection.saveData || navigator.connection.effectiveType === 'slow-2g' || navigator.connection.effectiveType === '2g')
-        );
-
-        if ('serviceWorker' in navigator && window.isSecureContext) {
-            navigator.serviceWorker.register('/sw.js').catch(function() {
-            });
+        var particlesNode = document.getElementById('particles-js');
+        if (particlesNode) {
+            particlesNode.style.display = 'none';
         }
-
-        function loadParticlesWhenIdle() {
-            function injectParticlesScript() {
-                var script = document.createElement('script');
-                script.src = 'https://cdn.jsdelivr.net/npm/particles.js@2.0.0/particles.min.js';
-                script.async = true;
-                script.onload = function() {
-                    if (typeof window.particlesJS !== 'function') {
-                        return;
-                    }
-
-                    window.particlesJS("particles-js", {
-                      particles: {
-                        number: { value: 50 },
-                        color: { value: "#f3e8ff" },
-                        shape: { type: "circle" },
-                        opacity: { value: 0.4 },
-                        size: { value: 3 },
-                        line_linked: {
-                          enable: true, distance: 150,
-                          color: "#e9d5ff", opacity: 0.3, width: 1
-                        },
-                        move: { enable: true, speed: 1, random: true, out_mode: "out" }
-                      },
-                      interactivity: {
-                        detect_on: "canvas",
-                        events: { onhover: { enable: particlesInteractive, mode: "repulse" }, resize: true },
-                        modes: { repulse: { distance: 80, duration: 0.4 } }
-                      },
-                      retina_detect: true
-                    });
-                };
-                document.head.appendChild(script);
-            }
-
-            if (document.readyState === 'complete') {
-                window.setTimeout(injectParticlesScript, lowBandwidth ? 1400 : 300);
-                return;
-            }
-
-            window.addEventListener('load', function() {
-                window.setTimeout(injectParticlesScript, lowBandwidth ? 1400 : 300);
-            }, { once: true });
-        }
-
-        loadParticlesWhenIdle();
     </script>
 </body>
 </html>

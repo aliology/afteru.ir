@@ -97,7 +97,7 @@ function app_send_security_headers() {
     header('Referrer-Policy: same-origin');
     header("Permissions-Policy: camera=(), microphone=(self), geolocation=()");
 
-    header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com; frame-ancestors 'none'");
+    header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'");
 
     if (app_is_https()) {
         header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
@@ -352,21 +352,14 @@ function app_latest_app_update_timestamp() {
         return $resolvedTimestamp;
     }
 
-    $remoteTimestamp = app_fetch_remote_last_modified_timestamp(app_download_url());
-    if ($remoteTimestamp > 0) {
-        json_write_file($cachePath, [
-            'last_modified' => $remoteTimestamp,
-            'fetched_at' => $now,
-        ]);
-        $resolvedTimestamp = $remoteTimestamp;
-        return $resolvedTimestamp;
-    }
-
     if ($cachedTimestamp > 0) {
         $resolvedTimestamp = $cachedTimestamp;
         return $resolvedTimestamp;
     }
 
+    // Avoid outbound network calls during page rendering.
+    // This timestamp is informational only, so returning a stale-or-empty value is preferable
+    // to blocking the request on a remote HEAD probe.
     $resolvedTimestamp = 0;
     return $resolvedTimestamp;
 }
@@ -1645,7 +1638,16 @@ function app_message_notification_preview($messageRow, $readerEmail) {
     return 'پیام جدید';
 }
 
-function app_recent_thread_items_for_user($myEmail, $users = null, $groups = null) {
+function app_recent_thread_items_cache_path($myEmail) {
+    $myEmail = normalize_email($myEmail);
+    if ($myEmail === '') {
+        return '';
+    }
+
+    return APP_STORAGE_DIR . '/cache/recent-threads-' . md5($myEmail) . '.json';
+}
+
+function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups = null) {
     $myEmail = normalize_email($myEmail);
     if ($myEmail === '') {
         return [];
@@ -1767,6 +1769,34 @@ function app_recent_thread_items_for_user($myEmail, $users = null, $groups = nul
     });
 
     return $threadItems;
+}
+
+function app_recent_thread_items_for_user($myEmail, $users = null, $groups = null) {
+    $myEmail = normalize_email($myEmail);
+    if ($myEmail === '') {
+        return [];
+    }
+
+    $cachePath = app_recent_thread_items_cache_path($myEmail);
+    $cacheTtlSeconds = 6;
+    if ($cachePath !== '' && is_file($cachePath)) {
+        $cachedPayload = json_read_file($cachePath, []);
+        $cachedFetchedAt = max(0, (int) ($cachedPayload['fetched_at'] ?? 0));
+        $cachedItems = $cachedPayload['items'] ?? null;
+        if (is_array($cachedItems) && (time() - $cachedFetchedAt) < $cacheTtlSeconds) {
+            return $cachedItems;
+        }
+    }
+
+    $items = app_build_recent_thread_items_for_user($myEmail, $users, $groups);
+    if ($cachePath !== '') {
+        json_write_file($cachePath, [
+            'fetched_at' => time(),
+            'items' => $items,
+        ]);
+    }
+
+    return $items;
 }
 
 function app_group_member_emails($group) {

@@ -1,5 +1,6 @@
 window.SitePerformance = (function() {
     let deferredParticlesPromise = null;
+    const particlesEnabled = !!(typeof window !== 'undefined' && window.CHAT_ENABLE_PARTICLES === true);
 
     function connectionInfo() {
         if (typeof navigator === 'undefined') {
@@ -41,21 +42,36 @@ window.SitePerformance = (function() {
     }
 
     function ensureParticlesScript() {
+        if (!particlesEnabled) {
+            return Promise.resolve(false);
+        }
+
         if (typeof window !== 'undefined' && typeof window.particlesJS === 'function') {
-            return Promise.resolve();
+            return Promise.resolve(true);
         }
 
         if (!deferredParticlesPromise) {
-            deferredParticlesPromise = loadScript('https://cdn.jsdelivr.net/npm/particles.js@2.0.0/particles.min.js');
+            deferredParticlesPromise = Promise.resolve(false);
         }
 
         return deferredParticlesPromise;
     }
 
     function loadParticlesWhenIdle(elementId, config) {
+        if (!particlesEnabled) {
+            const particlesNode = document.getElementById(String(elementId || 'particles-js'));
+            if (particlesNode) {
+                particlesNode.style.display = 'none';
+            }
+            return;
+        }
+
         function start() {
             ensureParticlesScript()
-                .then(function() {
+                .then(function(loaded) {
+                    if (!loaded) {
+                        return;
+                    }
                     if (typeof window !== 'undefined' && typeof window.particlesJS === 'function') {
                         window.particlesJS(String(elementId || 'particles-js'), config || {});
                     }
@@ -234,8 +250,22 @@ document.addEventListener('DOMContentLoaded', function() {
         return;
     }
 
-    if (window.SiteNotifications && typeof window.SiteNotifications.ensureServiceWorkerRegistration === 'function') {
-        window.SiteNotifications.ensureServiceWorkerRegistration();
+    function registerWhenNeeded() {
+        if (
+            window.SiteNotifications
+            && typeof window.SiteNotifications.ensureServiceWorkerRegistration === 'function'
+            && window.SiteNotifications.permission() === 'granted'
+        ) {
+            window.SiteNotifications.ensureServiceWorkerRegistration();
+        }
+    }
+
+    if (document.readyState === 'complete') {
+        window.setTimeout(registerWhenNeeded, 1200);
+    } else {
+        window.addEventListener('load', function() {
+            window.setTimeout(registerWhenNeeded, 1200);
+        }, { once: true });
     }
 
     navigator.serviceWorker.addEventListener('message', function(event) {
@@ -431,6 +461,10 @@ document.addEventListener('DOMContentLoaded', function() {
     const apiUrl = String(window.API_URL || 'api');
     const myEmail = String(window.MY_EMAIL || '').trim().toLowerCase();
     if (!myEmail) {
+        return;
+    }
+
+    if (window.SiteNotifications.permission() !== 'granted') {
         return;
     }
 
