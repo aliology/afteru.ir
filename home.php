@@ -104,8 +104,11 @@ app_close_session_readonly();
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;700&display=swap">
     <link rel="stylesheet" href="assets/styles.css?v=<?=filemtime(__DIR__.'/assets/styles.css')?>">
+    <link rel="preload" href="assets/site.js?v=<?=filemtime(__DIR__.'/assets/site.js')?>" as="script">
+    <link rel="preload" href="assets/crypto.js?v=<?=filemtime(__DIR__.'/assets/crypto.js')?>" as="script">
 </head>
 <body class="home-page<?= $isEmbeddedApp ? ' app-embedded' : '' ?>">
 <div id="particles-js"></div>

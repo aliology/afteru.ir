@@ -171,6 +171,10 @@ function app_close_session_readonly() {
         return;
     }
 
+    if (empty($_SESSION['csrf_token']) || !is_string($_SESSION['csrf_token'])) {
+        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+    }
+
     session_write_close();
 }
 
@@ -2082,6 +2086,26 @@ function current_user_email() {
     return normalize_email($_SESSION['user'] ?? '');
 }
 
+function app_request_path() {
+    $requestUri = (string) ($_SERVER['REQUEST_URI'] ?? '/');
+    $path = (string) parse_url($requestUri, PHP_URL_PATH);
+    return $path !== '' ? $path : '/';
+}
+
+function app_is_api_request() {
+    $path = strtolower(trim(app_request_path(), '/'));
+    return $path === 'api' || $path === 'api.php';
+}
+
+function app_current_request_uri() {
+    $requestUri = trim((string) ($_SERVER['REQUEST_URI'] ?? '/'));
+    if ($requestUri === '' || $requestUri[0] !== '/') {
+        return '/';
+    }
+
+    return $requestUri;
+}
+
 function require_logged_in_user_or_redirect() {
     $user = current_user_email();
     if ($user === '' || !app_user_exists($user)) {
@@ -2114,6 +2138,17 @@ function csrf_token() {
 function verify_csrf_or_abort($token) {
     $known = $_SESSION['csrf_token'] ?? '';
     if ($known === '' || !is_string($known) || !hash_equals($known, (string) $token)) {
+        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+
+        if (
+            strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'POST'
+            && !app_is_api_request()
+            && !headers_sent()
+        ) {
+            header('Location: ' . app_current_request_uri(), true, 303);
+            exit;
+        }
+
         http_response_code(403);
         exit('CSRF');
     }

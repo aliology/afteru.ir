@@ -6,11 +6,18 @@ self.addEventListener('activate', function(event) {
     event.waitUntil(self.clients.claim());
 });
 
-const STATIC_CACHE = 'afteru-static-v2';
+// Bump version when caching strategy changes so stale entries are evicted.
+const STATIC_CACHE = 'afteru-static-v3';
 
 function isCacheableStaticRequest(url) {
     if (url.origin === self.location.origin) {
         if (url.pathname === '/api' || url.pathname === '/api.php' || url.pathname.startsWith('/api/')) {
+            return false;
+        }
+
+        // styles.css is intentionally never cached — the app always fetches it
+        // fresh so non-tech users automatically see UI updates without clearing cache.
+        if (url.pathname === '/assets/styles.css') {
             return false;
         }
 

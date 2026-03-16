@@ -653,7 +653,9 @@ if ($action === 'profile_image') {
     if (!headers_sent()) {
         header('Content-Type: ' . $image['mime']);
         header('Content-Length: ' . filesize($path));
-        header('Cache-Control: private, no-store, max-age=0');
+        // Profile images are versioned by ?v=uploaded_at timestamp; safe to cache.
+        // When a user updates their avatar the URL changes, forcing a fresh fetch.
+        header('Cache-Control: private, max-age=86400, immutable');
         header('Cross-Origin-Resource-Policy: same-origin');
         header('Content-Disposition: inline');
     }
@@ -724,7 +726,10 @@ if ($action === 'image') {
         }
         header('Content-Type: ' . $image['mime']);
         header('Content-Length: ' . filesize($path));
-        header('Cache-Control: private, no-store, max-age=0');
+        // Images are keyed by unique message ID. The file is auto-deleted after
+        // 12 hours server-side; matching browser cache TTL avoids wasted re-fetches
+        // when scrolling through a conversation multiple times.
+        header('Cache-Control: private, max-age=43200');
         header('Cross-Origin-Resource-Policy: same-origin');
         header('Content-Disposition: ' . ($downloadRequested ? 'attachment' : 'inline') . '; filename="' . $downloadName . '"');
         header("Content-Disposition: " . ($downloadRequested ? 'attachment' : 'inline') . "; filename*=UTF-8''" . rawurlencode($downloadName));
@@ -790,7 +795,10 @@ if ($action === 'voice') {
     if (!headers_sent()) {
         header('Content-Type: ' . $voice['mime']);
         header('Content-Length: ' . filesize($path));
-        header('Cache-Control: private, no-store, max-age=0');
+        // Voice messages are keyed by unique message ID. The file is auto-deleted
+        // after 6 hours server-side; matching browser cache TTL avoids re-fetches
+        // on page reload or when the user opens the chat again.
+        header('Cache-Control: private, max-age=21600');
         header('Cross-Origin-Resource-Policy: same-origin');
         header('Content-Disposition: inline');
     }
@@ -1648,6 +1656,15 @@ if ($action === 'fetch') {
 
         $lastTime = isset($_GET['last']) ? max(0, (int) $_GET['last']) : 0;
         $messages = json_read_file(app_group_storage_path($groupId), []);
+
+        // On the initial page load (last=0) only deliver the most recent 150 messages.
+        // Subsequent incremental polls (last > 0) return only new messages, which are
+        // always a small delta. This prevents sending hundreds of KB of old ciphertext
+        // on every chat open — a major bandwidth saving on slow/unstable connections.
+        if ($lastTime === 0 && count($messages) > 150) {
+            $messages = array_slice($messages, -150);
+        }
+
         $result = [];
         $serverKey = null;
 
@@ -1726,6 +1743,15 @@ if ($action === 'fetch') {
     $lastTime = isset($_GET['last']) ? max(0, (int) $_GET['last']) : 0;
     $filename = conversation_storage_path($chatPair[0], $chatPair[1]);
     $messages = json_read_file($filename, []);
+
+    // On the initial page load (last=0) only deliver the most recent 150 messages.
+    // Subsequent incremental polls (last > 0) return only new messages, which are
+    // always a small delta. This prevents sending hundreds of KB of old ciphertext
+    // on every chat open — a major bandwidth saving on slow/unstable connections.
+    if ($lastTime === 0 && count($messages) > 150) {
+        $messages = array_slice($messages, -150);
+    }
+
     $threadKey = direct_thread_read_key($chatPair[0], $chatPair[1]);
     $visibility = app_chat_visibility_for_thread($myEmail, $threadKey);
     $otherEmail = $myEmail === $chatPair[0] ? $chatPair[1] : $chatPair[0];
