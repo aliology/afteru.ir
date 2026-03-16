@@ -12,14 +12,21 @@ define('APP_SESSION_LIFETIME', 2592000);
 define('APP_SESSION_SAVE_PATH', APP_STORAGE_DIR . '/sessions');
 define('APP_CHAT_VISIBILITY_DIR', APP_STORAGE_DIR . '/visibility');
 define('APP_UPLOAD_DIR', APP_STORAGE_DIR . '/uploads');
+define('APP_VIDEO_DIR', APP_STORAGE_DIR . '/videos');
 define('APP_PROFILE_IMAGE_DIR', APP_STORAGE_DIR . '/profiles');
 define('APP_VOICE_DIR', APP_STORAGE_DIR . '/voices');
 define('APP_CALL_AUDIO_DIR', APP_STORAGE_DIR . '/call-audio');
 define('APP_IMAGE_UPLOAD_MAX_BYTES', 5242880);
+define('APP_VIDEO_UPLOAD_MAX_BYTES', 52428800);
 define('APP_PROFILE_IMAGE_MAX_BYTES', 3145728);
 define('APP_IMAGE_TTL_SECONDS', 43200);
+define('APP_VIDEO_TTL_SECONDS', 43200);
 define('APP_UPLOAD_CLEANUP_INTERVAL', 300);
 define('APP_IMAGE_MAX_DIMENSION', 1920);
+define('APP_VIDEO_MAX_DIMENSION', 1280);
+define('APP_VIDEO_FFMPEG_PRESET', 'veryfast');
+define('APP_VIDEO_FFMPEG_CRF', 30);
+define('APP_VIDEO_AUDIO_BITRATE', '96k');
 define('APP_PROFILE_IMAGE_MAX_DIMENSION', 1024);
 define('APP_IMAGE_JPEG_QUALITY', 82);
 define('APP_IMAGE_WEBP_QUALITY', 80);
@@ -57,6 +64,58 @@ function app_is_https() {
     }
 
     return isset($_SERVER['SERVER_PORT']) && (string) $_SERVER['SERVER_PORT'] === '443';
+}
+
+function app_disabled_php_functions() {
+    static $disabled = null;
+    if ($disabled !== null) {
+        return $disabled;
+    }
+
+    $disabled = array_filter(array_map('trim', explode(',', (string) ini_get('disable_functions'))));
+    return $disabled;
+}
+
+function app_can_call_php_function($name) {
+    return function_exists($name) && !in_array((string) $name, app_disabled_php_functions(), true);
+}
+
+function app_run_process($command, &$combinedOutput = '') {
+    $combinedOutput = '';
+
+    if (app_can_call_php_function('proc_open')) {
+        $descriptors = [
+            0 => ['pipe', 'r'],
+            1 => ['pipe', 'w'],
+            2 => ['pipe', 'w'],
+        ];
+
+        $process = @proc_open($command, $descriptors, $pipes);
+        if (is_resource($process)) {
+            fclose($pipes[0]);
+            $stdout = stream_get_contents($pipes[1]);
+            fclose($pipes[1]);
+            $stderr = stream_get_contents($pipes[2]);
+            fclose($pipes[2]);
+            $exitCode = proc_close($process);
+            $combinedOutput = trim($stdout . "\n" . $stderr);
+            return is_int($exitCode) ? $exitCode : 1;
+        }
+    }
+
+    if (app_can_call_php_function('exec')) {
+        $escaped = [];
+        foreach ((array) $command as $part) {
+            $escaped[] = escapeshellarg((string) $part);
+        }
+        $lines = [];
+        $exitCode = 1;
+        @exec(implode(' ', $escaped) . ' 2>&1', $lines, $exitCode);
+        $combinedOutput = trim(implode("\n", $lines));
+        return $exitCode;
+    }
+
+    return null;
 }
 
 function app_enable_output_compression() {
@@ -255,6 +314,19 @@ function app_flash_pull($key, $default = '') {
 
 function app_user_agent() {
     return (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
+}
+
+function app_video_upload_allowed_emails() {
+    return [
+        'aliologys@gmail.com',
+        'mehrnaznozari7@gmail.com',
+        'admin@afteru.ir',
+    ];
+}
+
+function app_can_user_upload_video($email) {
+    $email = normalize_email($email);
+    return $email !== '' && in_array($email, normalize_email_list(app_video_upload_allowed_emails()), true);
 }
 
 function app_is_embedded_app_request() {
@@ -579,6 +651,71 @@ function app_allowed_image_upload_types() {
     ];
 }
 
+function app_allowed_video_upload_types() {
+    return [
+        'video/mp4' => 'mp4',
+        'video/webm' => 'webm',
+        'video/ogg' => 'ogv',
+        'application/ogg' => 'ogv',
+        'video/quicktime' => 'mov',
+    ];
+}
+
+function app_ffmpeg_binary() {
+    $binary = trim((string) getenv('CHAT_FFMPEG_BIN'));
+    return $binary !== '' ? $binary : 'ffmpeg';
+}
+
+function app_optimize_uploaded_video($sourcePath, $destinationPath) {
+    $sourcePath = (string) $sourcePath;
+    $destinationPath = (string) $destinationPath;
+    if ($sourcePath === '' || $destinationPath === '') {
+        return false;
+    }
+
+    $command = [
+        app_ffmpeg_binary(),
+        '-y',
+        '-i',
+        $sourcePath,
+        '-map',
+        '0:v:0',
+        '-map',
+        '0:a:0?',
+        '-vf',
+        'scale=\'min(' . APP_VIDEO_MAX_DIMENSION . ',iw)\':-2',
+        '-c:v',
+        'libx264',
+        '-preset',
+        APP_VIDEO_FFMPEG_PRESET,
+        '-crf',
+        (string) APP_VIDEO_FFMPEG_CRF,
+        '-pix_fmt',
+        'yuv420p',
+        '-movflags',
+        '+faststart',
+        '-c:a',
+        'aac',
+        '-b:a',
+        APP_VIDEO_AUDIO_BITRATE,
+        '-ac',
+        '2',
+        $destinationPath,
+    ];
+
+    $output = '';
+    $exitCode = app_run_process($command, $output);
+    if ($exitCode !== 0 || !is_file($destinationPath)) {
+        if (is_file($destinationPath)) {
+            @unlink($destinationPath);
+        }
+        return false;
+    }
+
+    @chmod($destinationPath, 0600);
+    return true;
+}
+
 function app_allowed_voice_upload_types() {
     return [
         'audio/webm' => 'webm',
@@ -609,6 +746,7 @@ function app_normalize_upload_token($value) {
 
 function app_cleanup_expired_uploads_if_due() {
     ensure_directory(APP_UPLOAD_DIR);
+    ensure_directory(APP_VIDEO_DIR);
     ensure_directory(APP_VOICE_DIR);
 
     $stampPath = app_upload_cleanup_stamp_path();
@@ -627,6 +765,18 @@ function app_cleanup_expired_uploads_if_due() {
 
         $modifiedAt = @filemtime($path);
         if ($modifiedAt !== false && $modifiedAt <= $ttlCutoff) {
+            @unlink($path);
+        }
+    }
+
+    $videoTtlCutoff = $now - APP_VIDEO_TTL_SECONDS;
+    foreach (glob(APP_VIDEO_DIR . '/*.*') ?: [] as $path) {
+        if (!is_file($path)) {
+            continue;
+        }
+
+        $modifiedAt = @filemtime($path);
+        if ($modifiedAt !== false && $modifiedAt <= $videoTtlCutoff) {
             @unlink($path);
         }
     }
@@ -723,6 +873,97 @@ function app_message_image_is_available($image, $readerEmail = '') {
     }
 
     return is_file(app_message_image_path($image));
+}
+
+function app_normalize_message_video($video) {
+    if (!is_array($video)) {
+        return null;
+    }
+
+    $allowedTypes = app_allowed_video_upload_types();
+    $token = app_normalize_upload_token($video['token'] ?? '');
+    $mime = strtolower(trim((string) ($video['mime'] ?? '')));
+    $ext = strtolower(trim((string) ($video['ext'] ?? '')));
+    $size = max(0, (int) ($video['size'] ?? 0));
+    $uploadedAt = max(0, (int) ($video['uploaded_at'] ?? 0));
+    $expiresAt = max(0, (int) ($video['expires_at'] ?? 0));
+    $readers = normalize_email_list($video['readers'] ?? []);
+
+    if (
+        $token === '' ||
+        !isset($allowedTypes[$mime]) ||
+        $allowedTypes[$mime] !== $ext ||
+        $size <= 0 ||
+        $size > APP_VIDEO_UPLOAD_MAX_BYTES ||
+        $uploadedAt <= 0 ||
+        $expiresAt <= $uploadedAt ||
+        empty($readers)
+    ) {
+        return null;
+    }
+
+    return [
+        'token' => $token,
+        'mime' => $mime,
+        'ext' => $ext,
+        'size' => $size,
+        'uploaded_at' => $uploadedAt,
+        'expires_at' => $expiresAt,
+        'readers' => $readers,
+    ];
+}
+
+function app_message_video_path($video) {
+    $video = app_normalize_message_video($video);
+    if ($video === null) {
+        return '';
+    }
+
+    return APP_VIDEO_DIR . '/' . $video['token'] . '.' . $video['ext'];
+}
+
+function app_message_video_download_name($video) {
+    $video = app_normalize_message_video($video);
+    if ($video === null) {
+        return '';
+    }
+
+    return substr($video['token'], 0, 8) . '.' . $video['ext'];
+}
+
+function app_message_video_is_visible_to($video, $readerEmail) {
+    $video = app_normalize_message_video($video);
+    $readerEmail = normalize_email($readerEmail);
+    if ($video === null || $readerEmail === '') {
+        return false;
+    }
+
+    return in_array($readerEmail, $video['readers'], true);
+}
+
+function app_delete_message_video_file($video) {
+    $path = app_message_video_path($video);
+    if ($path !== '' && is_file($path)) {
+        @unlink($path);
+    }
+}
+
+function app_message_video_is_available($video, $readerEmail = '') {
+    $video = app_normalize_message_video($video);
+    if ($video === null) {
+        return false;
+    }
+
+    if ($readerEmail !== '' && !app_message_video_is_visible_to($video, $readerEmail)) {
+        return false;
+    }
+
+    if ($video['expires_at'] <= time()) {
+        app_delete_message_video_file($video);
+        return false;
+    }
+
+    return is_file(app_message_video_path($video));
 }
 
 function app_gif_is_animated($path) {
@@ -1089,6 +1330,75 @@ function app_store_uploaded_image($file, $readers) {
         'size' => (int) $storedSize,
         'uploaded_at' => $uploadedAt,
         'expires_at' => $uploadedAt + APP_IMAGE_TTL_SECONDS,
+        'readers' => $readers,
+    ];
+}
+
+function app_store_uploaded_video($file, $readers) {
+    $readers = normalize_email_list($readers);
+    if (!is_array($file) || empty($readers)) {
+        return null;
+    }
+
+    $error = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+    if ($error === UPLOAD_ERR_NO_FILE) {
+        return null;
+    }
+
+    if ($error !== UPLOAD_ERR_OK) {
+        throw new RuntimeException('آپلود ویدیو انجام نشد.');
+    }
+
+    $size = max(0, (int) ($file['size'] ?? 0));
+    if ($size <= 0 || $size > APP_VIDEO_UPLOAD_MAX_BYTES) {
+        throw new RuntimeException('حجم ویدیو بیشتر از حد مجاز است.');
+    }
+
+    $tmpName = (string) ($file['tmp_name'] ?? '');
+    if ($tmpName === '' || !is_uploaded_file($tmpName)) {
+        throw new RuntimeException('فایل ویدیو معتبر نیست.');
+    }
+
+    $allowedTypes = app_allowed_video_upload_types();
+    $mime = app_resolve_uploaded_mime($file, $allowedTypes);
+    if ($mime === '') {
+        throw new RuntimeException('فرمت ویدیو پشتیبانی نمی‌شود.');
+    }
+
+    ensure_directory(APP_VIDEO_DIR);
+    $token = bin2hex(random_bytes(16));
+    $ext = 'mp4';
+    $mime = 'video/mp4';
+    $path = APP_VIDEO_DIR . '/' . $token . '.' . $ext;
+
+    if (!app_optimize_uploaded_video($tmpName, $path)) {
+        $mime = app_resolve_uploaded_mime($file, $allowedTypes);
+        if ($mime === '') {
+            throw new RuntimeException('فرمت ویدیو پشتیبانی نمی‌شود.');
+        }
+
+        $ext = $allowedTypes[$mime];
+        $path = APP_VIDEO_DIR . '/' . $token . '.' . $ext;
+        if (!move_uploaded_file($tmpName, $path)) {
+            throw new RuntimeException('ذخیره ویدیو انجام نشد.');
+        }
+        @chmod($path, 0600);
+    }
+
+    $storedSize = @filesize($path);
+    if ($storedSize === false || $storedSize <= 0 || $storedSize > APP_VIDEO_UPLOAD_MAX_BYTES) {
+        @unlink($path);
+        throw new RuntimeException('ذخیره ویدیو انجام نشد.');
+    }
+
+    $uploadedAt = time();
+    return [
+        'token' => $token,
+        'mime' => $mime,
+        'ext' => $ext,
+        'size' => (int) $storedSize,
+        'uploaded_at' => $uploadedAt,
+        'expires_at' => $uploadedAt + APP_VIDEO_TTL_SECONDS,
         'readers' => $readers,
     ];
 }
@@ -1621,6 +1931,11 @@ function app_message_notification_preview($messageRow, $readerEmail) {
         return 'تصویر';
     }
 
+    $video = app_normalize_message_video($messageRow['video'] ?? null);
+    if ($video !== null && app_message_video_is_visible_to($video, $readerEmail)) {
+        return 'ویدیو';
+    }
+
     $voice = app_normalize_message_voice($messageRow['voice'] ?? null);
     if ($voice !== null && app_message_voice_is_visible_to($voice, $readerEmail)) {
         return 'پیام صوتی';
@@ -1976,6 +2291,7 @@ function app_delete_direct_chats_for_user($email, $users = null) {
         }
         $messages = json_read_file($path, []);
         app_delete_images_from_messages($messages);
+        app_delete_videos_from_messages($messages);
         app_delete_voices_from_messages($messages);
         @unlink($path);
     }
@@ -2009,6 +2325,7 @@ function app_delete_or_rewrite_groups_for_user($email) {
         foreach ((is_array($messages) ? $messages : []) as $messageRow) {
             if (normalize_email($messageRow['from'] ?? '') === $email) {
                 app_delete_message_image_file($messageRow['image'] ?? null);
+                app_delete_message_video_file($messageRow['video'] ?? null);
                 app_delete_message_voice_file($messageRow['voice'] ?? null);
                 continue;
             }
@@ -2024,6 +2341,7 @@ function app_delete_or_rewrite_groups_for_user($email) {
 
         if (count($members) < 2) {
             app_delete_images_from_messages($keptMessages);
+            app_delete_videos_from_messages($keptMessages);
             app_delete_voices_from_messages($keptMessages);
             app_delete_file_if_exists($groupPath);
             continue;
@@ -2503,6 +2821,41 @@ function app_append_image_fields_to_row($row, $messageRow, $messageId, $queryPar
     return $row;
 }
 
+function app_append_video_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail) {
+    $row = is_array($row) ? $row : [];
+    $video = app_normalize_message_video($messageRow['video'] ?? null);
+    if ($video === null || !app_message_video_is_visible_to($video, $readerEmail)) {
+        return $row;
+    }
+
+    if (app_message_video_is_available($video, $readerEmail)) {
+        $params = is_array($queryParams) ? $queryParams : [];
+        $urlParams = ['action' => 'video', 'mid' => $messageId];
+        $downloadParams = ['action' => 'video', 'mid' => $messageId, 'download' => '1', 'name' => app_message_video_download_name($video)];
+        $groupId = normalize_group_id($params['gid'] ?? '');
+        if ($groupId !== '') {
+            $urlParams['gid'] = $groupId;
+            $downloadParams['gid'] = $groupId;
+        } else {
+            $cid = trim((string) ($params['cid'] ?? ''));
+            if ($cid !== '') {
+                $urlParams['cid'] = $cid;
+                $downloadParams['cid'] = $cid;
+            }
+        }
+        $row['video_url'] = app_url('api', $urlParams);
+        $row['video_download_url'] = app_url('api', $downloadParams);
+        $row['video_download_name'] = app_message_video_download_name($video);
+        $row['video_expires_at'] = $video['expires_at'];
+        $row['video_mime'] = $video['mime'];
+        return $row;
+    }
+
+    $row['video_expired'] = true;
+    $row['video_expires_at'] = $video['expires_at'];
+    return $row;
+}
+
 function app_append_voice_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail) {
     $row = is_array($row) ? $row : [];
     $voice = app_normalize_message_voice($messageRow['voice'] ?? null);
@@ -2547,11 +2900,13 @@ function app_append_reply_fields_to_row($row, $messageRow) {
 function app_append_attachment_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail) {
     $row = app_append_reply_fields_to_row($row, $messageRow);
     $row = app_append_image_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail);
+    $row = app_append_video_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail);
     return app_append_voice_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail);
 }
 
 function app_message_has_media_attachment($messageRow) {
     return app_normalize_message_image(is_array($messageRow) ? ($messageRow['image'] ?? null) : null) !== null
+        || app_normalize_message_video(is_array($messageRow) ? ($messageRow['video'] ?? null) : null) !== null
         || app_normalize_message_voice(is_array($messageRow) ? ($messageRow['voice'] ?? null) : null) !== null;
 }
 
@@ -2575,6 +2930,18 @@ function app_delete_voices_from_messages($messages) {
     foreach ($messages as $messageRow) {
         if (is_array($messageRow)) {
             app_delete_message_voice_file($messageRow['voice'] ?? null);
+        }
+    }
+}
+
+function app_delete_videos_from_messages($messages) {
+    if (!is_array($messages)) {
+        return;
+    }
+
+    foreach ($messages as $messageRow) {
+        if (is_array($messageRow)) {
+            app_delete_message_video_file($messageRow['video'] ?? null);
         }
     }
 }

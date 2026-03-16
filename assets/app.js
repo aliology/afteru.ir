@@ -12,7 +12,9 @@ document.addEventListener('DOMContentLoaded', function() {
     const stickerCloseButton = document.getElementById('chat-sticker-close');
     const attachmentPreview = document.getElementById('chat-attachment-preview');
     const attachmentThumb = document.getElementById('chat-attachment-thumb');
+    const attachmentVideo = document.getElementById('chat-attachment-video');
     const attachmentName = document.getElementById('chat-attachment-name');
+    const attachmentNote = document.getElementById('chat-attachment-note');
     const attachmentRemoveButton = document.getElementById('chat-attachment-remove');
     const editBar = document.getElementById('chat-edit-bar');
     const editLabel = document.getElementById('chat-edit-label');
@@ -55,6 +57,7 @@ document.addEventListener('DOMContentLoaded', function() {
     let replyingToMessage = null;
     let longPressTimer = null;
     let selectedImageFile = null;
+    let selectedVideoFile = null;
     let selectedImagePreviewUrl = '';
     let peerLastReadTime = 0;
     const initialThreadLastRead = Math.max(0, Number(window.THREAD_LAST_READ_BEFORE_OPEN || 0));
@@ -80,6 +83,7 @@ document.addEventListener('DOMContentLoaded', function() {
     let recordingTicker = null;
     let markedVoicePlaybackIds = new Set();
     const lowBandwidth = !!(window.SitePerformance && window.SitePerformance.isLowBandwidthConnection());
+    const canUploadVideo = !!window.CHAT_ENABLE_VIDEO_UPLOADS;
     const canUseVoiceMessages = !isGroupChat && !!window.CHAT_ENABLE_VOICE_MESSAGES;
     const canUseVoiceCalls = !isGroupChat && !!window.CHAT_ENABLE_VOICE_CALLS;
     const CHAT_POLL_ACTIVE_MS = lowBandwidth ? 5500 : 3200;
@@ -826,10 +830,54 @@ document.addEventListener('DOMContentLoaded', function() {
         return String(msgInput.value || '').trim();
     }
 
+    function selectedAttachmentFile() {
+        return selectedImageFile || selectedVideoFile || null;
+    }
+
+    function hasSelectedAttachment() {
+        return !!selectedAttachmentFile();
+    }
+
+    function looksLikeVideoFile(file) {
+        if (!file) {
+            return false;
+        }
+
+        const mimeType = String(file.type || '').toLowerCase();
+        const fileName = String(file.name || '').toLowerCase();
+        return mimeType.indexOf('video/') === 0
+            || mimeType === 'application/ogg'
+            || /\.(mp4|webm|ogv|ogg|mov)$/i.test(fileName);
+    }
+
+    function formatUploadLimit(bytes) {
+        const megabytes = Math.max(0, Number(bytes || 0)) / (1024 * 1024);
+        if (megabytes <= 0) {
+            return 'نامشخص';
+        }
+        if (Math.round(megabytes) === megabytes) {
+            return String(Math.round(megabytes)) + 'MB';
+        }
+        return megabytes.toFixed(1) + 'MB';
+    }
+
+    function attachmentLimitNoteText() {
+        const parts = [
+            'حداکثر تصویر: ' + formatUploadLimit(window.CHAT_IMAGE_MAX_BYTES || 0)
+        ];
+
+        if (canUploadVideo) {
+            parts.push('حداکثر ویدیو: ' + formatUploadLimit(window.CHAT_VIDEO_MAX_BYTES || 0));
+        }
+
+        parts.push('فایل پس از ۱۲ ساعت از سرور حذف می‌شود.');
+        return parts.join(' | ');
+    }
+
     function canUseStickers() {
         return chatReady
             && !editingMessageId
-            && !selectedImageFile
+            && !hasSelectedAttachment()
             && !isPreparingImage
             && !isSubmittingMessage
             && !isUploadingImage
@@ -857,7 +905,7 @@ document.addEventListener('DOMContentLoaded', function() {
         return canUseVoiceMessages
             && chatReady
             && !editingMessageId
-            && !selectedImageFile
+            && !hasSelectedAttachment()
             && selectedMessageText() === ''
             && !isPreparingImage
             && !isSubmittingMessage
@@ -925,6 +973,20 @@ document.addEventListener('DOMContentLoaded', function() {
                 toastTimer = null;
             }, duration);
         }
+    }
+
+    function configureVideoPlaybackNode(videoNode) {
+        if (!videoNode) {
+            return videoNode;
+        }
+
+        videoNode.setAttribute('controlsList', 'noplaybackrate noremoteplayback');
+        videoNode.setAttribute('disablePictureInPicture', '');
+        videoNode.disablePictureInPicture = true;
+        if ('disableRemotePlayback' in videoNode) {
+            videoNode.disableRemotePlayback = true;
+        }
+        return videoNode;
     }
 
     function revokeAttachmentPreviewUrl() {
@@ -1282,8 +1344,9 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
-    function clearSelectedImage() {
+    function clearSelectedAttachment() {
         selectedImageFile = null;
+        selectedVideoFile = null;
         revokeAttachmentPreviewUrl();
         if (imageInput) {
             imageInput.value = '';
@@ -1293,35 +1356,70 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         if (attachmentThumb) {
             attachmentThumb.removeAttribute('src');
+            attachmentThumb.hidden = true;
+        }
+        if (attachmentVideo) {
+            attachmentVideo.removeAttribute('src');
+            attachmentVideo.load();
+            attachmentVideo.hidden = true;
         }
         if (attachmentName) {
             attachmentName.textContent = '';
+        }
+        if (attachmentNote) {
+            attachmentNote.textContent = attachmentLimitNoteText();
         }
         updateSendButtonMode();
         syncComposerStateClasses();
     }
 
-    function showSelectedImage(file) {
+    function showSelectedAttachment(file) {
         if (!file) {
-            clearSelectedImage();
+            clearSelectedAttachment();
             return;
         }
 
         closeStickerPicker();
-        selectedImageFile = file;
+        selectedImageFile = looksLikeVideoFile(file) ? null : file;
+        selectedVideoFile = selectedImageFile ? null : file;
         revokeAttachmentPreviewUrl();
         selectedImagePreviewUrl = URL.createObjectURL(file);
 
         if (attachmentThumb) {
-            attachmentThumb.src = selectedImagePreviewUrl;
+            if (selectedImageFile) {
+                attachmentThumb.src = selectedImagePreviewUrl;
+                attachmentThumb.hidden = false;
+            } else {
+                attachmentThumb.removeAttribute('src');
+                attachmentThumb.hidden = true;
+            }
+        }
+        if (attachmentVideo) {
+            if (selectedVideoFile) {
+                attachmentVideo.src = selectedImagePreviewUrl;
+                attachmentVideo.hidden = false;
+                attachmentVideo.load();
+            } else {
+                attachmentVideo.removeAttribute('src');
+                attachmentVideo.load();
+                attachmentVideo.hidden = true;
+            }
         }
         if (attachmentName) {
-            attachmentName.textContent = file.name || 'تصویر انتخاب‌شده';
+            attachmentName.textContent = file.name || (selectedVideoFile ? 'ویدیوی انتخاب‌شده' : 'تصویر انتخاب‌شده');
+        }
+        if (attachmentNote) {
+            attachmentNote.textContent = attachmentLimitNoteText();
         }
         if (attachmentPreview) {
             attachmentPreview.hidden = false;
         }
-        showPageToast('تصویر برای ارسال آماده شد. بعد از دیدن پیش‌نمایش، دکمه ارسال را بزنید و تا پایان ارسال صبر کنید.', 5000);
+        showPageToast(
+            selectedVideoFile
+                ? 'ویدیو برای ارسال آماده شد. بعد از دیدن پیش‌نمایش، دکمه ارسال را بزنید و تا پایان ارسال صبر کنید.'
+                : 'تصویر برای ارسال آماده شد. بعد از دیدن پیش‌نمایش، دکمه ارسال را بزنید و تا پایان ارسال صبر کنید.',
+            5000
+        );
         updateSendButtonMode();
         syncComposerStateClasses();
     }
@@ -1967,18 +2065,29 @@ document.addEventListener('DOMContentLoaded', function() {
         const bubble = document.createElement('div');
         bubble.className = 'chat-bubble';
 
-        const imageFrame = document.createElement('div');
-        imageFrame.className = 'chat-message-upload-frame';
+        const mediaFrame = document.createElement('div');
+        mediaFrame.className = 'chat-message-upload-frame';
 
-        const imageNode = document.createElement('img');
-        imageNode.className = 'chat-image';
-        imageNode.src = previewUrl;
-        imageNode.alt = 'تصویر در حال ارسال';
-        imageFrame.appendChild(imageNode);
+        if (looksLikeVideoFile(file)) {
+            const videoNode = document.createElement('video');
+            videoNode.className = 'chat-video';
+            videoNode.src = previewUrl;
+            videoNode.controls = true;
+            videoNode.preload = 'metadata';
+            videoNode.playsInline = true;
+            configureVideoPlaybackNode(videoNode);
+            mediaFrame.appendChild(videoNode);
+        } else {
+            const imageNode = document.createElement('img');
+            imageNode.className = 'chat-image';
+            imageNode.src = previewUrl;
+            imageNode.alt = 'تصویر در حال ارسال';
+            mediaFrame.appendChild(imageNode);
+        }
 
         const progress = buildUploadProgressNode();
-        imageFrame.appendChild(progress.node);
-        bubble.appendChild(imageFrame);
+        mediaFrame.appendChild(progress.node);
+        bubble.appendChild(mediaFrame);
 
         if (text) {
             const textNode = document.createElement('div');
@@ -2095,20 +2204,24 @@ document.addEventListener('DOMContentLoaded', function() {
         if (message.text) {
             return String(message.text);
         }
-        if (message.imageUrl && message.voiceUrl) {
-            return 'تصویر و پیام صوتی';
-        }
+        const parts = [];
         if (message.imageUrl) {
-            return 'تصویر';
+            parts.push('تصویر');
+        } else if (message.imageExpired) {
+            parts.push('تصویر منقضی‌شده');
         }
-        if (message.imageExpired) {
-            return 'تصویر منقضی‌شده';
+        if (message.videoUrl) {
+            parts.push('ویدیو');
+        } else if (message.videoExpired) {
+            parts.push('ویدیوی منقضی‌شده');
         }
         if (message.voiceUrl) {
-            return 'پیام صوتی';
+            parts.push('پیام صوتی');
+        } else if (message.voiceExpired) {
+            parts.push('پیام صوتی منقضی‌شده');
         }
-        if (message.voiceExpired) {
-            return 'پیام صوتی منقضی‌شده';
+        if (parts.length > 0) {
+            return parts.join(' و ');
         }
         return 'پیام در دسترس نیست.';
     }
@@ -2125,6 +2238,8 @@ document.addEventListener('DOMContentLoaded', function() {
             text: String(message.text || ''),
             imageUrl: String(message.imageUrl || ''),
             imageExpired: !!message.imageExpired,
+            videoUrl: String(message.videoUrl || ''),
+            videoExpired: !!message.videoExpired,
             voiceUrl: String(message.voiceUrl || ''),
             voiceExpired: !!message.voiceExpired
         });
@@ -2166,6 +2281,8 @@ document.addEventListener('DOMContentLoaded', function() {
             text: String(message.text || ''),
             imageUrl: String(message.imageUrl || ''),
             imageExpired: !!message.imageExpired,
+            videoUrl: String(message.videoUrl || ''),
+            videoExpired: !!message.videoExpired,
             voiceUrl: String(message.voiceUrl || ''),
             voiceExpired: !!message.voiceExpired
         };
@@ -2239,7 +2356,7 @@ document.addEventListener('DOMContentLoaded', function() {
         editingMessageId = String(message.id);
         editLabel.textContent = 'ویرایش پیام';
         editBar.hidden = false;
-        clearSelectedImage();
+        clearSelectedAttachment();
         if (imageInput) {
             imageInput.disabled = true;
         }
@@ -2742,6 +2859,28 @@ document.addEventListener('DOMContentLoaded', function() {
         return voiceCard;
     }
 
+    function buildVideoMessageNode(message) {
+        if (!message || (!message.videoUrl && !message.videoExpired)) {
+            return null;
+        }
+
+        if (message.videoExpired) {
+            const expiredNode = document.createElement('div');
+            expiredNode.className = 'chat-video-expired';
+            expiredNode.textContent = 'این ویدیو منقضی شده است.';
+            return expiredNode;
+        }
+
+        const videoNode = document.createElement('video');
+        videoNode.className = 'chat-video';
+        videoNode.controls = true;
+        videoNode.preload = 'metadata';
+        videoNode.playsInline = true;
+        videoNode.src = message.videoUrl;
+        configureVideoPlaybackNode(videoNode);
+        return videoNode;
+    }
+
     chatBox.addEventListener('scroll', function() {
         keepAutoScroll = isAtBottom();
     });
@@ -2826,6 +2965,11 @@ document.addEventListener('DOMContentLoaded', function() {
                     bubble.appendChild(imageExpiredNode);
                 }
 
+                const videoNode = buildVideoMessageNode(m);
+                if (videoNode) {
+                    bubble.appendChild(videoNode);
+                }
+
                 const voiceNode = buildVoiceMessageNode(m);
                 if (voiceNode) {
                     bubble.appendChild(voiceNode);
@@ -2835,6 +2979,8 @@ document.addEventListener('DOMContentLoaded', function() {
                     const textNode = document.createElement('div');
                     const isEmojiOnly = !m.imageUrl
                         && !m.imageExpired
+                        && !m.videoUrl
+                        && !m.videoExpired
                         && !m.voiceUrl
                         && !m.voiceExpired
                         && isEmojiOnlyMessage(m.text);
@@ -2862,6 +3008,8 @@ document.addEventListener('DOMContentLoaded', function() {
                     text: m.text || '',
                     imageUrl: m.imageUrl || '',
                     imageExpired: !!m.imageExpired,
+                    videoUrl: m.videoUrl || '',
+                    videoExpired: !!m.videoExpired,
                     voiceUrl: m.voiceUrl || '',
                     voiceExpired: !!m.voiceExpired,
                     canDelete: !!m.canDelete,
@@ -2913,6 +3061,10 @@ document.addEventListener('DOMContentLoaded', function() {
                 imageDownloadUrl: row.image_download_url || '',
                 imageDownloadName: row.image_download_name || '',
                 imageExpired: !!row.image_expired,
+                videoUrl: row.video_url || '',
+                videoDownloadUrl: row.video_download_url || '',
+                videoDownloadName: row.video_download_name || '',
+                videoExpired: !!row.video_expired,
                 voiceUrl: row.voice_url || '',
                 voiceMime: row.voice_mime || '',
                 voiceDurationMs: Number(row.voice_duration_ms || 0),
@@ -2954,7 +3106,11 @@ document.addEventListener('DOMContentLoaded', function() {
         messages.forEach(function(message) {
             if (message.from !== window.MY_EMAIL && !chatWindowFocused) {
                 notify = true;
-                notifyMsg = message.text || (message.imageUrl ? 'تصویر' : 'پیام جدید');
+                notifyMsg = message.text
+                    || (message.imageUrl || message.imageExpired ? 'تصویر' : '')
+                    || (message.videoUrl || message.videoExpired ? 'ویدیو' : '')
+                    || (message.voiceUrl || message.voiceExpired ? 'پیام صوتی' : '')
+                    || 'پیام جدید';
                 notifySender = window.EMAIL_NAME_MAP[message.from] || message.from;
             }
         });
@@ -3408,10 +3564,35 @@ document.addEventListener('DOMContentLoaded', function() {
 
         const maxBytes = Number(window.CHAT_IMAGE_MAX_BYTES || 0);
         if (maxBytes > 0 && Number(file.size || 0) > maxBytes) {
-            return 'حجم تصویر بیشتر از حد مجاز است.';
+            return 'حجم تصویر بیشتر از حد مجاز است. حداکثر ' + formatUploadLimit(maxBytes) + '.';
         }
 
         return '';
+    }
+
+    function validateSelectedVideo(file) {
+        if (!file) {
+            return 'ویدیویی انتخاب نشده است.';
+        }
+
+        if (!canUploadVideo) {
+            return 'ارسال ویدیو برای این حساب فعال نیست.';
+        }
+
+        if (!looksLikeVideoFile(file)) {
+            return 'فایل انتخاب‌شده ویدیوی معتبر نیست.';
+        }
+
+        const maxBytes = Math.max(0, Number(window.CHAT_VIDEO_MAX_BYTES || 0));
+        if (maxBytes > 0 && Number(file.size || 0) > maxBytes) {
+            return 'حجم ویدیو بیشتر از حد مجاز است. حداکثر ' + formatUploadLimit(maxBytes) + '.';
+        }
+
+        return '';
+    }
+
+    function validateSelectedAttachment(file) {
+        return looksLikeVideoFile(file) ? validateSelectedVideo(file) : validateSelectedImage(file);
     }
 
     msgInput.addEventListener('input', function() {
@@ -3430,14 +3611,19 @@ document.addEventListener('DOMContentLoaded', function() {
         imageInput.addEventListener('change', async function() {
             const file = imageInput.files && imageInput.files[0] ? imageInput.files[0] : null;
             if (!file) {
-                clearSelectedImage();
+                clearSelectedAttachment();
                 return;
             }
 
-            const imageError = validateSelectedImage(file);
-            if (imageError) {
-                clearSelectedImage();
-                window.ChatCrypto.setStatus(imageError, true);
+            const attachmentError = validateSelectedAttachment(file);
+            if (attachmentError) {
+                clearSelectedAttachment();
+                window.ChatCrypto.setStatus(attachmentError, true);
+                return;
+            }
+
+            if (looksLikeVideoFile(file)) {
+                showSelectedAttachment(file);
                 return;
             }
 
@@ -3446,9 +3632,9 @@ document.addEventListener('DOMContentLoaded', function() {
             showPageToast('در حال بهینه‌سازی تصویر برای کاهش مصرف اینترنت و فشار سرور...', 5000);
             try {
                 const optimizedFile = await optimizeImageForUpload(file);
-                showSelectedImage(optimizedFile);
+                showSelectedAttachment(optimizedFile);
             } catch (error) {
-                clearSelectedImage();
+                clearSelectedAttachment();
                 window.ChatCrypto.setStatus(error.message || 'آماده‌سازی تصویر انجام نشد.', true);
             } finally {
                 isPreparingImage = false;
@@ -3459,7 +3645,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     if (attachmentRemoveButton) {
         attachmentRemoveButton.addEventListener('click', function() {
-            clearSelectedImage();
+            clearSelectedAttachment();
         });
     }
 
@@ -3720,17 +3906,18 @@ document.addEventListener('DOMContentLoaded', function() {
         e.preventDefault();
         closeStickerPicker();
         const messageText = selectedMessageText();
-        const imageFileToSend = selectedImageFile;
-        if (!chatReady || isUploadingImage || isUploadingVoice || isPreparingImage || isSubmittingMessage || isRecordingVoice || isVoiceCapturePending || (!messageText && !imageFileToSend)) {
+        const attachmentFileToSend = selectedAttachmentFile();
+        const isVideoAttachment = looksLikeVideoFile(attachmentFileToSend);
+        if (!chatReady || isUploadingImage || isUploadingVoice || isPreparingImage || isSubmittingMessage || isRecordingVoice || isVoiceCapturePending || (!messageText && !attachmentFileToSend)) {
             return;
         }
 
         isSubmittingMessage = true;
         msgInput.value = '';
         autoResize();
-        setComposerEnabled(true, imageFileToSend ? 'در حال آماده‌سازی ارسال...' : 'در حال ارسال پیام...');
-        if (imageFileToSend) {
-            clearSelectedImage();
+        setComposerEnabled(true, attachmentFileToSend ? 'در حال آماده‌سازی ارسال...' : 'در حال ارسال پیام...');
+        if (attachmentFileToSend) {
+            clearSelectedAttachment();
         }
 
         try {
@@ -3772,12 +3959,16 @@ document.addEventListener('DOMContentLoaded', function() {
                 body.set('reply_to_id', String(replyingToMessage.id));
             }
 
-            if (imageFileToSend) {
-                const imageError = validateSelectedImage(imageFileToSend);
-                if (imageError) {
-                    throw new Error(imageError);
+            if (attachmentFileToSend) {
+                const attachmentError = validateSelectedAttachment(attachmentFileToSend);
+                if (attachmentError) {
+                    throw new Error(attachmentError);
                 }
-                body.set('image', imageFileToSend);
+                if (isVideoAttachment) {
+                    body.set('video', attachmentFileToSend);
+                } else {
+                    body.set('image', attachmentFileToSend);
+                }
             }
 
             if (isGroupChat) {
@@ -3803,15 +3994,20 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
             }
 
-            if (imageFileToSend) {
+            if (attachmentFileToSend) {
                 isUploadingImage = true;
-                setComposerEnabled(true, 'در حال ارسال تصویر...');
-                const pendingMessage = createPendingUploadMessage(imageFileToSend, messageText);
-                showPageToast('در حال آپلود و ارسال تصویر. لطفا تا پایان ارسال صبر کنید.', 5000);
+                setComposerEnabled(true, isVideoAttachment ? 'در حال ارسال ویدیو...' : 'در حال ارسال تصویر...');
+                const pendingMessage = createPendingUploadMessage(attachmentFileToSend, messageText);
+                showPageToast(
+                    isVideoAttachment
+                        ? 'در حال آپلود و ارسال ویدیو. لطفا تا پایان ارسال صبر کنید.'
+                        : 'در حال آپلود و ارسال تصویر. لطفا تا پایان ارسال صبر کنید.',
+                    5000
+                );
 
                 const response = await sendWithUploadProgress(body, function(progressValue) {
                     pendingMessage.setProgress(progressValue);
-                }, 'ارسال تصویر انجام نشد.', 'ارسال تصویر لغو شد.');
+                }, isVideoAttachment ? 'ارسال ویدیو انجام نشد.' : 'ارسال تصویر انجام نشد.', isVideoAttachment ? 'ارسال ویدیو لغو شد.' : 'ارسال تصویر لغو شد.');
                 const payload = await parseJsonResponseOrThrow(response, 'ارسال پیام انجام نشد.');
                 if (payload && payload.message) {
                     const messages = await decryptRows([payload.message]);
@@ -3847,8 +4043,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 msgInput.value = messageText;
                 autoResize();
             }
-            if (imageFileToSend && !selectedImageFile) {
-                showSelectedImage(imageFileToSend);
+            if (attachmentFileToSend && !selectedAttachmentFile()) {
+                showSelectedAttachment(attachmentFileToSend);
             }
             setComposerEnabled(true, chatReady ? 'پیام خود را بنویسید...' : 'در حال آماده‌سازی رمزنگاری...');
             focusComposerInput();

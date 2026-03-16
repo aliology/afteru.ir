@@ -9,6 +9,7 @@ $groupNotice = '';
 
 $groupId = normalize_group_id($_GET['gid'] ?? '');
 $chatType = $groupId !== '' ? 'group' : 'direct';
+$canUploadVideo = app_can_user_upload_video($myEmail);
 
 if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf_or_abort($_POST['csrf_token'] ?? '');
@@ -199,6 +200,7 @@ if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $groupMessages = json_read_file(app_group_storage_path($groupId), []);
             app_delete_images_from_messages($groupMessages);
+            app_delete_videos_from_messages($groupMessages);
             app_delete_voices_from_messages($groupMessages);
 
             json_update_file(APP_GROUPS_FILE, [], function ($groups) use ($groupId) {
@@ -330,11 +332,12 @@ app_close_session_readonly();
         <span class="chat-top-title"><?=htmlspecialchars($threadTitle)?></span>
         <span class="chat-top-status" id="crypto-status">در حال آماده‌سازی رمزنگاری...</span>
         <details class="site-notice">
-            <summary class="site-notice-summary">اطلاعیه (آخرین آپدیت: ۱۴۰۴/۱۲/۲۴ ساعت ۲۳:۴۹)</summary>
+            <summary class="site-notice-summary">اطلاعیه (آخرین آپدیت: ۱۴۰۴/۱۲/۲۵ ساعت ۲۱:۰۶)</summary>
             <div class="site-notice-panel">
                 <div class="site-notice-action-row">
                     <a href="<?=htmlspecialchars(app_url('chat', ['cid' => build_cid($myEmail, 'admin@afteru.ir')]))?>" class="site-notice-download-button site-notice-admin-button">ارتباط با ادمین</a>
                 </div>
+                <p class="site-notice-text"><strong>زیرساخت سایت امروز برای اینترنت‌های ضعیف و اتصال‌های کم‌سرعت بهینه‌سازی شد. امیدوارم عملکرد سایت بهبود یافته باشد. در صورت مشاهده هرگونه مشکل، لطفاً از طریق دکمه بالا اطلاع دهید.</strong></p>
                 <p class="site-notice-text">
                     نسخه اپلیکیشن را به‌روز نگه دارید تا از آخرین امکانات سایت استفاده کنید
                     <?php if ($latestAppUpdateDate !== ''): ?>
@@ -352,7 +355,7 @@ app_close_session_readonly();
                 </div>
                 <ul class="site-notice-list">
                     <li>همه پیام‌ها شامل متن، تصویر و پیام صوتی برای امنیت بیشتر شما در ۳ مرحله رمزنگاری می‌شوند.</li>
-                    <li>تمام تصاویر و پیام‌های صوتی پس از ۱۲ ساعت به‌صورت خودکار حذف می‌شوند. با توجه به هزینه‌های بالای نگهداری سرور و برای حفظ پایداری و رایگان ماندن سرویس، لازم است بخشی از منابع هر ۱۲ ساعت آزاد شود.</li>
+                    <li>تمام تصاویر و پیام‌های صوتی پس از ۱۲ ساعت به‌صورت خودکار حذف می‌شوند. این کار برای آزادسازی منابع سرور و حفظ پایداری و رایگان ماندن سرویس انجام می‌شود.</li>
                     <li>برای افزودن یا تغییر عکس پروفایل، از صفحه تنظیمات حساب استفاده کنید.</li>
                     <li>اعلان‌ها به سایت و اپلیکیشن اضافه شده‌اند. برای دریافت آن‌ها، از صفحه تنظیمات حساب اعلان مرورگر را فعال کنید.</li>
                 </ul>
@@ -475,11 +478,18 @@ app_close_session_readonly();
         </div>
         <div class="chat-attachment-preview" id="chat-attachment-preview" hidden>
             <img src="" alt="" class="chat-attachment-thumb" id="chat-attachment-thumb">
+            <video class="chat-attachment-thumb chat-attachment-video" id="chat-attachment-video" muted playsinline hidden></video>
             <div class="chat-attachment-meta">
                 <span class="chat-attachment-name" id="chat-attachment-name"></span>
-                <span class="chat-attachment-note">تصویر پس از ۱۲ ساعت از سرور حذف می‌شود.</span>
+                <span class="chat-attachment-note" id="chat-attachment-note">
+                    حداکثر تصویر: <?=htmlspecialchars((string) round(APP_IMAGE_UPLOAD_MAX_BYTES / 1048576))?>MB
+                    <?php if ($canUploadVideo): ?>
+                        | حداکثر ویدیو: <?=htmlspecialchars((string) round(APP_VIDEO_UPLOAD_MAX_BYTES / 1048576))?>MB
+                    <?php endif; ?>
+                    | فایل پس از ۱۲ ساعت از سرور حذف می‌شود.
+                </span>
             </div>
-            <button type="button" class="chat-attachment-remove" id="chat-attachment-remove" aria-label="حذف تصویر">×</button>
+            <button type="button" class="chat-attachment-remove" id="chat-attachment-remove" aria-label="حذف فایل">×</button>
         </div>
         <div class="chat-sticker-backdrop" id="chat-sticker-backdrop" hidden></div>
         <div class="chat-sticker-picker" id="chat-sticker-picker" hidden>
@@ -491,14 +501,14 @@ app_close_session_readonly();
             <div class="chat-sticker-grid" id="chat-sticker-grid"></div>
         </div>
         <div id="chat-bar">
-            <input type="file" id="image-input" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+            <input type="file" id="image-input" accept="<?=htmlspecialchars($canUploadVideo ? 'image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/ogg,video/quicktime' : 'image/jpeg,image/png,image/webp,image/gif')?>" hidden>
             <button type="button" id="chat-sticker-button" class="chat-attach-button chat-sticker-button" title="افزودن ایموجی" aria-label="افزودن ایموجی">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20Zm-3.25-12a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5Zm6.5 0a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5ZM8.8 14.8a1 1 0 1 0-1.6 1.2A6.16 6.16 0 0 0 12 18.3c1.92 0 3.71-.87 4.8-2.3a1 1 0 1 0-1.6-1.2A4.14 4.14 0 0 1 12 16.3a4.14 4.14 0 0 1-3.2-1.5Z"/>
                 </svg>
             </button>
             <textarea id="msg" placeholder="پیام خود را بنویسید..." rows="1"></textarea>
-            <button type="button" id="attach-image-button" class="chat-attach-button" title="افزودن تصویر" aria-label="افزودن تصویر">
+            <button type="button" id="attach-image-button" class="chat-attach-button" title="<?=htmlspecialchars($canUploadVideo ? 'افزودن تصویر یا ویدیو' : 'افزودن تصویر')?>" aria-label="<?=htmlspecialchars($canUploadVideo ? 'افزودن تصویر یا ویدیو' : 'افزودن تصویر')?>">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M16.5 6.5v8.75a4.25 4.25 0 1 1-8.5 0v-9.5a2.75 2.75 0 1 1 5.5 0v8.5a1.25 1.25 0 1 1-2.5 0V7.5h1.5v6.75a.25.25 0 1 0 .5 0v-8.5a1.25 1.25 0 1 0-2.5 0v9.5a2.75 2.75 0 1 0 5.5 0V6.5h1.5z"/>
                 </svg>
@@ -525,6 +535,8 @@ window.API_URL = <?=json_encode(app_url('api'), JSON_UNESCAPED_UNICODE | JSON_HE
 window.MY_EMAIL = "<?=htmlspecialchars($myEmail)?>";
 window.EMAIL_NAME_MAP = <?=json_encode($emailMap, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
 window.CHAT_IMAGE_MAX_BYTES = <?=json_encode(APP_IMAGE_UPLOAD_MAX_BYTES)?>;
+window.CHAT_ENABLE_VIDEO_UPLOADS = <?=json_encode($canUploadVideo)?>;
+window.CHAT_VIDEO_MAX_BYTES = <?=json_encode(APP_VIDEO_UPLOAD_MAX_BYTES)?>;
 window.CHAT_IMAGE_OPTIMIZE_CONFIG = <?=json_encode([
     'maxDimension' => APP_IMAGE_MAX_DIMENSION,
     'jpegQuality' => APP_IMAGE_JPEG_QUALITY / 100,

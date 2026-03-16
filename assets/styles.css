@@ -553,7 +553,9 @@ body.home-page #particles-js {
 
 .site-notice-panel {
     height: 0;
-    overflow: hidden;
+    overflow-x: hidden;
+    overflow-y: auto;
+    max-height: min(58vh, 420px);
     padding: 0 18px;
     background: rgba(127, 29, 29, 0.96);
     color: #fff6f6;
@@ -562,6 +564,9 @@ body.home-page #particles-js {
     box-shadow: 0 18px 30px rgba(15, 23, 42, 0.22);
     opacity: 0;
     transform: translateY(-10px);
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-gutter: stable;
     transition: height 0.3s ease, padding 0.3s ease, opacity 0.22s ease, transform 0.3s ease;
 }
 
@@ -1879,6 +1884,10 @@ body.chat-page::before {
     flex: 0 0 auto;
 }
 
+.chat-page .chat-attachment-video {
+    background: rgba(15, 31, 51, 0.24);
+}
+
 .chat-page .chat-attachment-meta {
     display: flex;
     flex-direction: column;
@@ -2570,6 +2579,25 @@ body.chat-page::before {
 }
 
 .chat-page .chat-image-expired {
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: rgba(15, 31, 51, 0.08);
+    color: #4b5563;
+    font-size: 0.88rem;
+}
+
+.chat-page .chat-video {
+    display: block;
+    width: min(100%, 320px);
+    max-width: 100%;
+    max-height: 360px;
+    border-radius: 14px;
+    margin-top: 4px;
+    background: rgba(15, 31, 51, 0.12);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+}
+
+.chat-page .chat-video-expired {
     padding: 12px 14px;
     border-radius: 14px;
     background: rgba(15, 31, 51, 0.08);

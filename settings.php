@@ -216,11 +216,13 @@ if ($canViewWebsiteStats) {
     </div>
     <span id="crypto-status" style="font-size:0.9rem; opacity:0.95;">برای تغییر رمز عبور، در صورت نیاز کلیدها اینجا آماده می‌شوند.</span>
     <details class="site-notice">
-        <summary class="site-notice-summary">اطلاعیه (آخرین آپدیت: ۱۴۰۴/۱۲/۲۴ ساعت ۲۳:۴۹)</summary>
+        <summary class="site-notice-summary">اطلاعیه (آخرین آپدیت: ۱۴۰۴/۱۲/۲۵ ساعت ۲۱:۰۶)</summary>
         <div class="site-notice-panel">
             <div class="site-notice-action-row">
                 <a href="<?=htmlspecialchars(app_url('chat', ['cid' => build_cid($myEmail, 'admin@afteru.ir')]))?>" class="site-notice-download-button site-notice-admin-button">ارتباط با ادمین</a>
             </div>
+            <p class="site-notice-text"><strong>زیرساخت سایت امروز برای اینترنت‌های ضعیف و اتصال‌های کم‌سرعت بهینه‌سازی شد. امیدوارم عملکرد سایت بهبود یافته باشد. در صورت مشاهده هرگونه مشکل، لطفاً از طریق دکمه بالا اطلاع دهید.
+</strong></p>
             <p class="site-notice-text">
                 نسخه اپلیکیشن را به‌روز نگه دارید تا از آخرین امکانات سایت استفاده کنید
                 <?php if ($latestAppUpdateDate !== ''): ?>
@@ -238,7 +240,7 @@ if ($canViewWebsiteStats) {
             </div>
             <ul class="site-notice-list">
                 <li>همه پیام‌ها شامل متن، تصویر و پیام صوتی برای امنیت بیشتر شما در ۳ مرحله رمزنگاری می‌شوند.</li>
-                <li>تمام تصاویر و پیام‌های صوتی پس از ۱۲ ساعت به‌صورت خودکار حذف می‌شوند. با توجه به هزینه‌های بالای نگهداری سرور و برای حفظ پایداری و رایگان ماندن سرویس، لازم است بخشی از منابع هر ۱۲ ساعت آزاد شود.</li>
+                <li>تمام تصاویر و پیام‌های صوتی پس از ۱۲ ساعت به‌صورت خودکار حذف می‌شوند. این کار برای آزادسازی منابع سرور و حفظ پایداری و رایگان ماندن سرویس انجام می‌شود.</li>
                 <li>برای افزودن یا تغییر عکس پروفایل، از صفحه تنظیمات حساب استفاده کنید.</li>
                 <li>اعلان‌ها به سایت و اپلیکیشن اضافه شده‌اند. برای دریافت آن‌ها، از صفحه تنظیمات حساب اعلان مرورگر را فعال کنید.</li>
             </ul>

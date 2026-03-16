@@ -738,6 +738,78 @@ if ($action === 'image') {
     exit;
 }
 
+if ($action === 'video') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        http_response_code(405);
+        exit('METHOD');
+    }
+
+    $messageId = normalize_message_id($_GET['mid'] ?? '');
+    if ($messageId === '') {
+        http_response_code(400);
+        exit('MESSAGE');
+    }
+    $groupId = normalize_group_id($_GET['gid'] ?? '');
+    $downloadRequested = ($_GET['download'] ?? '') === '1';
+
+    if ($groupId !== '') {
+        $group = app_group_record($groupId);
+        if (!is_array($group) || !app_group_has_member($group, $myEmail)) {
+            http_response_code(403);
+            exit('DENIED');
+        }
+
+        $messageRow = app_find_message_row_by_id(json_read_file(app_group_storage_path($groupId), []), $messageId);
+        $video = is_array($messageRow) ? app_normalize_message_video($messageRow['video'] ?? null) : null;
+        if ($video === null || !app_message_video_is_available($video, $myEmail)) {
+            http_response_code(404);
+            exit('VIDEO');
+        }
+    } else {
+        $chatPair = normalize_chat_pair_from_cid($_GET['cid'] ?? '');
+        if ($chatPair === null || !in_array($myEmail, $chatPair, true)) {
+            http_response_code(403);
+            exit('DENIED');
+        }
+
+        if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+            http_response_code(404);
+            exit('CHAT');
+        }
+
+        $messageRow = app_find_message_row_by_id(json_read_file(conversation_storage_path($chatPair[0], $chatPair[1]), []), $messageId);
+        $video = is_array($messageRow) ? app_normalize_message_video($messageRow['video'] ?? null) : null;
+        if ($video === null || !app_message_video_is_available($video, $myEmail)) {
+            http_response_code(404);
+            exit('VIDEO');
+        }
+    }
+
+    $path = app_message_video_path($video);
+    if ($path === '' || !is_file($path)) {
+        http_response_code(404);
+        exit('VIDEO');
+    }
+
+    app_send_security_headers();
+    app_send_no_cache_headers();
+    if (!headers_sent()) {
+        $downloadName = app_message_video_download_name($video);
+        $requestedName = trim((string) ($_GET['name'] ?? ''));
+        if ($requestedName !== '' && preg_match('/^[a-z0-9._-]{1,64}$/i', $requestedName) === 1) {
+            $downloadName = $requestedName;
+        }
+        header('Content-Type: ' . $video['mime']);
+        header('Content-Length: ' . filesize($path));
+        header('Cache-Control: private, max-age=43200');
+        header('Cross-Origin-Resource-Policy: same-origin');
+        header('Content-Disposition: ' . ($downloadRequested ? 'attachment' : 'inline') . '; filename="' . $downloadName . '"');
+        header("Content-Disposition: " . ($downloadRequested ? 'attachment' : 'inline') . "; filename*=UTF-8''" . rawurlencode($downloadName));
+    }
+    readfile($path);
+    exit;
+}
+
 if ($action === 'voice') {
     if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
         http_response_code(405);
@@ -844,12 +916,26 @@ if ($action === 'send') {
             }
         }
 
+        $video = null;
+        if (isset($_FILES['video']) && (int) ($_FILES['video']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            if (!app_can_user_upload_video($myEmail)) {
+                http_response_code(403);
+                exit('ارسال ویدیو برای این حساب فعال نیست.');
+            }
+            try {
+                $video = app_store_uploaded_video($_FILES['video'], $participants);
+            } catch (RuntimeException $exception) {
+                http_response_code(400);
+                exit($exception->getMessage());
+            }
+        }
+
         if (isset($_FILES['voice']) && (int) ($_FILES['voice']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
             http_response_code(400);
             exit('ارسال پیام صوتی فعلاً فقط در چت خصوصی فعال است.');
         }
 
-        if ($payload === null && $legacyMessage === null && $image === null) {
+        if ($payload === null && $legacyMessage === null && $image === null && $video === null) {
             http_response_code(400);
             exit('PAYLOAD');
         }
@@ -860,7 +946,7 @@ if ($action === 'send') {
         $filename = app_group_storage_path($groupId);
         $existingMessages = json_read_file($filename, []);
         $replyToId = app_resolve_reply_to_message_id($existingMessages, $_POST['reply_to_id'] ?? '');
-        json_update_file($filename, [], function ($messages) use ($myEmail, $payload, $legacyMessage, $image, $timestamp, $messageId, $replyToId, &$storedMessage) {
+        json_update_file($filename, [], function ($messages) use ($myEmail, $payload, $legacyMessage, $image, $video, $timestamp, $messageId, $replyToId, &$storedMessage) {
             $messages = is_array($messages) ? $messages : [];
             if ($payload !== null) {
                 $storedMessage = [
@@ -873,6 +959,7 @@ if ($action === 'send') {
                     'time' => $timestamp,
                     'reply_to_id' => $replyToId,
                     'image' => $image,
+                    'video' => $video,
                     'voice' => null,
                 ];
             } else {
@@ -884,6 +971,7 @@ if ($action === 'send') {
                     'time' => $timestamp,
                     'reply_to_id' => $replyToId,
                     'image' => $image,
+                    'video' => $video,
                     'voice' => null,
                 ];
             }
@@ -953,6 +1041,20 @@ if ($action === 'send') {
         }
     }
 
+    $video = null;
+    if (isset($_FILES['video']) && (int) ($_FILES['video']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+        if (!app_can_user_upload_video($myEmail)) {
+            http_response_code(403);
+            exit('ارسال ویدیو برای این حساب فعال نیست.');
+        }
+        try {
+            $video = app_store_uploaded_video($_FILES['video'], $chatPair);
+        } catch (RuntimeException $exception) {
+            http_response_code(400);
+            exit($exception->getMessage());
+        }
+    }
+
     $voice = null;
     if (isset($_FILES['voice']) && (int) ($_FILES['voice']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
         try {
@@ -968,12 +1070,12 @@ if ($action === 'send') {
         }
     }
 
-    if ($voice !== null && ($payload !== null || $legacyMessage !== null || $image !== null)) {
+    if ($voice !== null && ($payload !== null || $legacyMessage !== null || $image !== null || $video !== null)) {
         http_response_code(400);
-        exit('پیام صوتی باید بدون متن یا تصویر ارسال شود.');
+        exit('پیام صوتی باید بدون متن، تصویر یا ویدیو ارسال شود.');
     }
 
-    if ($payload === null && $legacyMessage === null && $image === null && $voice === null) {
+    if ($payload === null && $legacyMessage === null && $image === null && $video === null && $voice === null) {
         http_response_code(400);
         exit('PAYLOAD');
     }
@@ -984,7 +1086,7 @@ if ($action === 'send') {
     $filename = conversation_storage_path($chatPair[0], $chatPair[1]);
     $existingMessages = json_read_file($filename, []);
     $replyToId = app_resolve_reply_to_message_id($existingMessages, $_POST['reply_to_id'] ?? '');
-    json_update_file($filename, [], function ($messages) use ($myEmail, $payload, $legacyMessage, $image, $voice, $timestamp, $messageId, $replyToId, &$storedMessage) {
+    json_update_file($filename, [], function ($messages) use ($myEmail, $payload, $legacyMessage, $image, $video, $voice, $timestamp, $messageId, $replyToId, &$storedMessage) {
         $messages = is_array($messages) ? $messages : [];
         if ($payload !== null) {
             $storedMessage = [
@@ -997,6 +1099,7 @@ if ($action === 'send') {
                 'time' => $timestamp,
                 'reply_to_id' => $replyToId,
                 'image' => $image,
+                'video' => $video,
                 'voice' => $voice,
             ];
         } else {
@@ -1008,6 +1111,7 @@ if ($action === 'send') {
                 'time' => $timestamp,
                 'reply_to_id' => $replyToId,
                 'image' => $image,
+                'video' => $video,
                 'voice' => $voice,
             ];
         }
