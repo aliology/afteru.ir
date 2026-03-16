@@ -1,0 +1,486 @@
+<?php
+require_once __DIR__ . '/bootstrap.php';
+
+app_bootstrap_session();
+$myEmail = require_logged_in_user_or_redirect();
+$users = app_users();
+$myUser = app_user_record($myEmail, $users);
+if (!is_array($myUser)) {
+    destroy_session();
+    app_redirect('index');
+}
+
+$nameValue = normalize_name($myUser['name'] ?? '');
+$myDisplayLabel = $nameValue !== '' ? $nameValue : $myEmail;
+$myProfileImageUrl = app_user_profile_image_url($myUser);
+$myProfileInitial = app_avatar_initial($myDisplayLabel);
+$profileError = '';
+$passwordError = '';
+$deleteError = '';
+$successMessage = app_flash_pull('settings_notice', '');
+$latestAppUpdateText = app_format_persian_datetime(app_latest_app_update_timestamp());
+$latestAppUpdateParts = $latestAppUpdateText !== '' ? preg_split('/\s+/', trim($latestAppUpdateText), 2) : [];
+$latestAppUpdateDate = $latestAppUpdateParts[0] ?? '';
+$latestAppUpdateTime = $latestAppUpdateParts[1] ?? '';
+$adminAccountEmail = 'admin@afteru.ir';
+$isAdminUser = normalize_email($myEmail) === normalize_email($adminAccountEmail);
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    verify_csrf_or_abort($_POST['csrf_token'] ?? '');
+    $action = (string) ($_POST['action'] ?? '');
+
+    if ($action === 'profile') {
+        $newName = normalize_name($_POST['name'] ?? '');
+        $newProfileImage = null;
+        $previousProfileImage = null;
+        $updated = false;
+
+        try {
+            $newProfileImage = app_store_uploaded_profile_image($_FILES['profile_picture'] ?? null);
+        } catch (RuntimeException $error) {
+            $profileError = $error->getMessage();
+        }
+
+        if ($profileError === '') {
+            json_update_file(APP_USERS_FILE, [], function ($storedUsers) use ($myEmail, $newName, $newProfileImage, &$previousProfileImage, &$updated) {
+                $storedUsers = is_array($storedUsers) ? $storedUsers : [];
+                foreach ($storedUsers as &$user) {
+                    if (normalize_email($user['email'] ?? '') !== $myEmail) {
+                        continue;
+                    }
+
+                    if ($newName === '') {
+                        unset($user['name']);
+                    } else {
+                        $user['name'] = $newName;
+                    }
+
+                    $previousProfileImage = $user['profile_image'] ?? null;
+                    if ($newProfileImage !== null) {
+                        $user['profile_image'] = $newProfileImage;
+                    }
+
+                    $updated = true;
+                    return $storedUsers;
+                }
+                unset($user);
+
+                return $storedUsers;
+            });
+
+            if ($newProfileImage !== null && !$updated) {
+                app_delete_profile_image_file($newProfileImage);
+            }
+
+            if ($updated) {
+                if ($newProfileImage !== null) {
+                    app_delete_profile_image_file($previousProfileImage);
+                }
+
+                app_flash_set('settings_notice', 'پروفایل با موفقیت بروزرسانی شد.');
+                app_redirect('settings');
+            }
+        }
+    }
+
+    if ($action === 'password') {
+        $currentPassword = (string) ($_POST['current_password'] ?? '');
+        $newPassword = (string) ($_POST['new_password'] ?? '');
+        $confirmPassword = (string) ($_POST['confirm_password'] ?? '');
+        $privateKeyBox = app_validate_private_key_box(app_json_decode_object($_POST['private_key_box'] ?? ''));
+        $hasCryptoKeys = app_validate_private_key_box($myUser['private_key_box'] ?? null) !== null;
+
+        if ($currentPassword === '' || $newPassword === '' || $confirmPassword === '') {
+            $passwordError = 'لطفاً همه فیلدهای رمز عبور را تکمیل کنید.';
+        } elseif (!isset($myUser['password']) || !is_string($myUser['password']) || !password_verify($currentPassword, $myUser['password'])) {
+            $passwordError = 'رمز عبور فعلی اشتباه است.';
+        } elseif (strlen($newPassword) > 255) {
+            $passwordError = 'رمز عبور جدید نامعتبر است.';
+        } elseif ($newPassword !== $confirmPassword) {
+            $passwordError = 'تکرار رمز عبور جدید با آن مطابقت ندارد.';
+        } elseif ($hasCryptoKeys && $privateKeyBox === null) {
+            $passwordError = 'برای تغییر رمز عبور، کلید خصوصی باید با رمز جدید بازبسته شود. صفحه را دوباره تلاش کنید.';
+        } else {
+            json_update_file(APP_USERS_FILE, [], function ($storedUsers) use ($myEmail, $newPassword, $privateKeyBox, $hasCryptoKeys) {
+                $storedUsers = is_array($storedUsers) ? $storedUsers : [];
+                foreach ($storedUsers as &$user) {
+                    if (normalize_email($user['email'] ?? '') !== $myEmail) {
+                        continue;
+                    }
+
+                    $user['password'] = password_hash($newPassword, PASSWORD_DEFAULT);
+                    if ($hasCryptoKeys && $privateKeyBox !== null) {
+                        $user['private_key_box'] = $privateKeyBox;
+                    }
+                    return $storedUsers;
+                }
+                unset($user);
+
+                return $storedUsers;
+            });
+
+            app_flash_set('settings_notice', 'رمز عبور با موفقیت بروزرسانی شد.');
+            app_redirect('settings');
+        }
+    }
+
+    if ($action === 'delete_account') {
+        $deletePassword = (string) ($_POST['delete_password'] ?? '');
+        $deleteConfirmed = (string) ($_POST['delete_confirm'] ?? '') === 'yes';
+
+        if ($deletePassword === '') {
+            $deleteError = 'برای حذف حساب، رمز عبور خود را وارد کنید.';
+        } elseif (!$deleteConfirmed) {
+            $deleteError = 'برای حذف حساب باید تأیید نهایی انجام شود.';
+        } elseif (!isset($myUser['password']) || !is_string($myUser['password']) || !password_verify($deletePassword, $myUser['password'])) {
+            $deleteError = 'رمز عبور واردشده اشتباه است.';
+        } else {
+            app_delete_account_fully($myEmail, $users);
+            destroy_session();
+            app_start_session();
+            app_flash_set('login_notice', 'حساب کاربری و همه داده‌های مرتبط با آن حذف شد.');
+            app_redirect('index');
+        }
+    }
+}
+
+app_close_session_readonly();
+
+$users = app_users();
+$myUser = app_user_record($myEmail, $users);
+$nameValue = normalize_name($myUser['name'] ?? '');
+$myDisplayLabel = $nameValue !== '' ? $nameValue : $myEmail;
+$myProfileImageUrl = app_user_profile_image_url($myUser);
+$myProfileInitial = app_avatar_initial($myDisplayLabel);
+$websiteUserCount = 0;
+
+if ($isAdminUser) {
+    foreach ($users as $userRecord) {
+        if (normalize_email($userRecord['email'] ?? '') === '') {
+            continue;
+        }
+        $websiteUserCount++;
+    }
+}
+?>
+<!DOCTYPE html>
+<html lang="fa" class="home-page">
+<head>
+    <meta charset="utf-8">
+    <title>تنظیمات حساب</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;700&display=swap">
+    <link rel="stylesheet" href="assets/styles.css?v=<?=filemtime(__DIR__ . '/assets/styles.css')?>">
+</head>
+<body class="home-page">
+<div id="particles-js"></div>
+
+<div class="top-bar">
+    <div class="top-bar-group">
+        <a href="<?=htmlspecialchars(app_url('home'))?>" class="top-link">&#8592; بازگشت</a>
+        <span>تنظیمات حساب</span>
+    </div>
+    <span id="crypto-status" style="font-size:0.9rem; opacity:0.95;">برای تغییر رمز عبور، در صورت نیاز کلیدها اینجا آماده می‌شوند.</span>
+    <details class="site-notice">
+        <summary class="site-notice-summary">اطلاعیه (آخرین آپدیت: ۱۴۰۴/۱۲/۲۴ ساعت ۲۳:۴۹)</summary>
+        <div class="site-notice-panel">
+            <div class="site-notice-action-row">
+                <a href="<?=htmlspecialchars(app_url('chat', ['cid' => build_cid($myEmail, 'admin@afteru.ir')]))?>" class="site-notice-download-button site-notice-admin-button">ارتباط با ادمین</a>
+            </div>
+            <p class="site-notice-text">
+                نسخه اپلیکیشن را به‌روز نگه دارید تا از آخرین امکانات سایت استفاده کنید
+                <?php if ($latestAppUpdateDate !== ''): ?>
+                    <span class="site-notice-inline-update">
+                        آخرین به روز رسانی اپلیکیشن:
+                        <?=htmlspecialchars($latestAppUpdateDate)?>
+                        <?php if ($latestAppUpdateTime !== ''): ?>
+                            ساعت <?=htmlspecialchars($latestAppUpdateTime)?>
+                        <?php endif; ?>
+                    </span>
+                <?php endif; ?>
+            </p>
+            <div class="site-notice-update">
+                <a href="<?=htmlspecialchars(app_download_url())?>" class="site-notice-download-button" download>دانلود آخرین نسخه</a>
+            </div>
+            <ul class="site-notice-list">
+                <li>همه پیام‌ها شامل متن، تصویر و پیام صوتی برای امنیت بیشتر شما در ۳ مرحله رمزنگاری می‌شوند.</li>
+                <li>تمام تصاویر و پیام‌های صوتی پس از ۱۲ ساعت به‌صورت خودکار حذف می‌شوند. با توجه به هزینه‌های بالای نگهداری سرور و برای حفظ پایداری و رایگان ماندن سرویس، لازم است بخشی از منابع هر ۱۲ ساعت آزاد شود.</li>
+                <li>برای افزودن یا تغییر عکس پروفایل، از صفحه تنظیمات حساب استفاده کنید.</li>
+                <li>اعلان‌ها به سایت و اپلیکیشن اضافه شده‌اند. برای دریافت آن‌ها، از صفحه تنظیمات حساب اعلان مرورگر را فعال کنید.</li>
+            </ul>
+        </div>
+    </details>
+</div>
+
+<div class="settings-page">
+    <?php if ($successMessage !== ''): ?>
+        <div class="settings-message success-message"><?=htmlspecialchars($successMessage)?></div>
+    <?php endif; ?>
+
+    <div class="settings-card">
+        <h2>پروفایل</h2>
+        <div class="settings-muted">ایمیل حساب: <?=htmlspecialchars($myEmail)?></div>
+        <form method="POST" class="settings-form" enctype="multipart/form-data">
+            <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
+            <input type="hidden" name="action" value="profile">
+            <div class="settings-profile-preview-wrap">
+                <?php if ($myProfileImageUrl !== ''): ?>
+                    <span class="app-avatar app-avatar-large" aria-hidden="true">
+                        <img src="<?=htmlspecialchars($myProfileImageUrl)?>" alt="" class="app-avatar-image">
+                    </span>
+                <?php else: ?>
+                    <span class="app-avatar app-avatar-large app-avatar-placeholder" aria-hidden="true"><?=htmlspecialchars($myProfileInitial)?></span>
+                <?php endif; ?>
+            </div>
+            <label for="display-name">نام نمایشی</label>
+            <input id="display-name" type="text" name="name" placeholder="نام نمایشی" value="<?=htmlspecialchars($nameValue)?>">
+            <label for="profile-picture">عکس پروفایل</label>
+            <input id="profile-picture" type="file" name="profile_picture" accept="image/jpeg,image/png,image/webp,image/gif">
+            <div class="settings-muted">با آپلود عکس جدید، عکس قبلی از سرور حذف و با فایل جدید جایگزین می‌شود.</div>
+            <div class="settings-muted">اگر این فیلد را خالی بگذارید، به جای نام، ایمیل نمایش داده می‌شود.</div>
+            <?php if ($profileError !== ''): ?>
+                <div class="settings-message error-message"><?=htmlspecialchars($profileError)?></div>
+            <?php endif; ?>
+            <button type="submit">ذخیره پروفایل</button>
+        </form>
+    </div>
+
+    <div class="settings-card">
+        <h2>تغییر رمز عبور</h2>
+        <div class="settings-muted">برای حفظ دسترسی به گفتگوهای رمزنگاری‌شده، کلید خصوصی شما با رمز عبور جدید دوباره رمز می‌شود.</div>
+        <form method="POST" id="password-form" class="settings-form">
+            <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
+            <input type="hidden" name="action" value="password">
+            <input type="hidden" name="private_key_box" id="private-key-box" value="">
+            <label for="current-password">رمز عبور فعلی</label>
+            <input id="current-password" type="password" name="current_password" autocomplete="current-password" required>
+            <label for="new-password">رمز عبور جدید</label>
+            <input id="new-password" type="password" name="new_password" autocomplete="new-password" required>
+            <label for="confirm-password">تکرار رمز عبور جدید</label>
+            <input id="confirm-password" type="password" name="confirm_password" autocomplete="new-password" required>
+            <?php if ($passwordError !== ''): ?>
+                <div class="settings-message error-message" id="password-error"><?=htmlspecialchars($passwordError)?></div>
+            <?php else: ?>
+                <div class="settings-message error-message" id="password-error" style="display:none;"></div>
+            <?php endif; ?>
+            <button type="submit" id="password-submit">ذخیره رمز عبور جدید</button>
+        </form>
+    </div>
+
+    <div class="settings-card">
+        <h2>اعلان مرورگر</h2>
+        <div class="settings-muted">برای دریافت اعلان مرورگر، اول مجوز اعلان را فعال کنید. این روش فقط وقتی قابل‌اعتماد است که سایت در مرورگر باز بماند؛ برای اعلان در حالت کاملاً بسته باید Push واقعی پیاده شود.</div>
+        <div class="settings-form">
+            <div class="settings-message" id="browser-notification-status">در حال بررسی وضعیت اعلان مرورگر...</div>
+            <button type="button" id="browser-notification-enable">فعال‌سازی اعلان مرورگر</button>
+            <button type="button" id="browser-notification-test">ارسال اعلان آزمایشی</button>
+        </div>
+    </div>
+
+    <?php if ($isAdminUser): ?>
+        <div class="settings-card">
+            <h2>پنل ادمین</h2>
+            <div class="settings-admin-stat-label">تعداد کاربران سایت</div>
+            <div class="settings-admin-stat-value"><?=htmlspecialchars((string) $websiteUserCount)?></div>
+        </div>
+    <?php endif; ?>
+
+    <div class="settings-card">
+        <h2>حذف حساب</h2>
+        <div class="settings-muted">با حذف حساب، همه اطلاعات مرتبط با شما از سیستم پاک می‌شود: گفتگوهای خصوصی، پیام‌های شما در گروه‌ها، تصاویر آپلودشده، عضویت در گروه‌ها، کلیدهای رمزنگاری و داده‌های جانبی. این عملیات قابل بازگشت نیست.</div>
+        <form method="POST" id="delete-account-form" class="settings-form">
+            <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
+            <input type="hidden" name="action" value="delete_account">
+            <input type="hidden" name="delete_confirm" id="delete-confirm-input" value="">
+            <label for="delete-password">رمز عبور فعلی</label>
+            <input id="delete-password" type="password" name="delete_password" autocomplete="current-password" required>
+            <?php if ($deleteError !== ''): ?>
+                <div class="settings-message error-message"><?=htmlspecialchars($deleteError)?></div>
+            <?php endif; ?>
+            <button type="submit" id="delete-account-submit" class="settings-danger-button">حذف کامل حساب</button>
+        </form>
+    </div>
+</div>
+
+<script>
+window.CSRF_TOKEN = "<?=htmlspecialchars(csrf_token())?>";
+window.API_URL = <?=json_encode(app_url('api'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
+window.MY_EMAIL = "<?=htmlspecialchars($myEmail)?>";
+window.CHAT_CRYPTO_AUTO_INIT = false;
+window.CURRENT_USER_CRYPTO = <?=json_encode([
+    'email' => $myEmail,
+    'cryptoVersion' => is_array($myUser) ? ($myUser['crypto_version'] ?? null) : null,
+    'publicKey' => is_array($myUser) ? ($myUser['public_key'] ?? null) : null,
+    'privateKeyBox' => is_array($myUser) ? ($myUser['private_key_box'] ?? null) : null,
+], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
+</script>
+<script src="assets/site.js?v=<?=filemtime(__DIR__ . '/assets/site.js')?>"></script>
+<script src="assets/crypto.js?v=<?=filemtime(__DIR__ . '/assets/crypto.js')?>"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    var form = document.getElementById('password-form');
+    var hiddenBox = document.getElementById('private-key-box');
+    var currentPasswordField = document.getElementById('current-password');
+    var newPasswordField = document.getElementById('new-password');
+    var errorNode = document.getElementById('password-error');
+    var submitButton = document.getElementById('password-submit');
+
+    if (!form || !hiddenBox || !currentPasswordField || !newPasswordField || !window.ChatCrypto) {
+        return;
+    }
+
+    form.addEventListener('submit', async function(event) {
+        if (!window.CURRENT_USER_CRYPTO || !window.CURRENT_USER_CRYPTO.privateKeyBox) {
+            return;
+        }
+
+        event.preventDefault();
+        if (errorNode) {
+            errorNode.style.display = 'none';
+            errorNode.textContent = '';
+        }
+
+        submitButton.disabled = true;
+        try {
+            var privateKeyBox = await window.ChatCrypto.preparePrivateKeyBoxForPassword(newPasswordField.value, currentPasswordField.value);
+            hiddenBox.value = JSON.stringify(privateKeyBox);
+            form.submit();
+        } catch (error) {
+            if (errorNode) {
+                errorNode.textContent = error.message || 'آماده‌سازی تغییر رمز عبور انجام نشد.';
+                errorNode.style.display = 'block';
+            }
+            submitButton.disabled = false;
+        }
+    });
+});
+
+document.addEventListener('DOMContentLoaded', function() {
+    var deleteForm = document.getElementById('delete-account-form');
+    var deleteConfirmInput = document.getElementById('delete-confirm-input');
+
+    if (!deleteForm || !deleteConfirmInput) {
+        return;
+    }
+
+    deleteForm.addEventListener('submit', function(event) {
+        var confirmed = window.confirm('با حذف حساب، همه اطلاعات مرتبط با شما شامل گفتگوها، پیام‌ها، تصاویر، عضویت گروه‌ها و داده‌های رمزنگاری برای همیشه حذف می‌شود و قابل بازیابی نخواهد بود. آیا مطمئن هستید؟');
+        if (!confirmed) {
+            event.preventDefault();
+            deleteConfirmInput.value = '';
+            return;
+        }
+
+        deleteConfirmInput.value = 'yes';
+    });
+});
+
+document.addEventListener('DOMContentLoaded', function() {
+    var statusNode = document.getElementById('browser-notification-status');
+    var enableButton = document.getElementById('browser-notification-enable');
+    var testButton = document.getElementById('browser-notification-test');
+
+    if (!statusNode || !enableButton || !testButton) {
+        return;
+    }
+
+    function setStatus(message, isSuccess) {
+        statusNode.textContent = message;
+        statusNode.classList.remove('success-message', 'error-message');
+        statusNode.classList.add(isSuccess ? 'success-message' : 'error-message');
+    }
+
+    function refreshNotificationUi() {
+        if (!window.SiteNotifications || !window.SiteNotifications.isSupported()) {
+            setStatus('مرورگر شما از اعلان پشتیبانی نمی‌کند.', false);
+            enableButton.disabled = true;
+            testButton.disabled = true;
+            return;
+        }
+
+        if (window.SiteNotifications.permission() === 'granted') {
+            setStatus('اعلان مرورگر فعال است.', true);
+            enableButton.disabled = true;
+            testButton.disabled = false;
+            return;
+        }
+
+        if (window.SiteNotifications.permission() === 'denied') {
+            setStatus('مجوز اعلان در مرورگر رد شده است. آن را از تنظیمات مرورگر فعال کنید.', false);
+            enableButton.disabled = true;
+            testButton.disabled = true;
+            return;
+        }
+
+        setStatus('مجوز اعلان هنوز داده نشده است.', false);
+        enableButton.disabled = false;
+        testButton.disabled = true;
+    }
+
+    enableButton.addEventListener('click', async function() {
+        if (!window.SiteNotifications || !window.SiteNotifications.isSupported()) {
+            refreshNotificationUi();
+            return;
+        }
+
+        try {
+            await window.SiteNotifications.requestPermission();
+            await window.SiteNotifications.ensureServiceWorkerRegistration();
+        } catch (error) {
+        }
+
+        refreshNotificationUi();
+    });
+
+    testButton.addEventListener('click', async function() {
+        if (!window.SiteNotifications || window.SiteNotifications.permission() !== 'granted') {
+            refreshNotificationUi();
+            return;
+        }
+
+        var shown = await window.SiteNotifications.showNotification('اعلان آزمایشی', {
+            body: 'اعلان مرورگر برای این حساب فعال است.',
+            icon: 'icon.png',
+            url: window.location.href
+        });
+
+        if (!shown) {
+            setStatus('ارسال اعلان آزمایشی انجام نشد. احتمالاً مرورگر یا WebView آن را پشتیبانی نمی‌کند.', false);
+            return;
+        }
+
+        setStatus('اعلان آزمایشی ارسال شد.', true);
+    });
+
+    refreshNotificationUi();
+});
+</script>
+<script>
+var particlesInteractive = !(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+if (window.SitePerformance && typeof window.SitePerformance.loadParticlesWhenIdle === 'function') {
+    window.SitePerformance.loadParticlesWhenIdle("particles-js", {
+      particles: {
+        number: { value: 50 },
+        color: { value: "#f3e8ff" },
+        shape: { type: "circle" },
+        opacity: { value: 0.4 },
+        size: { value: 3 },
+        line_linked: {
+          enable: true, distance: 150,
+          color: "#e9d5ff", opacity: 0.3, width: 1
+        },
+        move: { enable: true, speed: 1, random: true, out_mode: "out" }
+      },
+      interactivity: {
+        detect_on: "canvas",
+        events: { onhover: { enable: particlesInteractive, mode: "repulse" }, resize: true },
+        modes: { repulse: { distance: 80, duration: 0.4 } }
+      },
+      retina_detect: true
+    });
+}
+</script>
+</body>
+</html>

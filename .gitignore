@@ -1,0 +1,63 @@
+# Runtime app data - never commit user data or server-side state
+storage/*
+!storage/.htaccess
+
+# Extra safety for known runtime files/directories
+storage/messages/
+storage/recent/
+storage/read/
+storage/ratelimits/
+storage/sessions/
+storage/visibility/
+storage/uploads/
+storage/profiles/
+storage/voices/
+storage/call-audio/
+storage/calls/
+storage/users.json
+storage/groups.json
+storage/server_fallback.key
+storage/.upload-cleanup.json
+storage/.app-download-meta.json
+storage/.call-audio-cleanup.json
+
+# Logs and crash output
+error_log
+*.log
+*.out
+
+# Build artifacts
+*.apk
+*.aab
+*.ap_
+
+# Android local/generated files
+android-app/.gradle/
+android-app/.gradle-home/
+android-app/**/build/
+android-app/local.properties
+android-app/.invalid-res-backup/
+
+# Signing keys and local secrets
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+.env
+.env.*
+
+# Dependency/build caches
+vendor/
+node_modules/
+.phpunit.result.cache
+
+# OS metadata
+.DS_Store
+Thumbs.db
+
+# IDE/editor files
+.idea/
+.vscode/
+*.swp
+*.swo

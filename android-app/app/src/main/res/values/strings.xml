@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Chat</string>
+    <string name="app_url">https://afteru.ir</string>
+    <string name="load_error_message">بارگذاری برنامه انجام نشد.\nلطفا برنامه را ببندید و دوباره باز کنید.\nاگر مشکل ادامه داشت، اتصال اینترنت خود را بررسی کنید.</string>
+    <string name="retry_button">تلاش دوباره</string>
+</resources>

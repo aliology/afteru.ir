@@ -1,0 +1,1937 @@
+<?php
+require_once __DIR__ . '/bootstrap.php';
+
+app_bootstrap_session();
+$myEmail = require_logged_in_user_or_403();
+$action = $_POST['action'] ?? $_GET['action'] ?? '';
+$users = app_users();
+app_close_session_readonly();
+app_cleanup_expired_uploads_if_due();
+app_cleanup_expired_call_audio_if_due();
+
+function app_send_wants_json_response() {
+    return (string) ($_POST['response_format'] ?? '') === 'json';
+}
+
+function app_build_sent_message_response_row($messageRow, $messageId, $readerEmail, $queryParams, $includeDirectMeta = false) {
+    $payload = app_extract_message_for_reader($messageRow, $readerEmail);
+    if ($payload !== null) {
+        $payload['id'] = $messageId;
+        if ($includeDirectMeta) {
+            $payload['can_delete'] = true;
+            $payload['can_edit'] = normalize_email($messageRow['from'] ?? '') === $readerEmail && !app_message_has_media_attachment($messageRow);
+            $payload['seen_by_peer'] = false;
+        }
+        return app_append_attachment_fields_to_row($payload, $messageRow, $messageId, $queryParams, $readerEmail);
+    }
+
+    $legacyCiphertext = (string) ($messageRow['msg'] ?? '');
+    $text = '';
+    if ($legacyCiphertext !== '') {
+        $text = decrypt_message_value($legacyCiphertext, encryption_secret()) ?? 'پیام رمزگشایی نشد';
+    }
+
+    $row = [
+        'id' => $messageId,
+        'from' => normalize_email($messageRow['from'] ?? ''),
+        'time' => isset($messageRow['time']) ? (int) $messageRow['time'] : 0,
+        'version' => 'server-v1',
+        'text' => $text,
+    ];
+
+    if ($includeDirectMeta) {
+        $row['can_delete'] = true;
+        $row['can_edit'] = normalize_email($messageRow['from'] ?? '') === $readerEmail && !app_message_has_media_attachment($messageRow);
+        $row['seen_by_peer'] = false;
+    }
+
+    return app_append_attachment_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail);
+}
+
+function app_resolve_reply_to_message_id($messages, $candidateId) {
+    $candidateId = normalize_message_id($candidateId);
+    if (!is_array($messages) || $candidateId === '') {
+        return '';
+    }
+
+    return app_find_message_row_by_id($messages, $candidateId) !== null ? $candidateId : '';
+}
+
+function app_call_storage_path($chatPair) {
+    if (!is_array($chatPair) || count($chatPair) !== 2) {
+        return '';
+    }
+
+    ensure_directory(APP_STORAGE_DIR . '/calls');
+    return APP_STORAGE_DIR . '/calls/' . conversation_storage_key($chatPair[0], $chatPair[1]) . '.json';
+}
+
+function app_normalize_call_session_id($value) {
+    $value = strtolower(trim((string) $value));
+    if ($value === '' || preg_match('/^[a-f0-9]{32}$/', $value) !== 1) {
+        return '';
+    }
+
+    return $value;
+}
+
+function app_validate_call_description($description, $expectedType = '') {
+    if (!is_array($description)) {
+        return null;
+    }
+
+    $type = strtolower(trim((string) ($description['type'] ?? '')));
+    $sdp = (string) ($description['sdp'] ?? '');
+    if (!in_array($type, ['offer', 'answer'], true)) {
+        return null;
+    }
+    if ($expectedType !== '' && $type !== $expectedType) {
+        return null;
+    }
+    if (trim($sdp) === '' || strlen($sdp) > 120000) {
+        return null;
+    }
+
+    $sdp = preg_replace("/\r\n|\r|\n/", "\r\n", $sdp);
+    if (!is_string($sdp) || $sdp === '') {
+        return null;
+    }
+    if (substr($sdp, -2) !== "\r\n") {
+        $sdp .= "\r\n";
+    }
+
+    return [
+        'type' => $type,
+        'sdp' => $sdp,
+    ];
+}
+
+function app_normalize_call_state($state, $chatPair) {
+    if (!is_array($state) || !is_array($chatPair) || count($chatPair) !== 2) {
+        return null;
+    }
+
+    $participants = [$chatPair[0], $chatPair[1]];
+    sort($participants, SORT_STRING);
+    $stateParticipants = normalize_email_list($state['participants'] ?? []);
+    if ($stateParticipants !== $participants) {
+        return null;
+    }
+
+    $sessionId = app_normalize_call_session_id($state['session_id'] ?? '');
+    $initiator = normalize_email($state['initiator'] ?? '');
+    $recipient = normalize_email($state['recipient'] ?? '');
+    $status = strtolower(trim((string) ($state['status'] ?? '')));
+    $offer = app_validate_call_description($state['offer'] ?? null, 'offer');
+    $answer = app_validate_call_description($state['answer'] ?? null, 'answer');
+    $createdAt = max(0, (int) ($state['created_at'] ?? 0));
+    $updatedAt = max($createdAt, (int) ($state['updated_at'] ?? 0));
+    $answeredAt = max(0, (int) ($state['answered_at'] ?? 0));
+    $endedAt = max(0, (int) ($state['ended_at'] ?? 0));
+    $endedBy = normalize_email($state['ended_by'] ?? '');
+    $endReason = strtolower(trim((string) ($state['end_reason'] ?? '')));
+    $validStatuses = ['ringing', 'active', 'declined', 'ended'];
+    $validEndReasons = ['', 'declined', 'hangup', 'missed', 'replaced', 'busy', 'failed'];
+
+    if (
+        $sessionId === '' ||
+        $initiator === '' ||
+        $recipient === '' ||
+        $initiator === $recipient ||
+        !in_array($initiator, $participants, true) ||
+        !in_array($recipient, $participants, true) ||
+        !in_array($status, $validStatuses, true) ||
+        $offer === null ||
+        $createdAt <= 0 ||
+        !in_array($endReason, $validEndReasons, true)
+    ) {
+        return null;
+    }
+
+    if ($status === 'active' && $answer === null) {
+        return null;
+    }
+
+    $now = time();
+    if ($status === 'ringing' && $updatedAt > 0 && ($now - $updatedAt) > 90) {
+        $status = 'ended';
+        $endReason = 'missed';
+        $endedAt = $updatedAt;
+        $endedBy = '';
+    }
+
+    if (($status === 'declined' || $status === 'ended') && $endedAt === 0) {
+        $endedAt = max($updatedAt, $createdAt);
+    }
+
+    if (($status === 'declined' || $status === 'ended') && $endedAt > 0 && ($now - $endedAt) > 120) {
+        return null;
+    }
+
+    return [
+        'session_id' => $sessionId,
+        'participants' => $participants,
+        'initiator' => $initiator,
+        'recipient' => $recipient,
+        'status' => $status,
+        'offer' => $offer,
+        'answer' => $answer,
+        'created_at' => $createdAt,
+        'updated_at' => $updatedAt,
+        'answered_at' => $answeredAt,
+        'ended_at' => $endedAt,
+        'ended_by' => $endedBy,
+        'end_reason' => $endReason,
+    ];
+}
+
+function app_read_call_state($chatPair) {
+    $path = app_call_storage_path($chatPair);
+    if ($path === '' || !is_file($path)) {
+        return null;
+    }
+
+    $rawState = json_read_file($path, []);
+    $state = app_normalize_call_state($rawState, $chatPair);
+    if ($state === null) {
+        @unlink($path);
+        return null;
+    }
+
+    $rawEncoded = json_encode($rawState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $stateEncoded = json_encode($state, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if ($rawEncoded !== $stateEncoded) {
+        json_write_file($path, $state);
+    }
+
+    return $state;
+}
+
+function app_call_public_payload($state) {
+    if (!is_array($state)) {
+        return null;
+    }
+
+    return [
+        'session_id' => $state['session_id'],
+        'initiator' => $state['initiator'],
+        'recipient' => $state['recipient'],
+        'status' => $state['status'],
+        'offer' => $state['offer'],
+        'answer' => $state['answer'],
+        'created_at' => $state['created_at'],
+        'updated_at' => $state['updated_at'],
+        'answered_at' => $state['answered_at'],
+        'ended_at' => $state['ended_at'],
+        'ended_by' => $state['ended_by'],
+        'end_reason' => $state['end_reason'],
+    ];
+}
+
+function app_find_incoming_call_for_user($userEmail, $users) {
+    $userEmail = normalize_email($userEmail);
+    if ($userEmail === '') {
+        return null;
+    }
+
+    $callDirectory = APP_STORAGE_DIR . '/calls';
+    ensure_directory($callDirectory);
+    $bestCall = null;
+    $emailMap = app_email_name_map($users);
+
+    foreach (glob($callDirectory . '/*.json') ?: [] as $path) {
+        $rawState = json_read_file($path, []);
+        $participants = normalize_email_list($rawState['participants'] ?? []);
+        if (count($participants) !== 2 || !in_array($userEmail, $participants, true)) {
+            continue;
+        }
+
+        $state = app_normalize_call_state($rawState, $participants);
+        if (
+            !is_array($state)
+            || $state['status'] !== 'ringing'
+            || $state['recipient'] !== $userEmail
+        ) {
+            continue;
+        }
+
+        if ($bestCall !== null && (int) $bestCall['updated_at'] >= (int) $state['updated_at']) {
+            continue;
+        }
+
+        $peerEmail = $state['initiator'];
+        $bestCall = [
+            'session_id' => $state['session_id'],
+            'cid' => build_cid($participants[0], $participants[1]),
+            'chat_url' => app_url('chat', [
+                'cid' => build_cid($participants[0], $participants[1]),
+                'auto_answer_call' => $state['session_id'],
+            ]),
+            'peer_email' => $peerEmail,
+            'peer_name' => $emailMap[$peerEmail] ?? $peerEmail,
+            'updated_at' => $state['updated_at'],
+        ];
+    }
+
+    return $bestCall;
+}
+
+function app_call_audio_cleanup_stamp_path() {
+    return APP_STORAGE_DIR . '/.call-audio-cleanup.json';
+}
+
+function app_call_audio_directory_path($sessionId) {
+    $sessionId = app_normalize_call_session_id($sessionId);
+    if ($sessionId === '') {
+        return '';
+    }
+
+    ensure_directory(APP_CALL_AUDIO_DIR);
+    return APP_CALL_AUDIO_DIR . '/' . $sessionId;
+}
+
+function app_call_audio_manifest_path($sessionId) {
+    $directory = app_call_audio_directory_path($sessionId);
+    return $directory === '' ? '' : ($directory . '/manifest.json');
+}
+
+function app_call_audio_chunk_id($value) {
+    return app_normalize_upload_token($value);
+}
+
+function app_call_audio_cleanup_session($sessionId) {
+    $directory = app_call_audio_directory_path($sessionId);
+    if ($directory === '' || !is_dir($directory)) {
+        return;
+    }
+
+    foreach (glob($directory . '/*') ?: [] as $path) {
+        if (is_file($path)) {
+            @unlink($path);
+        }
+    }
+    @rmdir($directory);
+}
+
+function app_cleanup_expired_call_audio_if_due() {
+    ensure_directory(APP_CALL_AUDIO_DIR);
+
+    $stampPath = app_call_audio_cleanup_stamp_path();
+    $stamp = json_read_file($stampPath, ['last_run' => 0]);
+    $lastRun = max(0, (int) ($stamp['last_run'] ?? 0));
+    $now = time();
+    if (($now - $lastRun) < APP_UPLOAD_CLEANUP_INTERVAL) {
+        return;
+    }
+
+    $ttlCutoff = $now - APP_CALL_AUDIO_TTL_SECONDS;
+    foreach (glob(APP_CALL_AUDIO_DIR . '/*') ?: [] as $path) {
+        if (!is_dir($path)) {
+            continue;
+        }
+
+        $modifiedAt = @filemtime($path);
+        if ($modifiedAt !== false && $modifiedAt <= $ttlCutoff) {
+            foreach (glob($path . '/*') ?: [] as $item) {
+                if (is_file($item)) {
+                    @unlink($item);
+                }
+            }
+            @rmdir($path);
+        }
+    }
+
+    json_write_file($stampPath, ['last_run' => $now]);
+}
+
+function app_call_audio_store_chunk($file, $sessionId, $senderEmail, $durationMs) {
+    $sessionId = app_normalize_call_session_id($sessionId);
+    $senderEmail = normalize_email($senderEmail);
+    $durationMs = max(0, (int) $durationMs);
+    if (!is_array($file) || $sessionId === '' || $senderEmail === '') {
+        return null;
+    }
+
+    $error = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+    if ($error === UPLOAD_ERR_NO_FILE) {
+        return null;
+    }
+    if ($error !== UPLOAD_ERR_OK) {
+        throw new RuntimeException('آپلود صدای تماس انجام نشد.');
+    }
+
+    $size = max(0, (int) ($file['size'] ?? 0));
+    if ($size <= 0 || $size > APP_CALL_AUDIO_MAX_BYTES) {
+        throw new RuntimeException('حجم صدای تماس بیشتر از حد مجاز است.');
+    }
+
+    if ($durationMs <= 0 || $durationMs > (APP_CALL_AUDIO_MAX_DURATION_SECONDS * 1000)) {
+        throw new RuntimeException('مدت صدای تماس معتبر نیست.');
+    }
+
+    $tmpName = (string) ($file['tmp_name'] ?? '');
+    if ($tmpName === '' || !is_uploaded_file($tmpName)) {
+        throw new RuntimeException('فایل صدای تماس معتبر نیست.');
+    }
+
+    $allowedTypes = app_allowed_voice_upload_types();
+    $mime = app_resolve_uploaded_mime($file, $allowedTypes);
+    if ($mime === '') {
+        throw new RuntimeException('فرمت صدای تماس پشتیبانی نمی‌شود.');
+    }
+
+    $directory = app_call_audio_directory_path($sessionId);
+    if ($directory === '') {
+        throw new RuntimeException('نشست تماس معتبر نیست.');
+    }
+    ensure_directory($directory);
+
+    $chunkId = bin2hex(random_bytes(16));
+    $ext = $allowedTypes[$mime];
+    $path = $directory . '/' . $chunkId . '.' . $ext;
+    if (!move_uploaded_file($tmpName, $path)) {
+        throw new RuntimeException('ذخیره صدای تماس انجام نشد.');
+    }
+
+    @chmod($path, 0600);
+
+    $storedSize = @filesize($path);
+    if ($storedSize === false || $storedSize <= 0 || $storedSize > APP_CALL_AUDIO_MAX_BYTES) {
+        @unlink($path);
+        throw new RuntimeException('ذخیره صدای تماس انجام نشد.');
+    }
+
+    $manifestPath = app_call_audio_manifest_path($sessionId);
+    $chunkRow = null;
+    json_update_file($manifestPath, ['next_seq' => 1, 'chunks' => []], function ($manifest) use ($senderEmail, $mime, $ext, $storedSize, $durationMs, $chunkId, &$chunkRow) {
+        $manifest = is_array($manifest) ? $manifest : ['next_seq' => 1, 'chunks' => []];
+        $nextSeq = max(1, (int) ($manifest['next_seq'] ?? 1));
+        $createdAt = time();
+        $chunkRow = [
+            'id' => $chunkId,
+            'seq' => $nextSeq,
+            'from' => $senderEmail,
+            'mime' => $mime,
+            'ext' => $ext,
+            'size' => (int) $storedSize,
+            'duration_ms' => $durationMs,
+            'created_at' => $createdAt,
+        ];
+        $chunks = is_array($manifest['chunks'] ?? null) ? $manifest['chunks'] : [];
+        $chunks[] = $chunkRow;
+        $manifest['chunks'] = array_values(array_filter($chunks, function ($chunk) use ($createdAt) {
+            return max(0, (int) ($chunk['created_at'] ?? 0)) >= ($createdAt - APP_CALL_AUDIO_TTL_SECONDS);
+        }));
+        $manifest['next_seq'] = $nextSeq + 1;
+        return $manifest;
+    });
+
+    return $chunkRow;
+}
+
+function app_call_audio_chunk_stream_path($sessionId, $chunk) {
+    $sessionId = app_normalize_call_session_id($sessionId);
+    if ($sessionId === '' || !is_array($chunk)) {
+        return '';
+    }
+
+    $chunkId = app_call_audio_chunk_id($chunk['id'] ?? '');
+    $ext = strtolower(trim((string) ($chunk['ext'] ?? '')));
+    if ($chunkId === '' || $ext === '') {
+        return '';
+    }
+
+    return app_call_audio_directory_path($sessionId) . '/' . $chunkId . '.' . $ext;
+}
+
+function app_call_audio_chunks_for_reader($chatPair, $sessionId, $readerEmail, $afterSeq, $cidValue) {
+    $readerEmail = normalize_email($readerEmail);
+    $sessionId = app_normalize_call_session_id($sessionId);
+    $afterSeq = max(0, (int) $afterSeq);
+    if ($readerEmail === '' || $sessionId === '') {
+        return [];
+    }
+
+    $callState = app_read_call_state($chatPair);
+    if (!is_array($callState) || $callState['session_id'] !== $sessionId || !in_array($readerEmail, $callState['participants'], true)) {
+        return [];
+    }
+
+    $manifestPath = app_call_audio_manifest_path($sessionId);
+    $manifest = json_read_file($manifestPath, ['chunks' => []]);
+    $chunks = [];
+    foreach (($manifest['chunks'] ?? []) as $chunk) {
+        if (!is_array($chunk)) {
+            continue;
+        }
+        $seq = max(0, (int) ($chunk['seq'] ?? 0));
+        $sender = normalize_email($chunk['from'] ?? '');
+        $createdAt = max(0, (int) ($chunk['created_at'] ?? 0));
+        if ($seq <= $afterSeq || $sender === '' || $sender === $readerEmail || $createdAt <= 0 || (time() - $createdAt) > APP_CALL_AUDIO_TTL_SECONDS) {
+            continue;
+        }
+
+        $path = app_call_audio_chunk_stream_path($sessionId, $chunk);
+        if ($path === '' || !is_file($path)) {
+            continue;
+        }
+
+        $chunks[] = [
+            'id' => app_call_audio_chunk_id($chunk['id'] ?? ''),
+            'seq' => $seq,
+            'from' => $sender,
+            'mime' => (string) ($chunk['mime'] ?? 'audio/webm'),
+            'duration_ms' => max(0, (int) ($chunk['duration_ms'] ?? 0)),
+            'stream_url' => app_url('api', [
+                'action' => 'call_audio_stream',
+                'cid' => $cidValue,
+                'session_id' => $sessionId,
+                'chunk_id' => app_call_audio_chunk_id($chunk['id'] ?? ''),
+            ]),
+        ];
+    }
+
+    usort($chunks, function ($left, $right) {
+        return ((int) ($left['seq'] ?? 0)) <=> ((int) ($right['seq'] ?? 0));
+    });
+
+    return $chunks;
+}
+
+if ($action === 'store_keys') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        exit('METHOD');
+    }
+
+    verify_csrf_or_abort($_POST['csrf_token'] ?? '');
+
+    $publicKey = app_validate_public_key_jwk(app_json_decode_object($_POST['public_key'] ?? ''));
+    $privateKeyBox = app_validate_private_key_box(app_json_decode_object($_POST['private_key_box'] ?? ''));
+    if ($publicKey === null || $privateKeyBox === null) {
+        http_response_code(400);
+        exit('KEYS');
+    }
+
+    $status = 'missing';
+    json_update_file(APP_USERS_FILE, [], function ($storedUsers) use ($myEmail, $publicKey, $privateKeyBox, &$status) {
+        $storedUsers = is_array($storedUsers) ? $storedUsers : [];
+        foreach ($storedUsers as &$user) {
+            if (normalize_email($user['email'] ?? '') !== $myEmail) {
+                continue;
+            }
+
+            $status = 'found';
+            $existingPublic = app_validate_public_key_jwk($user['public_key'] ?? null);
+            $existingBox = app_validate_private_key_box($user['private_key_box'] ?? null);
+            if ($existingPublic !== null || $existingBox !== null) {
+                if ($existingPublic === $publicKey && $existingBox === $privateKeyBox) {
+                    $status = 'ok';
+                    return $storedUsers;
+                }
+
+                $status = 'exists';
+                return $storedUsers;
+            }
+
+            $user['crypto_version'] = 'e2ee-rsa-oaep-aes-gcm-v1';
+            $user['public_key'] = $publicKey;
+            $user['private_key_box'] = $privateKeyBox;
+            $status = 'ok';
+            return $storedUsers;
+        }
+        unset($user);
+
+        return $storedUsers;
+    });
+
+    if ($status === 'missing') {
+        http_response_code(404);
+        exit('USER');
+    }
+
+    if ($status === 'exists') {
+        http_response_code(409);
+        exit('EXISTS');
+    }
+
+    exit('OK');
+}
+
+if ($action === 'replace_keys') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        exit('METHOD');
+    }
+
+    verify_csrf_or_abort($_POST['csrf_token'] ?? '');
+
+    $publicKey = app_validate_public_key_jwk(app_json_decode_object($_POST['public_key'] ?? ''));
+    $privateKeyBox = app_validate_private_key_box(app_json_decode_object($_POST['private_key_box'] ?? ''));
+    if ($publicKey === null || $privateKeyBox === null) {
+        http_response_code(400);
+        exit('KEYS');
+    }
+
+    $updated = false;
+    json_update_file(APP_USERS_FILE, [], function ($storedUsers) use ($myEmail, $publicKey, $privateKeyBox, &$updated) {
+        $storedUsers = is_array($storedUsers) ? $storedUsers : [];
+        foreach ($storedUsers as &$user) {
+            if (normalize_email($user['email'] ?? '') !== $myEmail) {
+                continue;
+            }
+
+            $user['crypto_version'] = 'e2ee-rsa-oaep-aes-gcm-v1';
+            $user['public_key'] = $publicKey;
+            $user['private_key_box'] = $privateKeyBox;
+            $updated = true;
+            return $storedUsers;
+        }
+        unset($user);
+
+        return $storedUsers;
+    });
+
+    if (!$updated) {
+        http_response_code(404);
+        exit('USER');
+    }
+
+    exit('OK');
+}
+
+if ($action === 'verify_password') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        exit('METHOD');
+    }
+
+    verify_csrf_or_abort($_POST['csrf_token'] ?? '');
+
+    $password = (string) ($_POST['password'] ?? '');
+    $user = app_user_record($myEmail, $users);
+    if (!is_array($user) || !isset($user['password']) || !is_string($user['password'])) {
+        http_response_code(404);
+        exit('USER');
+    }
+
+    if ($password === '' || !password_verify($password, $user['password'])) {
+        http_response_code(403);
+        exit('PASSWORD');
+    }
+
+    exit('OK');
+}
+
+if ($action === 'profile_image') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        http_response_code(405);
+        exit('METHOD');
+    }
+
+    $targetEmail = normalize_email($_GET['email'] ?? '');
+    if ($targetEmail === '') {
+        http_response_code(400);
+        exit('EMAIL');
+    }
+
+    $targetUser = app_user_record($targetEmail, $users);
+    $image = is_array($targetUser) ? app_normalize_profile_image($targetUser['profile_image'] ?? null) : null;
+    if ($image === null || !app_profile_image_is_available($image)) {
+        http_response_code(404);
+        exit('IMAGE');
+    }
+
+    $path = app_profile_image_path($image);
+    if ($path === '' || !is_file($path)) {
+        http_response_code(404);
+        exit('IMAGE');
+    }
+
+    app_send_security_headers();
+    app_send_no_cache_headers();
+    if (!headers_sent()) {
+        header('Content-Type: ' . $image['mime']);
+        header('Content-Length: ' . filesize($path));
+        header('Cache-Control: private, no-store, max-age=0');
+        header('Cross-Origin-Resource-Policy: same-origin');
+        header('Content-Disposition: inline');
+    }
+    readfile($path);
+    exit;
+}
+
+if ($action === 'image') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        http_response_code(405);
+        exit('METHOD');
+    }
+
+    $messageId = normalize_message_id($_GET['mid'] ?? '');
+    if ($messageId === '') {
+        http_response_code(400);
+        exit('MESSAGE');
+    }
+    $groupId = normalize_group_id($_GET['gid'] ?? '');
+        $downloadRequested = ($_GET['download'] ?? '') === '1';
+
+    if ($groupId !== '') {
+        $group = app_group_record($groupId);
+        if (!is_array($group) || !app_group_has_member($group, $myEmail)) {
+            http_response_code(403);
+            exit('DENIED');
+        }
+
+        $messageRow = app_find_message_row_by_id(json_read_file(app_group_storage_path($groupId), []), $messageId);
+        $image = is_array($messageRow) ? app_normalize_message_image($messageRow['image'] ?? null) : null;
+        if ($image === null || !app_message_image_is_available($image, $myEmail)) {
+            http_response_code(404);
+            exit('IMAGE');
+        }
+    } else {
+        $chatPair = normalize_chat_pair_from_cid($_GET['cid'] ?? '');
+        if ($chatPair === null || !in_array($myEmail, $chatPair, true)) {
+            http_response_code(403);
+            exit('DENIED');
+        }
+
+        if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+            http_response_code(404);
+            exit('CHAT');
+        }
+
+        $messageRow = app_find_message_row_by_id(json_read_file(conversation_storage_path($chatPair[0], $chatPair[1]), []), $messageId);
+        $image = is_array($messageRow) ? app_normalize_message_image($messageRow['image'] ?? null) : null;
+        if ($image === null || !app_message_image_is_available($image, $myEmail)) {
+            http_response_code(404);
+            exit('IMAGE');
+        }
+    }
+
+    $path = app_message_image_path($image);
+    if ($path === '' || !is_file($path)) {
+        http_response_code(404);
+        exit('IMAGE');
+    }
+
+    app_send_security_headers();
+    app_send_no_cache_headers();
+    if (!headers_sent()) {
+        $downloadName = app_message_image_download_name($image);
+        $requestedName = trim((string) ($_GET['name'] ?? ''));
+        if ($requestedName !== '' && preg_match('/^[a-z0-9._-]{1,64}$/i', $requestedName) === 1) {
+            $downloadName = $requestedName;
+        }
+        header('Content-Type: ' . $image['mime']);
+        header('Content-Length: ' . filesize($path));
+        header('Cache-Control: private, no-store, max-age=0');
+        header('Cross-Origin-Resource-Policy: same-origin');
+        header('Content-Disposition: ' . ($downloadRequested ? 'attachment' : 'inline') . '; filename="' . $downloadName . '"');
+        header("Content-Disposition: " . ($downloadRequested ? 'attachment' : 'inline') . "; filename*=UTF-8''" . rawurlencode($downloadName));
+    }
+    readfile($path);
+    exit;
+}
+
+if ($action === 'voice') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        http_response_code(405);
+        exit('METHOD');
+    }
+
+    $messageId = normalize_message_id($_GET['mid'] ?? '');
+    if ($messageId === '') {
+        http_response_code(400);
+        exit('MESSAGE');
+    }
+    $groupId = normalize_group_id($_GET['gid'] ?? '');
+
+    if ($groupId !== '') {
+        $group = app_group_record($groupId);
+        if (!is_array($group) || !app_group_has_member($group, $myEmail)) {
+            http_response_code(403);
+            exit('DENIED');
+        }
+
+        $messageRow = app_find_message_row_by_id(json_read_file(app_group_storage_path($groupId), []), $messageId);
+        $voice = is_array($messageRow) ? app_normalize_message_voice($messageRow['voice'] ?? null) : null;
+        if ($voice === null || !app_message_voice_is_available($voice, $myEmail)) {
+            http_response_code(404);
+            exit('VOICE');
+        }
+    } else {
+        $chatPair = normalize_chat_pair_from_cid($_GET['cid'] ?? '');
+        if ($chatPair === null || !in_array($myEmail, $chatPair, true)) {
+            http_response_code(403);
+            exit('DENIED');
+        }
+
+        if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+            http_response_code(404);
+            exit('CHAT');
+        }
+
+        $messageRow = app_find_message_row_by_id(json_read_file(conversation_storage_path($chatPair[0], $chatPair[1]), []), $messageId);
+        $voice = is_array($messageRow) ? app_normalize_message_voice($messageRow['voice'] ?? null) : null;
+        if ($voice === null || !app_message_voice_is_available($voice, $myEmail)) {
+            http_response_code(404);
+            exit('VOICE');
+        }
+    }
+
+    $path = app_message_voice_path($voice);
+    if ($path === '' || !is_file($path)) {
+        http_response_code(404);
+        exit('VOICE');
+    }
+
+    app_send_security_headers();
+    app_send_no_cache_headers();
+    if (!headers_sent()) {
+        header('Content-Type: ' . $voice['mime']);
+        header('Content-Length: ' . filesize($path));
+        header('Cache-Control: private, no-store, max-age=0');
+        header('Cross-Origin-Resource-Policy: same-origin');
+        header('Content-Disposition: inline');
+    }
+    readfile($path);
+    exit;
+}
+
+if ($action === 'send') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        exit('METHOD');
+    }
+
+    verify_csrf_or_abort($_POST['csrf_token'] ?? '');
+    $groupId = normalize_group_id($_POST['gid'] ?? '');
+    if ($groupId !== '') {
+        $group = app_group_record($groupId);
+        if (!is_array($group) || !app_group_has_member($group, $myEmail)) {
+            http_response_code(403);
+            exit('DENIED');
+        }
+
+        $participants = app_group_member_emails($group);
+        $payload = app_validate_message_payload(app_json_decode_object($_POST['payload'] ?? ''), $participants);
+        $legacyMessage = null;
+        $plaintext = normalize_message($_POST['msg'] ?? '');
+        if ($payload === null && $plaintext !== '') {
+            $encrypted = encrypt_message_value($plaintext, encryption_secret());
+            if ($encrypted === null) {
+                http_response_code(500);
+                exit('ENCRYPT');
+            }
+
+            $legacyMessage = $encrypted;
+        }
+        $image = null;
+        if (isset($_FILES['image']) && (int) ($_FILES['image']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            try {
+                $image = app_store_uploaded_image($_FILES['image'], $participants);
+            } catch (RuntimeException $exception) {
+                http_response_code(400);
+                exit($exception->getMessage());
+            }
+        }
+
+        if (isset($_FILES['voice']) && (int) ($_FILES['voice']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            http_response_code(400);
+            exit('ارسال پیام صوتی فعلاً فقط در چت خصوصی فعال است.');
+        }
+
+        if ($payload === null && $legacyMessage === null && $image === null) {
+            http_response_code(400);
+            exit('PAYLOAD');
+        }
+
+        $timestamp = time();
+        $messageId = create_message_id();
+        $storedMessage = null;
+        $filename = app_group_storage_path($groupId);
+        $existingMessages = json_read_file($filename, []);
+        $replyToId = app_resolve_reply_to_message_id($existingMessages, $_POST['reply_to_id'] ?? '');
+        json_update_file($filename, [], function ($messages) use ($myEmail, $payload, $legacyMessage, $image, $timestamp, $messageId, $replyToId, &$storedMessage) {
+            $messages = is_array($messages) ? $messages : [];
+            if ($payload !== null) {
+                $storedMessage = [
+                    'id' => $messageId,
+                    'from' => $myEmail,
+                    'version' => $payload['version'],
+                    'ciphertext' => $payload['ciphertext'],
+                    'iv' => $payload['iv'],
+                    'keys' => $payload['keys'],
+                    'time' => $timestamp,
+                    'reply_to_id' => $replyToId,
+                    'image' => $image,
+                    'voice' => null,
+                ];
+            } else {
+                $storedMessage = [
+                    'id' => $messageId,
+                    'from' => $myEmail,
+                    'version' => 'server-v1',
+                    'msg' => $legacyMessage,
+                    'time' => $timestamp,
+                    'reply_to_id' => $replyToId,
+                    'image' => $image,
+                    'voice' => null,
+                ];
+            }
+
+            $messages[] = $storedMessage;
+
+            return $messages;
+        });
+
+        json_update_file(APP_GROUPS_FILE, [], function ($groups) use ($groupId, $timestamp) {
+            $groups = is_array($groups) ? $groups : [];
+            foreach ($groups as &$group) {
+                if (normalize_group_id($group['id'] ?? '') !== $groupId) {
+                    continue;
+                }
+
+                $group['updated_at'] = $timestamp;
+                return $groups;
+            }
+            unset($group);
+
+            return $groups;
+        });
+
+        if (app_send_wants_json_response()) {
+            app_send_json_headers();
+            echo json_encode([
+                'ok' => true,
+                'message' => app_build_sent_message_response_row($storedMessage ?? [], $messageId, $myEmail, ['gid' => $groupId]),
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            exit;
+        }
+
+        exit('OK');
+    }
+
+    $chatPair = normalize_chat_pair_from_cid($_POST['cid'] ?? '');
+    if ($chatPair === null || !in_array($myEmail, $chatPair, true)) {
+        http_response_code(403);
+        exit('DENIED');
+    }
+
+    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+        http_response_code(404);
+        exit('CHAT');
+    }
+
+    $payload = app_validate_message_payload(app_json_decode_object($_POST['payload'] ?? ''), $chatPair);
+    $legacyMessage = null;
+    $plaintext = normalize_message($_POST['msg'] ?? '');
+    if ($payload === null && $plaintext !== '') {
+        $encrypted = encrypt_message_value($plaintext, encryption_secret());
+        if ($encrypted === null) {
+            http_response_code(500);
+            exit('ENCRYPT');
+        }
+
+        $legacyMessage = $encrypted;
+    }
+    $image = null;
+    if (isset($_FILES['image']) && (int) ($_FILES['image']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+        try {
+            $image = app_store_uploaded_image($_FILES['image'], $chatPair);
+        } catch (RuntimeException $exception) {
+            http_response_code(400);
+            exit($exception->getMessage());
+        }
+    }
+
+    $voice = null;
+    if (isset($_FILES['voice']) && (int) ($_FILES['voice']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+        try {
+            $voice = app_store_uploaded_voice(
+                $_FILES['voice'],
+                $chatPair,
+                $myEmail === $chatPair[0] ? $chatPair[1] : $chatPair[0],
+                max(0, (int) ($_POST['voice_duration_ms'] ?? 0))
+            );
+        } catch (RuntimeException $exception) {
+            http_response_code(400);
+            exit($exception->getMessage());
+        }
+    }
+
+    if ($voice !== null && ($payload !== null || $legacyMessage !== null || $image !== null)) {
+        http_response_code(400);
+        exit('پیام صوتی باید بدون متن یا تصویر ارسال شود.');
+    }
+
+    if ($payload === null && $legacyMessage === null && $image === null && $voice === null) {
+        http_response_code(400);
+        exit('PAYLOAD');
+    }
+
+    $timestamp = time();
+    $messageId = create_message_id();
+    $storedMessage = null;
+    $filename = conversation_storage_path($chatPair[0], $chatPair[1]);
+    $existingMessages = json_read_file($filename, []);
+    $replyToId = app_resolve_reply_to_message_id($existingMessages, $_POST['reply_to_id'] ?? '');
+    json_update_file($filename, [], function ($messages) use ($myEmail, $payload, $legacyMessage, $image, $voice, $timestamp, $messageId, $replyToId, &$storedMessage) {
+        $messages = is_array($messages) ? $messages : [];
+        if ($payload !== null) {
+            $storedMessage = [
+                'id' => $messageId,
+                'from' => $myEmail,
+                'version' => $payload['version'],
+                'ciphertext' => $payload['ciphertext'],
+                'iv' => $payload['iv'],
+                'keys' => $payload['keys'],
+                'time' => $timestamp,
+                'reply_to_id' => $replyToId,
+                'image' => $image,
+                'voice' => $voice,
+            ];
+        } else {
+            $storedMessage = [
+                'id' => $messageId,
+                'from' => $myEmail,
+                'version' => 'server-v1',
+                'msg' => $legacyMessage,
+                'time' => $timestamp,
+                'reply_to_id' => $replyToId,
+                'image' => $image,
+                'voice' => $voice,
+            ];
+        }
+
+        $messages[] = $storedMessage;
+
+        return $messages;
+    });
+
+    $recentDir = APP_STORAGE_DIR . '/recent/';
+    ensure_directory($recentDir);
+    $otherEmail = ($myEmail === $chatPair[0]) ? $chatPair[1] : $chatPair[0];
+
+    foreach ([[$myEmail, $otherEmail], [$otherEmail, $myEmail]] as $recentPair) {
+        $recentFile = $recentDir . md5($recentPair[0]) . '.json';
+        json_update_file($recentFile, [], function ($recentChats) use ($recentPair) {
+            $recentChats = is_array($recentChats) ? $recentChats : [];
+            $recentChats = array_values(array_filter($recentChats, function ($email) use ($recentPair) {
+                return normalize_email($email) !== $recentPair[1];
+            }));
+            array_unshift($recentChats, $recentPair[1]);
+
+            return array_slice($recentChats, 0, 10);
+        });
+    }
+
+    if (app_send_wants_json_response()) {
+        app_send_json_headers();
+        echo json_encode([
+            'ok' => true,
+            'message' => app_build_sent_message_response_row($storedMessage ?? [], $messageId, $myEmail, ['cid' => $_POST['cid'] ?? ''], true),
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    exit('OK');
+}
+
+if ($action === 'delete_own_message' || $action === 'delete_message_for_me') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        exit('METHOD');
+    }
+
+    verify_csrf_or_abort($_POST['csrf_token'] ?? '');
+
+    $chatPair = normalize_chat_pair_from_cid($_POST['cid'] ?? '');
+    $messageId = normalize_message_id($_POST['message_id'] ?? '');
+    if ($chatPair === null || !in_array($myEmail, $chatPair, true) || $messageId === '') {
+        http_response_code(400);
+        exit('REQUEST');
+    }
+
+    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+        http_response_code(404);
+        exit('CHAT');
+    }
+
+    $messages = json_read_file(conversation_storage_path($chatPair[0], $chatPair[1]), []);
+    $messageFound = false;
+    foreach ($messages as $index => $msg) {
+        if (app_message_id($msg, $index) !== $messageId) {
+            continue;
+        }
+
+        $messageFound = true;
+        break;
+    }
+
+    if (!$messageFound) {
+        http_response_code(404);
+        exit('MESSAGE');
+    }
+
+    $threadKey = direct_thread_read_key($chatPair[0], $chatPair[1]);
+    app_update_chat_visibility($myEmail, $threadKey, function ($state) use ($messageId) {
+        $hiddenIds = is_array($state['hidden_ids'] ?? null) ? $state['hidden_ids'] : [];
+        if (!in_array($messageId, $hiddenIds, true)) {
+            $hiddenIds[] = $messageId;
+        }
+
+        $state['hidden_ids'] = $hiddenIds;
+        return $state;
+    });
+
+    exit('OK');
+}
+
+if ($action === 'edit_own_message') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        exit('METHOD');
+    }
+
+    verify_csrf_or_abort($_POST['csrf_token'] ?? '');
+
+    $chatPair = normalize_chat_pair_from_cid($_POST['cid'] ?? '');
+    $messageId = normalize_message_id($_POST['message_id'] ?? '');
+    if ($chatPair === null || !in_array($myEmail, $chatPair, true) || $messageId === '') {
+        http_response_code(400);
+        exit('REQUEST');
+    }
+
+    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+        http_response_code(404);
+        exit('CHAT');
+    }
+
+    $payload = app_validate_message_payload(app_json_decode_object($_POST['payload'] ?? ''), $chatPair);
+    $legacyMessage = null;
+    if ($payload === null) {
+        $plaintext = normalize_message($_POST['msg'] ?? '');
+        if ($plaintext === '') {
+            http_response_code(400);
+            exit('PAYLOAD');
+        }
+
+        $encrypted = encrypt_message_value($plaintext, encryption_secret());
+        if ($encrypted === null) {
+            http_response_code(500);
+            exit('ENCRYPT');
+        }
+
+        $legacyMessage = $encrypted;
+    }
+
+    $updated = false;
+    $filename = conversation_storage_path($chatPair[0], $chatPair[1]);
+    json_update_file($filename, [], function ($messages) use ($myEmail, $messageId, $payload, $legacyMessage, &$updated) {
+        $messages = is_array($messages) ? $messages : [];
+        foreach ($messages as $index => &$msg) {
+            if (app_message_id($msg, $index) !== $messageId) {
+                continue;
+            }
+
+            if (normalize_email($msg['from'] ?? '') !== $myEmail) {
+                return $messages;
+            }
+
+            if (app_message_has_media_attachment($msg)) {
+                return $messages;
+            }
+
+            if ($payload !== null) {
+                $msg['version'] = $payload['version'];
+                $msg['ciphertext'] = $payload['ciphertext'];
+                $msg['iv'] = $payload['iv'];
+                $msg['keys'] = $payload['keys'];
+                unset($msg['msg']);
+            } else {
+                $msg['version'] = 'server-v1';
+                $msg['msg'] = $legacyMessage;
+                unset($msg['ciphertext'], $msg['iv'], $msg['keys']);
+            }
+
+            $msg['edited_at'] = time();
+            if (normalize_message_id($msg['id'] ?? '') === '') {
+                $msg['id'] = $messageId;
+            }
+            $updated = true;
+            return $messages;
+        }
+        unset($msg);
+
+        return $messages;
+    });
+
+    if (!$updated) {
+        http_response_code(404);
+        exit('MESSAGE');
+    }
+
+    exit('OK');
+}
+
+if ($action === 'clear_chat_for_me') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        exit('METHOD');
+    }
+
+    verify_csrf_or_abort($_POST['csrf_token'] ?? '');
+
+    $chatPair = normalize_chat_pair_from_cid($_POST['cid'] ?? '');
+    if ($chatPair === null || !in_array($myEmail, $chatPair, true)) {
+        http_response_code(400);
+        exit('REQUEST');
+    }
+
+    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+        http_response_code(404);
+        exit('CHAT');
+    }
+
+    $threadKey = direct_thread_read_key($chatPair[0], $chatPair[1]);
+    app_update_chat_visibility($myEmail, $threadKey, function ($state) {
+        $state['clear_before'] = time();
+        $state['hidden_ids'] = [];
+        return $state;
+    });
+
+    exit('OK');
+}
+
+if ($action === 'call_start') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        echo json_encode(['ok' => false]);
+        exit;
+    }
+
+    verify_csrf_or_abort($_POST['csrf_token'] ?? '');
+
+    $chatPair = normalize_chat_pair_from_cid($_POST['cid'] ?? '');
+    if ($chatPair === null || !in_array($myEmail, $chatPair, true)) {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'error' => 'REQUEST']);
+        exit;
+    }
+
+    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+        http_response_code(404);
+        echo json_encode(['ok' => false, 'error' => 'CHAT']);
+        exit;
+    }
+
+    $offer = app_validate_call_description(app_json_decode_object($_POST['offer'] ?? ''), 'offer');
+    if ($offer === null) {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'error' => 'OFFER']);
+        exit;
+    }
+
+    $path = app_call_storage_path($chatPair);
+    $otherEmail = $myEmail === $chatPair[0] ? $chatPair[1] : $chatPair[0];
+    $createdCall = null;
+    $errorCode = '';
+
+    json_update_file($path, [], function ($storedState) use ($chatPair, $myEmail, $otherEmail, $offer, &$createdCall, &$errorCode) {
+        $normalizedState = app_normalize_call_state($storedState, $chatPair);
+        if ($normalizedState !== null && in_array($normalizedState['status'], ['ringing', 'active'], true)) {
+            $errorCode = 'BUSY';
+            return $normalizedState;
+        }
+
+        $timestamp = time();
+        $createdCall = [
+            'session_id' => bin2hex(random_bytes(16)),
+            'participants' => [$chatPair[0], $chatPair[1]],
+            'initiator' => $myEmail,
+            'recipient' => $otherEmail,
+            'status' => 'ringing',
+            'offer' => $offer,
+            'answer' => null,
+            'created_at' => $timestamp,
+            'updated_at' => $timestamp,
+            'answered_at' => 0,
+            'ended_at' => 0,
+            'ended_by' => '',
+            'end_reason' => '',
+        ];
+
+        return $createdCall;
+    });
+
+    if ($errorCode !== '') {
+        http_response_code(409);
+        echo json_encode(['ok' => false, 'error' => $errorCode], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    echo json_encode([
+        'ok' => true,
+        'call' => app_call_public_payload($createdCall),
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+if ($action === 'call_answer') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        echo json_encode(['ok' => false]);
+        exit;
+    }
+
+    verify_csrf_or_abort($_POST['csrf_token'] ?? '');
+
+    $chatPair = normalize_chat_pair_from_cid($_POST['cid'] ?? '');
+    $sessionId = app_normalize_call_session_id($_POST['session_id'] ?? '');
+    $answer = app_validate_call_description(app_json_decode_object($_POST['answer'] ?? ''), 'answer');
+    if ($chatPair === null || !in_array($myEmail, $chatPair, true) || $sessionId === '' || $answer === null) {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'error' => 'REQUEST']);
+        exit;
+    }
+
+    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+        http_response_code(404);
+        echo json_encode(['ok' => false, 'error' => 'CHAT']);
+        exit;
+    }
+
+    $path = app_call_storage_path($chatPair);
+    $updatedCall = null;
+    $errorCode = '';
+
+    json_update_file($path, [], function ($storedState) use ($chatPair, $myEmail, $sessionId, $answer, &$updatedCall, &$errorCode) {
+        $normalizedState = app_normalize_call_state($storedState, $chatPair);
+        if ($normalizedState === null || $normalizedState['session_id'] !== $sessionId) {
+            $errorCode = 'CALL';
+            return $storedState;
+        }
+        if ($normalizedState['recipient'] !== $myEmail || $normalizedState['status'] !== 'ringing') {
+            $errorCode = 'STATE';
+            return $normalizedState;
+        }
+
+        $timestamp = time();
+        $normalizedState['status'] = 'active';
+        $normalizedState['answer'] = $answer;
+        $normalizedState['answered_at'] = $timestamp;
+        $normalizedState['updated_at'] = $timestamp;
+        $updatedCall = $normalizedState;
+        return $normalizedState;
+    });
+
+    if ($errorCode !== '') {
+        http_response_code($errorCode === 'CALL' ? 404 : 409);
+        echo json_encode(['ok' => false, 'error' => $errorCode], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    echo json_encode([
+        'ok' => true,
+        'call' => app_call_public_payload($updatedCall),
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+if ($action === 'call_decline' || $action === 'call_end') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        echo json_encode(['ok' => false]);
+        exit;
+    }
+
+    verify_csrf_or_abort($_POST['csrf_token'] ?? '');
+
+    $chatPair = normalize_chat_pair_from_cid($_POST['cid'] ?? '');
+    $sessionId = app_normalize_call_session_id($_POST['session_id'] ?? '');
+    if ($chatPair === null || !in_array($myEmail, $chatPair, true) || $sessionId === '') {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'error' => 'REQUEST']);
+        exit;
+    }
+
+    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+        http_response_code(404);
+        echo json_encode(['ok' => false, 'error' => 'CHAT']);
+        exit;
+    }
+
+    $path = app_call_storage_path($chatPair);
+    $updatedCall = null;
+    $errorCode = '';
+    $requestedAction = $action;
+
+    json_update_file($path, [], function ($storedState) use ($chatPair, $myEmail, $sessionId, $requestedAction, &$updatedCall, &$errorCode) {
+        $normalizedState = app_normalize_call_state($storedState, $chatPair);
+        if ($normalizedState === null || $normalizedState['session_id'] !== $sessionId) {
+            $errorCode = 'CALL';
+            return $storedState;
+        }
+        if (!in_array($myEmail, $normalizedState['participants'], true)) {
+            $errorCode = 'DENIED';
+            return $normalizedState;
+        }
+
+        if (in_array($normalizedState['status'], ['declined', 'ended'], true)) {
+            $updatedCall = $normalizedState;
+            return $normalizedState;
+        }
+
+        $timestamp = time();
+        $normalizedState['status'] = $requestedAction === 'call_decline' ? 'declined' : 'ended';
+        $normalizedState['updated_at'] = $timestamp;
+        $normalizedState['ended_at'] = $timestamp;
+        $normalizedState['ended_by'] = $myEmail;
+        $normalizedState['end_reason'] = $requestedAction === 'call_decline' ? 'declined' : 'hangup';
+        $updatedCall = $normalizedState;
+        return $normalizedState;
+    });
+
+    if ($errorCode !== '') {
+        http_response_code($errorCode === 'CALL' ? 404 : 403);
+        echo json_encode(['ok' => false, 'error' => $errorCode], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    echo json_encode([
+        'ok' => true,
+        'call' => app_call_public_payload($updatedCall),
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+if ($action === 'call_audio_push') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        echo json_encode(['ok' => false]);
+        exit;
+    }
+
+    verify_csrf_or_abort($_POST['csrf_token'] ?? '');
+
+    $chatPair = normalize_chat_pair_from_cid($_POST['cid'] ?? '');
+    $sessionId = app_normalize_call_session_id($_POST['session_id'] ?? '');
+    if ($chatPair === null || !in_array($myEmail, $chatPair, true) || $sessionId === '') {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'error' => 'REQUEST']);
+        exit;
+    }
+
+    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+        http_response_code(404);
+        echo json_encode(['ok' => false, 'error' => 'CHAT']);
+        exit;
+    }
+
+    $callState = app_read_call_state($chatPair);
+    if (!is_array($callState) || $callState['session_id'] !== $sessionId || $callState['status'] !== 'active') {
+        http_response_code(409);
+        echo json_encode(['ok' => false, 'error' => 'STATE']);
+        exit;
+    }
+
+    try {
+        $chunk = app_call_audio_store_chunk(
+            $_FILES['voice'] ?? null,
+            $sessionId,
+            $myEmail,
+            max(0, (int) ($_POST['voice_duration_ms'] ?? 0))
+        );
+    } catch (RuntimeException $exception) {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'error' => $exception->getMessage()], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    if (!is_array($chunk)) {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'error' => 'VOICE']);
+        exit;
+    }
+
+    echo json_encode([
+        'ok' => true,
+        'chunk' => [
+            'id' => $chunk['id'],
+            'seq' => max(0, (int) ($chunk['seq'] ?? 0)),
+        ],
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+if ($action === 'call_audio_fetch') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        http_response_code(405);
+        echo json_encode(['ok' => false, 'chunks' => []]);
+        exit;
+    }
+
+    $chatPair = normalize_chat_pair_from_cid($_GET['cid'] ?? '');
+    $sessionId = app_normalize_call_session_id($_GET['session_id'] ?? '');
+    if ($chatPair === null || !in_array($myEmail, $chatPair, true) || $sessionId === '') {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'chunks' => []]);
+        exit;
+    }
+
+    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+        http_response_code(404);
+        echo json_encode(['ok' => false, 'chunks' => []]);
+        exit;
+    }
+
+    $cidValue = trim((string) ($_GET['cid'] ?? ''));
+    $chunks = app_call_audio_chunks_for_reader(
+        $chatPair,
+        $sessionId,
+        $myEmail,
+        max(0, (int) ($_GET['after_seq'] ?? 0)),
+        $cidValue
+    );
+
+    echo json_encode([
+        'ok' => true,
+        'chunks' => $chunks,
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+if ($action === 'call_audio_stream') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        http_response_code(405);
+        exit('METHOD');
+    }
+
+    $chatPair = normalize_chat_pair_from_cid($_GET['cid'] ?? '');
+    $sessionId = app_normalize_call_session_id($_GET['session_id'] ?? '');
+    $chunkId = app_call_audio_chunk_id($_GET['chunk_id'] ?? '');
+    if ($chatPair === null || !in_array($myEmail, $chatPair, true) || $sessionId === '' || $chunkId === '') {
+        http_response_code(400);
+        exit('REQUEST');
+    }
+
+    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+        http_response_code(404);
+        exit('CHAT');
+    }
+
+    $callState = app_read_call_state($chatPair);
+    if (!is_array($callState) || $callState['session_id'] !== $sessionId || !in_array($myEmail, $callState['participants'], true)) {
+        http_response_code(403);
+        exit('DENIED');
+    }
+
+    $manifestPath = app_call_audio_manifest_path($sessionId);
+    $manifest = json_read_file($manifestPath, ['chunks' => []]);
+    $targetChunk = null;
+    foreach (($manifest['chunks'] ?? []) as $chunk) {
+        if (app_call_audio_chunk_id($chunk['id'] ?? '') === $chunkId) {
+            $targetChunk = is_array($chunk) ? $chunk : null;
+            break;
+        }
+    }
+
+    if (!is_array($targetChunk)) {
+        http_response_code(404);
+        exit('VOICE');
+    }
+
+    $path = app_call_audio_chunk_stream_path($sessionId, $targetChunk);
+    if ($path === '' || !is_file($path)) {
+        http_response_code(404);
+        exit('VOICE');
+    }
+
+    app_send_security_headers();
+    app_send_no_cache_headers();
+    if (!headers_sent()) {
+        header('Content-Type: ' . ((string) ($targetChunk['mime'] ?? 'application/octet-stream')));
+        header('Content-Length: ' . filesize($path));
+        header('Cache-Control: private, no-store, max-age=0');
+        header('Cross-Origin-Resource-Policy: same-origin');
+        header('Content-Disposition: inline');
+    }
+    readfile($path);
+    exit;
+}
+
+if ($action === 'mark_voice_played') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        exit('METHOD');
+    }
+
+    verify_csrf_or_abort($_POST['csrf_token'] ?? '');
+
+    $chatPair = normalize_chat_pair_from_cid($_POST['cid'] ?? '');
+    $messageId = normalize_message_id($_POST['message_id'] ?? '');
+    if ($chatPair === null || !in_array($myEmail, $chatPair, true) || $messageId === '') {
+        http_response_code(400);
+        exit('REQUEST');
+    }
+
+    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+        http_response_code(404);
+        exit('CHAT');
+    }
+
+    $updated = false;
+    $voiceRow = null;
+    $filename = conversation_storage_path($chatPair[0], $chatPair[1]);
+    json_update_file($filename, [], function ($messages) use ($messageId, $myEmail, &$updated, &$voiceRow) {
+        $messages = is_array($messages) ? $messages : [];
+        foreach ($messages as $index => &$msg) {
+            if (app_message_id($msg, $index) !== $messageId) {
+                continue;
+            }
+
+            $voice = app_normalize_message_voice($msg['voice'] ?? null);
+            if ($voice === null || !app_message_voice_is_recipient($voice, $myEmail)) {
+                return $messages;
+            }
+
+            $updatedVoice = app_message_voice_mark_played($voice, $myEmail);
+            if ($updatedVoice === null) {
+                return $messages;
+            }
+
+            $msg['voice'] = $updatedVoice;
+            $voiceRow = $updatedVoice;
+            $updated = true;
+            return $messages;
+        }
+        unset($msg);
+
+        return $messages;
+    });
+
+    if (!$updated || $voiceRow === null) {
+        http_response_code(404);
+        exit('VOICE');
+    }
+
+    app_send_json_headers();
+    echo json_encode([
+        'ok' => true,
+        'delete_after' => max(0, (int) ($voiceRow['delete_after'] ?? 0)),
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+if ($action === 'fetch') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        http_response_code(405);
+        echo json_encode([]);
+        exit;
+    }
+
+    $groupId = normalize_group_id($_GET['gid'] ?? '');
+    if ($groupId !== '') {
+        $group = app_group_record($groupId);
+        if (!is_array($group) || !app_group_has_member($group, $myEmail)) {
+            http_response_code(403);
+            echo json_encode([]);
+            exit;
+        }
+
+        $lastTime = isset($_GET['last']) ? max(0, (int) $_GET['last']) : 0;
+        $messages = json_read_file(app_group_storage_path($groupId), []);
+        $result = [];
+        $serverKey = null;
+
+        foreach ($messages as $index => $msg) {
+            $messageTime = isset($msg['time']) ? (int) $msg['time'] : 0;
+            if ($messageTime <= $lastTime) {
+                continue;
+            }
+
+            $messageId = app_message_id($msg, $index);
+
+            $payload = app_extract_message_for_reader($msg, $myEmail);
+            if ($payload !== null) {
+                $payload['id'] = $messageId;
+                $result[] = app_append_attachment_fields_to_row($payload, $msg, $messageId, ['gid' => $groupId], $myEmail);
+                continue;
+            }
+
+            $legacyCiphertext = (string) ($msg['msg'] ?? '');
+            if ($legacyCiphertext === '' && !app_message_has_media_attachment($msg)) {
+                continue;
+            }
+
+            $text = '';
+            if ($serverKey === null) {
+                $serverKey = encryption_secret();
+            }
+
+            if ($legacyCiphertext !== '') {
+                $text = decrypt_message_value($legacyCiphertext, $serverKey) ?? 'پیام رمزگشایی نشد';
+            }
+
+            $row = [
+                'id' => $messageId,
+                'from' => normalize_email($msg['from'] ?? ''),
+                'time' => $messageTime,
+                'version' => 'server-v1',
+                'text' => $text,
+            ];
+            $result[] = app_append_attachment_fields_to_row($row, $msg, $messageId, ['gid' => $groupId], $myEmail);
+        }
+
+        $readFile = APP_STORAGE_DIR . '/read/' . md5($myEmail) . '.json';
+        $readKey = group_thread_read_key($groupId);
+        $latestSeenTime = $lastTime;
+        foreach ($result as $row) {
+            if (($row['time'] ?? 0) > $latestSeenTime) {
+                $latestSeenTime = (int) $row['time'];
+            }
+        }
+        if ($readKey !== '' && $latestSeenTime > 0) {
+            json_update_file($readFile, [], function ($readMap) use ($readKey, $latestSeenTime) {
+                $readMap = is_array($readMap) ? $readMap : [];
+                $readMap[$readKey] = $latestSeenTime;
+                return $readMap;
+            });
+        }
+
+        echo json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    $chatPair = normalize_chat_pair_from_cid($_GET['cid'] ?? '');
+    if ($chatPair === null || !in_array($myEmail, $chatPair, true)) {
+        http_response_code(403);
+        echo json_encode([]);
+        exit;
+    }
+
+    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+        http_response_code(404);
+        echo json_encode([]);
+        exit;
+    }
+
+    $lastTime = isset($_GET['last']) ? max(0, (int) $_GET['last']) : 0;
+    $filename = conversation_storage_path($chatPair[0], $chatPair[1]);
+    $messages = json_read_file($filename, []);
+    $threadKey = direct_thread_read_key($chatPair[0], $chatPair[1]);
+    $visibility = app_chat_visibility_for_thread($myEmail, $threadKey);
+    $otherEmail = $myEmail === $chatPair[0] ? $chatPair[1] : $chatPair[0];
+    $peerReadFile = APP_STORAGE_DIR . '/read/' . md5($otherEmail) . '.json';
+    $peerReadMap = json_read_file($peerReadFile, []);
+    $peerLastRead = max(0, (int) ($peerReadMap[$threadKey] ?? 0));
+    $result = [];
+    $serverKey = null;
+    $voiceSeenMessageIds = [];
+
+    foreach ($messages as $index => $msg) {
+        $messageTime = isset($msg['time']) ? (int) $msg['time'] : 0;
+        if ($messageTime <= $lastTime) {
+            continue;
+        }
+
+        $messageId = app_message_id($msg, $index);
+        if (!app_is_message_visible_for_thread($visibility, $messageId, $messageTime)) {
+            continue;
+        }
+
+        $voice = app_normalize_message_voice($msg['voice'] ?? null);
+        if ($voice !== null && app_message_voice_is_recipient($voice, $myEmail) && $voice['recipient_seen_at'] === 0) {
+            $voiceSeenMessageIds[] = $messageId;
+            $msg['voice'] = app_message_voice_mark_seen($voice, $myEmail);
+        }
+
+        $payload = app_extract_message_for_reader($msg, $myEmail);
+        if ($payload !== null) {
+            $payload['id'] = $messageId;
+            $payload['can_delete'] = true;
+            $payload['can_edit'] = normalize_email($msg['from'] ?? '') === $myEmail && !app_message_has_media_attachment($msg);
+            $payload['seen_by_peer'] = normalize_email($msg['from'] ?? '') === $myEmail && $messageTime <= $peerLastRead;
+            $result[] = app_append_attachment_fields_to_row($payload, $msg, $messageId, ['cid' => $_GET['cid'] ?? ''], $myEmail);
+            continue;
+        }
+
+        $legacyCiphertext = (string) ($msg['msg'] ?? '');
+        if ($legacyCiphertext === '' && !app_message_has_media_attachment($msg)) {
+            continue;
+        }
+
+        $text = '';
+        if ($serverKey === null) {
+            $serverKey = encryption_secret();
+        }
+
+        if ($legacyCiphertext !== '') {
+            $text = decrypt_message_value($legacyCiphertext, $serverKey) ?? 'پیام رمزگشایی نشد';
+        }
+
+        $row = [
+            'id' => $messageId,
+            'from' => normalize_email($msg['from'] ?? ''),
+            'time' => $messageTime,
+            'version' => 'server-v1',
+            'text' => $text,
+            'can_delete' => true,
+            'can_edit' => normalize_email($msg['from'] ?? '') === $myEmail && !app_message_has_media_attachment($msg),
+            'seen_by_peer' => normalize_email($msg['from'] ?? '') === $myEmail && $messageTime <= $peerLastRead,
+        ];
+        $result[] = app_append_attachment_fields_to_row($row, $msg, $messageId, ['cid' => $_GET['cid'] ?? ''], $myEmail);
+    }
+
+    if (!empty($voiceSeenMessageIds)) {
+        json_update_file($filename, [], function ($storedMessages) use ($voiceSeenMessageIds, $myEmail) {
+            $storedMessages = is_array($storedMessages) ? $storedMessages : [];
+            foreach ($storedMessages as $index => &$storedMessage) {
+                if (!in_array(app_message_id($storedMessage, $index), $voiceSeenMessageIds, true)) {
+                    continue;
+                }
+
+                $voice = app_normalize_message_voice($storedMessage['voice'] ?? null);
+                if ($voice !== null && app_message_voice_is_recipient($voice, $myEmail) && $voice['recipient_seen_at'] === 0) {
+                    $storedMessage['voice'] = app_message_voice_mark_seen($voice, $myEmail);
+                }
+            }
+            unset($storedMessage);
+
+            return $storedMessages;
+        });
+    }
+
+    $readFile = APP_STORAGE_DIR . '/read/' . md5($myEmail) . '.json';
+    $cidValue = $threadKey;
+    $latestSeenTime = $lastTime;
+    foreach ($result as $row) {
+        if ($row['time'] > $latestSeenTime) {
+            $latestSeenTime = $row['time'];
+        }
+    }
+    if ($latestSeenTime > 0) {
+        json_update_file($readFile, [], function ($readMap) use ($cidValue, $latestSeenTime) {
+            $readMap = is_array($readMap) ? $readMap : [];
+            $readMap[$cidValue] = $latestSeenTime;
+            return $readMap;
+        });
+    }
+
+    echo json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+if ($action === 'read_state') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        http_response_code(405);
+        echo json_encode([]);
+        exit;
+    }
+
+    $chatPair = normalize_chat_pair_from_cid($_GET['cid'] ?? '');
+    if ($chatPair === null || !in_array($myEmail, $chatPair, true)) {
+        http_response_code(403);
+        echo json_encode([]);
+        exit;
+    }
+
+    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+        http_response_code(404);
+        echo json_encode([]);
+        exit;
+    }
+
+    $threadKey = direct_thread_read_key($chatPair[0], $chatPair[1]);
+    $otherEmail = $myEmail === $chatPair[0] ? $chatPair[1] : $chatPair[0];
+    $peerReadFile = APP_STORAGE_DIR . '/read/' . md5($otherEmail) . '.json';
+    $peerReadMap = json_read_file($peerReadFile, []);
+    $currentCall = app_read_call_state($chatPair);
+
+    echo json_encode([
+        'peer_last_read' => max(0, (int) ($peerReadMap[$threadKey] ?? 0)),
+        'current_call' => app_call_public_payload($currentCall),
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+if ($action === 'incoming_calls') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        http_response_code(405);
+        echo json_encode(['ok' => false, 'call' => null], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    $incomingCall = app_find_incoming_call_for_user($myEmail, $users);
+    echo json_encode([
+        'ok' => true,
+        'call' => $incomingCall,
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+if ($action === 'message_notifications') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        http_response_code(405);
+        echo json_encode(['ok' => false, 'threads' => []], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    $threads = app_recent_thread_items_for_user($myEmail, $users);
+    $result = [];
+
+    foreach ($threads as $thread) {
+        if (!is_array($thread)) {
+            continue;
+        }
+
+        $result[] = [
+            'thread_id' => (string) ($thread['thread_id'] ?? ''),
+            'type' => (string) ($thread['type'] ?? ''),
+            'label' => (string) ($thread['label'] ?? ''),
+            'url' => (string) ($thread['url'] ?? ''),
+            'unread' => max(0, (int) ($thread['unread'] ?? 0)),
+            'updated_at' => max(0, (int) ($thread['updated_at'] ?? 0)),
+            'latest_unread_at' => max(0, (int) ($thread['latest_unread_at'] ?? 0)),
+            'notification_sender_label' => (string) ($thread['notification_sender_label'] ?? ''),
+            'notification_preview' => (string) ($thread['notification_preview'] ?? 'پیام جدید'),
+        ];
+    }
+
+    echo json_encode([
+        'ok' => true,
+        'threads' => $result,
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+if ($action === 'search') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        http_response_code(405);
+        echo json_encode([]);
+        exit;
+    }
+
+    $q = normalize_email($_GET['q'] ?? '');
+    $result = [];
+    if ($q !== '' && $q !== $myEmail && app_user_exists($q, $users)) {
+        $result[] = $q;
+    }
+
+    echo json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+http_response_code(400);
+exit('ACTION');

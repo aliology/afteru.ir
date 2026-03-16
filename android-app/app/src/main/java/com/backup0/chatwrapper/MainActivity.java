@@ -1,0 +1,706 @@
+package com.backup0.chatwrapper;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.app.DownloadManager;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceResponse;
+import android.view.View;
+import android.webkit.CookieManager;
+import android.webkit.DownloadListener;
+import android.webkit.URLUtil;
+import android.webkit.ValueCallback;
+import android.webkit.PermissionRequest;
+import android.webkit.WebChromeClient;
+import android.webkit.WebChromeClient.FileChooserParams;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.Toast;
+
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.activity.OnBackPressedCallback;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.app.NotificationCompat;
+import androidx.core.app.NotificationManagerCompat;
+import androidx.core.content.ContextCompat;
+import androidx.webkit.WebSettingsCompat;
+import androidx.webkit.ServiceWorkerClientCompat;
+import androidx.webkit.ServiceWorkerControllerCompat;
+import androidx.webkit.WebViewFeature;
+
+import java.util.Locale;
+
+public class MainActivity extends AppCompatActivity {
+    private static final String NOTIFICATION_CHANNEL_ID = "messages";
+    private static final String EXTRA_NOTIFICATION_URL = "notification_url";
+    private WebView webView;
+    private LinearLayout errorContainer;
+    private Button retryButton;
+    private ValueCallback<Uri[]> filePathCallback;
+    private ActivityResultLauncher<Intent> fileChooserLauncher;
+    private ActivityResultLauncher<String> audioPermissionLauncher;
+    private ActivityResultLauncher<String> notificationPermissionLauncher;
+    private PermissionRequest pendingAudioPermissionRequest;
+    private long pendingApkDownloadId = -1L;
+    private BroadcastReceiver downloadCompleteReceiver;
+    private String pendingNavigationUrl = null;
+
+    private void loadHomePage() {
+        hideLoadError();
+        webView.loadUrl(getString(R.string.app_url));
+    }
+
+    private void showLoadError() {
+        webView.stopLoading();
+        webView.loadUrl("about:blank");
+        webView.setVisibility(View.GONE);
+        errorContainer.setVisibility(View.VISIBLE);
+    }
+
+    private void hideLoadError() {
+        errorContainer.setVisibility(View.GONE);
+        webView.setVisibility(View.VISIBLE);
+    }
+
+    private void resetFileChooserCallback() {
+        if (filePathCallback != null) {
+            filePathCallback.onReceiveValue(null);
+            filePathCallback = null;
+        }
+    }
+
+    private void resolvePendingAudioPermission(boolean granted) {
+        if (pendingAudioPermissionRequest == null) {
+            return;
+        }
+
+        if (granted) {
+            pendingAudioPermissionRequest.grant(pendingAudioPermissionRequest.getResources());
+        } else {
+            pendingAudioPermissionRequest.deny();
+            Toast.makeText(this, "دسترسی میکروفون برای پیام صوتی و تماس لازم است.", Toast.LENGTH_SHORT).show();
+        }
+        pendingAudioPermissionRequest = null;
+    }
+
+    private void openImageChooser() {
+        Intent chooserIntent = new Intent(Intent.ACTION_GET_CONTENT);
+        chooserIntent.addCategory(Intent.CATEGORY_OPENABLE);
+        chooserIntent.setType("image/*");
+        fileChooserLauncher.launch(Intent.createChooser(chooserIntent, null));
+    }
+
+    private boolean hasNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return true;
+        }
+
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || hasNotificationPermission()) {
+            return;
+        }
+
+        if (notificationPermissionLauncher != null) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
+        }
+    }
+
+    private String notificationPermissionState() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return "granted";
+        }
+
+        if (hasNotificationPermission()) {
+            return "granted";
+        }
+
+        if (shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
+            return "default";
+        }
+
+        return "default";
+    }
+
+    private void createNotificationChannelIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return;
+        }
+
+        NotificationManager notificationManager = getSystemService(NotificationManager.class);
+        if (notificationManager == null) {
+            return;
+        }
+
+        NotificationChannel channel = new NotificationChannel(
+            NOTIFICATION_CHANNEL_ID,
+            "Messages",
+            NotificationManager.IMPORTANCE_HIGH
+        );
+        channel.setDescription("New message and call notifications");
+        notificationManager.createNotificationChannel(channel);
+    }
+
+    private void navigateToUrl(String url) {
+        if (url == null || url.trim().isEmpty()) {
+            return;
+        }
+
+        String trimmedUrl = url.trim();
+        if (webView == null) {
+            pendingNavigationUrl = trimmedUrl;
+            return;
+        }
+
+        pendingNavigationUrl = null;
+        hideLoadError();
+        webView.loadUrl(trimmedUrl);
+    }
+
+    private void handleIntentNavigation(Intent intent) {
+        if (intent == null) {
+            return;
+        }
+
+        String targetUrl = intent.getStringExtra(EXTRA_NOTIFICATION_URL);
+        if (targetUrl == null || targetUrl.trim().isEmpty()) {
+            return;
+        }
+
+        intent.removeExtra(EXTRA_NOTIFICATION_URL);
+        navigateToUrl(targetUrl);
+    }
+
+    private void maybeNavigatePendingUrl() {
+        if (pendingNavigationUrl == null || pendingNavigationUrl.trim().isEmpty()) {
+            return;
+        }
+
+        String targetUrl = pendingNavigationUrl;
+        pendingNavigationUrl = null;
+        navigateToUrl(targetUrl);
+    }
+
+    private int notificationIdForTag(String tag) {
+        String safeTag = tag == null ? "" : tag.trim();
+        if (safeTag.isEmpty()) {
+            safeTag = "default";
+        }
+
+        return safeTag.hashCode();
+    }
+
+    private void showNativeNotification(String title, String body, String url, String tag) {
+        if (!hasNotificationPermission()) {
+            requestNotificationPermissionIfNeeded();
+            return;
+        }
+
+        Intent intent = new Intent(this, MainActivity.class);
+        intent.putExtra(EXTRA_NOTIFICATION_URL, url);
+        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+
+        PendingIntent pendingIntent = PendingIntent.getActivity(
+            this,
+            notificationIdForTag(tag),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title == null || title.trim().isEmpty() ? getString(R.string.app_name) : title)
+            .setContentText(body == null ? "" : body)
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(body == null ? "" : body))
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE);
+
+        NotificationManagerCompat.from(this).notify(notificationIdForTag(tag), builder.build());
+    }
+
+    private final class NativeAppBridge {
+        @JavascriptInterface
+        public boolean isAvailable() {
+            return true;
+        }
+
+        @JavascriptInterface
+        public String notificationPermission() {
+            return notificationPermissionState();
+        }
+
+        @JavascriptInterface
+        public void requestNotificationPermission() {
+            runOnUiThread(MainActivity.this::requestNotificationPermissionIfNeeded);
+        }
+
+        @JavascriptInterface
+        public boolean showNotification(String title, String body, String url, String tag) {
+            runOnUiThread(() -> showNativeNotification(title, body, url, tag));
+            return true;
+        }
+
+        @JavascriptInterface
+        public void openUrl(String url) {
+            runOnUiThread(() -> navigateToUrl(url));
+        }
+    }
+
+    private String extractDownloadFileName(String url, String contentDisposition, String mimeType) {
+        try {
+            Uri parsedUri = Uri.parse(url);
+            String requestedName = parsedUri.getQueryParameter("name");
+            if (requestedName != null && requestedName.matches("^[A-Za-z0-9._-]{1,64}$")) {
+                return requestedName;
+            }
+        } catch (Exception ignored) {
+        }
+
+        return URLUtil.guessFileName(url, contentDisposition, mimeType);
+    }
+
+    private boolean isApkDownloadUrl(String url, String contentDisposition, String mimeType) {
+        String normalizedMime = String.valueOf(mimeType).toLowerCase(Locale.ROOT);
+        if (normalizedMime.contains("application/vnd.android.package-archive")) {
+            return true;
+        }
+
+        String fileName = extractDownloadFileName(url, contentDisposition, mimeType).toLowerCase(Locale.ROOT);
+        if (fileName.endsWith(".apk")) {
+            return true;
+        }
+
+        try {
+            Uri parsedUri = Uri.parse(String.valueOf(url));
+            String path = String.valueOf(parsedUri.getPath()).toLowerCase(Locale.ROOT);
+            return path.endsWith(".apk");
+        } catch (Exception ignored) {
+            return String.valueOf(url).toLowerCase(Locale.ROOT).contains(".apk");
+        }
+    }
+
+    private boolean openUrlInExternalBrowser(String url) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            intent.addCategory(Intent.CATEGORY_BROWSABLE);
+            startActivity(intent);
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void openDownloadedApk(long downloadId) {
+        try {
+            DownloadManager downloadManager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            if (downloadManager == null) {
+                throw new IllegalStateException("DownloadManager unavailable");
+            }
+
+            Uri apkUri = downloadManager.getUriForDownloadedFile(downloadId);
+            if (apkUri == null) {
+                throw new IllegalStateException("Downloaded APK uri unavailable");
+            }
+
+            Intent installIntent = new Intent(Intent.ACTION_VIEW);
+            installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+            installIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(installIntent);
+        } catch (Exception ignored) {
+            Toast.makeText(this, "APK downloaded. Open it from Downloads if installation does not start.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void handleDownloadCompleted(long downloadId) {
+        try {
+            DownloadManager downloadManager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            if (downloadManager == null) {
+                return;
+            }
+
+            DownloadManager.Query query = new DownloadManager.Query().setFilterById(downloadId);
+            try (Cursor cursor = downloadManager.query(query)) {
+                if (cursor == null || !cursor.moveToFirst()) {
+                    return;
+                }
+
+                int statusColumn = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS);
+                if (statusColumn < 0) {
+                    return;
+                }
+
+                int status = cursor.getInt(statusColumn);
+                if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                    openDownloadedApk(downloadId);
+                } else if (status == DownloadManager.STATUS_FAILED) {
+                    Toast.makeText(this, "APK download failed.", Toast.LENGTH_SHORT).show();
+                }
+            }
+        } finally {
+            if (pendingApkDownloadId == downloadId) {
+                pendingApkDownloadId = -1L;
+            }
+        }
+    }
+
+    private void registerDownloadReceiver() {
+        if (downloadCompleteReceiver != null) {
+            return;
+        }
+
+        downloadCompleteReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (intent == null || !DownloadManager.ACTION_DOWNLOAD_COMPLETE.equals(intent.getAction())) {
+                    return;
+                }
+
+                long downloadId = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L);
+                if (downloadId < 0 || downloadId != pendingApkDownloadId) {
+                    return;
+                }
+
+                handleDownloadCompleted(downloadId);
+            }
+        };
+
+        IntentFilter filter = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(downloadCompleteReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(downloadCompleteReceiver, filter);
+        }
+    }
+
+    private void unregisterDownloadReceiver() {
+        if (downloadCompleteReceiver == null) {
+            return;
+        }
+
+        try {
+            unregisterReceiver(downloadCompleteReceiver);
+        } catch (Exception ignored) {
+        }
+        downloadCompleteReceiver = null;
+    }
+
+    private void enqueueDownload(String url, String userAgent, String contentDisposition, String mimeType) {
+        try {
+            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
+            String cookies = CookieManager.getInstance().getCookie(url);
+            if (cookies != null && !cookies.isEmpty()) {
+                request.addRequestHeader("Cookie", cookies);
+            }
+            if (userAgent != null && !userAgent.isEmpty()) {
+                request.addRequestHeader("User-Agent", userAgent);
+            }
+
+            String fileName = extractDownloadFileName(url, contentDisposition, mimeType);
+            boolean isApkDownload = isApkDownloadUrl(url, contentDisposition, mimeType);
+            String resolvedMimeType = isApkDownload ? "application/vnd.android.package-archive" : mimeType;
+            request.setMimeType(resolvedMimeType);
+            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            request.setTitle(fileName);
+            boolean isImageDownload = !isApkDownload && String.valueOf(mimeType).startsWith("image/");
+            request.setDescription(
+                isApkDownload
+                    ? "در حال دانلود نسخه جدید اپ"
+                    : (isImageDownload ? "در حال ذخیره تصویر" : "در حال دانلود فایل")
+            );
+            request.setDestinationInExternalPublicDir(
+                isImageDownload ? Environment.DIRECTORY_PICTURES : Environment.DIRECTORY_DOWNLOADS,
+                "Afteru/" + fileName
+            );
+
+            DownloadManager downloadManager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            if (downloadManager == null) {
+                throw new IllegalStateException("DownloadManager unavailable");
+            }
+
+            long downloadId = downloadManager.enqueue(request);
+            if (isApkDownload) {
+                pendingApkDownloadId = downloadId;
+                Toast.makeText(this, "APK download started. Installation will open automatically when ready.", Toast.LENGTH_LONG).show();
+            } else {
+                Toast.makeText(this, isImageDownload ? "ذخیره تصویر شروع شد." : "دانلود فایل شروع شد.", Toast.LENGTH_SHORT).show();
+            }
+        } catch (Exception exception) {
+            if (isApkDownloadUrl(url, contentDisposition, mimeType) && openUrlInExternalBrowser(url)) {
+                Toast.makeText(this, "Direct APK download failed, so the link was opened in your browser.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            Toast.makeText(this, "دانلود فایل انجام نشد.", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_main);
+
+        webView = findViewById(R.id.web_view);
+        errorContainer = findViewById(R.id.error_container);
+        retryButton = findViewById(R.id.retry_button);
+        fileChooserLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(),
+            result -> {
+                if (filePathCallback == null) {
+                    return;
+                }
+
+                Uri[] results = null;
+                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                    Uri dataUri = result.getData().getData();
+                    if (dataUri != null) {
+                        results = new Uri[]{dataUri};
+                    }
+                }
+
+                filePathCallback.onReceiveValue(results);
+                filePathCallback = null;
+            }
+        );
+        audioPermissionLauncher = registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(),
+            this::resolvePendingAudioPermission
+        );
+        notificationPermissionLauncher = registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(),
+            granted -> {
+                if (!granted) {
+                    Toast.makeText(this, "اجازه اعلان برای نمایش پیام‌های جدید لازم است.", Toast.LENGTH_SHORT).show();
+                }
+            }
+        );
+        registerDownloadReceiver();
+        createNotificationChannelIfNeeded();
+
+        CookieManager cookieManager = CookieManager.getInstance();
+        cookieManager.setAcceptCookie(true);
+        cookieManager.setAcceptThirdPartyCookies(webView, true);
+
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setLoadWithOverviewMode(true);
+        settings.setUseWideViewPort(true);
+        settings.setBuiltInZoomControls(false);
+        settings.setDisplayZoomControls(false);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setSupportMultipleWindows(false);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        settings.setUserAgentString(settings.getUserAgentString() + " AfteruAppWebView/1.0");
+        webView.addJavascriptInterface(new NativeAppBridge(), "AfteruAndroid");
+
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+            WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, false);
+        }
+
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE)) {
+            ServiceWorkerControllerCompat controller = ServiceWorkerControllerCompat.getInstance();
+            controller.setServiceWorkerClient(new ServiceWorkerClientCompat() {
+                @Override
+                public WebResourceResponse shouldInterceptRequest(WebResourceRequest request) {
+                    return null;
+                }
+            });
+        }
+
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> filePathCallback, FileChooserParams fileChooserParams) {
+                resetFileChooserCallback();
+                MainActivity.this.filePathCallback = filePathCallback;
+                openImageChooser();
+                return true;
+            }
+
+            @Override
+            public void onPermissionRequest(PermissionRequest request) {
+                if (request == null) {
+                    return;
+                }
+
+                runOnUiThread(() -> {
+                    boolean wantsAudio = false;
+                    for (String resource : request.getResources()) {
+                        if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) {
+                            wantsAudio = true;
+                            break;
+                        }
+                    }
+
+                    if (!wantsAudio) {
+                        request.deny();
+                        return;
+                    }
+
+                    if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        request.grant(request.getResources());
+                        return;
+                    }
+
+                    if (pendingAudioPermissionRequest != null) {
+                        pendingAudioPermissionRequest.deny();
+                    }
+                    pendingAudioPermissionRequest = request;
+                    audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO);
+                });
+            }
+
+            @Override
+            public void onPermissionRequestCanceled(PermissionRequest request) {
+                if (pendingAudioPermissionRequest == request) {
+                    pendingAudioPermissionRequest = null;
+                }
+                super.onPermissionRequestCanceled(request);
+            }
+        });
+        webView.setDownloadListener(new DownloadListener() {
+            @Override
+            public void onDownloadStart(String url, String userAgent, String contentDisposition, String mimeType, long contentLength) {
+                enqueueDownload(url, userAgent, contentDisposition, mimeType);
+            }
+        });
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                if (request == null || request.getUrl() == null) {
+                    return false;
+                }
+
+                String url = request.getUrl().toString();
+                if (isApkDownloadUrl(url, null, null)) {
+                    if (openUrlInExternalBrowser(url)) {
+                        Toast.makeText(MainActivity.this, "لینک دانلود اپ در مرورگر باز شد.", Toast.LENGTH_SHORT).show();
+                    } else {
+                        Toast.makeText(MainActivity.this, "باز کردن لینک دانلود انجام نشد.", Toast.LENGTH_SHORT).show();
+                    }
+                    return true;
+                }
+
+                return false;
+            }
+
+            @Override
+            public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                super.onPageStarted(view, url, favicon);
+                setTitle(getString(R.string.app_name));
+                hideLoadError();
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                if (!"about:blank".equals(url)) {
+                    hideLoadError();
+                }
+                maybeNavigatePendingUrl();
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                super.onReceivedError(view, request, error);
+                if (request.isForMainFrame()) {
+                    showLoadError();
+                }
+            }
+
+            @Override
+            public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
+                super.onReceivedError(view, errorCode, description, failingUrl);
+                showLoadError();
+            }
+        });
+
+        retryButton.setOnClickListener(v -> loadHomePage());
+
+        if (savedInstanceState != null) {
+            webView.restoreState(savedInstanceState);
+            handleIntentNavigation(getIntent());
+            maybeNavigatePendingUrl();
+        } else {
+            String launchUrl = getIntent() != null ? getIntent().getStringExtra(EXTRA_NOTIFICATION_URL) : null;
+            if (launchUrl != null && !launchUrl.trim().isEmpty()) {
+                navigateToUrl(launchUrl);
+            } else {
+                loadHomePage();
+            }
+        }
+
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (webView.canGoBack()) {
+                    webView.goBack();
+                } else {
+                    finish();
+                }
+            }
+        });
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        webView.saveState(outState);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIntentNavigation(intent);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        webView.onResume();
+        webView.resumeTimers();
+    }
+
+    @Override
+    protected void onPause() {
+        webView.onPause();
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        resetFileChooserCallback();
+        resolvePendingAudioPermission(false);
+        unregisterDownloadReceiver();
+        super.onDestroy();
+    }
+}

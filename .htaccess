@@ -1,0 +1,26 @@
+RewriteEngine On
+
+# Force HTTPS for all normal requests so WebCrypto stays available.
+RewriteCond %{HTTPS} !=on
+RewriteCond %{HTTP:X-Forwarded-Proto} !https [NC]
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
+# Normalize direct .php requests to clean slugs.
+RewriteCond %{THE_REQUEST} \s/+(.*/)?index\.php(?:[\s?]|$) [NC]
+RewriteRule ^index\.php$ ./ [R=302,L]
+
+RewriteCond %{THE_REQUEST} \s/+(.*/)?recent_chats\.php(?:[\s?]|$) [NC]
+RewriteRule ^recent_chats\.php$ recent-chats [R=302,L]
+
+RewriteCond %{THE_REQUEST} \s/+(.*/)?(home|chat|settings|api)\.php(?:[\s?]|$) [NC]
+RewriteRule ^(home|chat|settings|api)\.php$ $1 [R=302,L]
+
+# Serve real files and directories as-is.
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+
+# Clean routes for application pages and endpoints.
+RewriteRule ^$ index.php [L,QSA]
+RewriteRule ^recent-chats/?$ recent_chats.php [L,QSA]
+RewriteRule ^(home|chat|settings|api)/?$ $1.php [L,QSA]

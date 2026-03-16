@@ -1,0 +1,2585 @@
+<?php
+
+define('APP_STORAGE_DIR', rtrim((string) (getenv('CHAT_STORAGE_DIR') ?: (__DIR__ . '/storage')), '/'));
+define('APP_USERS_FILE', APP_STORAGE_DIR . '/users.json');
+define('APP_GROUPS_FILE', APP_STORAGE_DIR . '/groups.json');
+define('APP_MESSAGE_MAX_LENGTH', 4000);
+define('APP_NAME_MAX_LENGTH', 80);
+define('APP_GROUP_NAME_MAX_LENGTH', 120);
+define('APP_LOGIN_ATTEMPT_LIMIT', 8);
+define('APP_LOGIN_ATTEMPT_WINDOW', 900);
+define('APP_SESSION_LIFETIME', 2592000);
+define('APP_SESSION_SAVE_PATH', APP_STORAGE_DIR . '/sessions');
+define('APP_CHAT_VISIBILITY_DIR', APP_STORAGE_DIR . '/visibility');
+define('APP_UPLOAD_DIR', APP_STORAGE_DIR . '/uploads');
+define('APP_PROFILE_IMAGE_DIR', APP_STORAGE_DIR . '/profiles');
+define('APP_VOICE_DIR', APP_STORAGE_DIR . '/voices');
+define('APP_CALL_AUDIO_DIR', APP_STORAGE_DIR . '/call-audio');
+define('APP_IMAGE_UPLOAD_MAX_BYTES', 5242880);
+define('APP_PROFILE_IMAGE_MAX_BYTES', 3145728);
+define('APP_IMAGE_TTL_SECONDS', 43200);
+define('APP_UPLOAD_CLEANUP_INTERVAL', 300);
+define('APP_IMAGE_MAX_DIMENSION', 1920);
+define('APP_PROFILE_IMAGE_MAX_DIMENSION', 1024);
+define('APP_IMAGE_JPEG_QUALITY', 82);
+define('APP_IMAGE_WEBP_QUALITY', 80);
+define('APP_IMAGE_PNG_COMPRESSION', 6);
+define('APP_VOICE_UPLOAD_MAX_BYTES', 2097152);
+define('APP_VOICE_DELETE_AFTER_PLAY_SECONDS', 21600);
+define('APP_VOICE_MAX_DURATION_SECONDS', 90);
+define('APP_VOICE_RECORDING_BITS_PER_SECOND', 24000);
+define('APP_CALL_AUDIO_MAX_BYTES', 1572864);
+define('APP_CALL_AUDIO_MAX_DURATION_SECONDS', 20);
+define('APP_CALL_AUDIO_TTL_SECONDS', 1800);
+define('APP_JSON_STORAGE_FLAGS', JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+function app_is_https() {
+    if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
+        return true;
+    }
+
+    if (!empty($_SERVER['HTTP_X_FORWARDED_PROTO'])) {
+        $forwardedProto = strtolower(trim((string) $_SERVER['HTTP_X_FORWARDED_PROTO']));
+        if ($forwardedProto === 'https') {
+            return true;
+        }
+    }
+
+    if (!empty($_SERVER['REQUEST_SCHEME']) && strtolower((string) $_SERVER['REQUEST_SCHEME']) === 'https') {
+        return true;
+    }
+
+    if (!empty($_SERVER['HTTP_CF_VISITOR'])) {
+        $cfVisitor = json_decode((string) $_SERVER['HTTP_CF_VISITOR'], true);
+        if (is_array($cfVisitor) && strtolower((string) ($cfVisitor['scheme'] ?? '')) === 'https') {
+            return true;
+        }
+    }
+
+    return isset($_SERVER['SERVER_PORT']) && (string) $_SERVER['SERVER_PORT'] === '443';
+}
+
+function app_enable_output_compression() {
+    static $started = false;
+
+    if ($started || PHP_SAPI === 'cli') {
+        return;
+    }
+
+    if (headers_sent() || ini_get('zlib.output_compression')) {
+        return;
+    }
+
+    if (!extension_loaded('zlib')) {
+        return;
+    }
+
+    $acceptEncoding = strtolower((string) ($_SERVER['HTTP_ACCEPT_ENCODING'] ?? ''));
+    if (strpos($acceptEncoding, 'gzip') === false) {
+        return;
+    }
+
+    if (ob_get_level() > 0) {
+        return;
+    }
+
+    ob_start('ob_gzhandler');
+    $started = true;
+}
+
+function app_send_security_headers() {
+    if (PHP_SAPI === 'cli' || headers_sent()) {
+        return;
+    }
+
+    header('X-Frame-Options: DENY');
+    header('X-Content-Type-Options: nosniff');
+    header('Referrer-Policy: same-origin');
+    header("Permissions-Policy: camera=(), microphone=(self), geolocation=()");
+
+    header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com; frame-ancestors 'none'");
+
+    if (app_is_https()) {
+        header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+    }
+}
+
+function app_send_no_cache_headers() {
+    if (PHP_SAPI === 'cli' || headers_sent()) {
+        return;
+    }
+
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    header('Pragma: no-cache');
+}
+
+function app_send_json_headers() {
+    app_enable_output_compression();
+    app_send_security_headers();
+    app_send_no_cache_headers();
+    if (PHP_SAPI !== 'cli' && !headers_sent()) {
+        header('Content-Type: application/json; charset=utf-8');
+    }
+}
+
+function app_start_session() {
+    if (session_status() === PHP_SESSION_ACTIVE || PHP_SAPI === 'cli') {
+        return;
+    }
+
+    ensure_directory(APP_SESSION_SAVE_PATH);
+
+    ini_set('session.use_strict_mode', '1');
+    ini_set('session.use_only_cookies', '1');
+    ini_set('session.cookie_httponly', '1');
+    ini_set('session.cookie_samesite', 'Lax');
+    ini_set('session.gc_maxlifetime', (string) APP_SESSION_LIFETIME);
+    ini_set('session.cookie_lifetime', (string) APP_SESSION_LIFETIME);
+    session_save_path(APP_SESSION_SAVE_PATH);
+
+    session_set_cookie_params([
+        'lifetime' => APP_SESSION_LIFETIME,
+        'path' => '/',
+        'domain' => '',
+        'secure' => app_is_https(),
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+
+    session_start();
+    app_refresh_session_cookie();
+}
+
+function app_refresh_session_cookie() {
+    if (PHP_SAPI === 'cli' || session_status() !== PHP_SESSION_ACTIVE || headers_sent()) {
+        return;
+    }
+
+    $params = session_get_cookie_params();
+    setcookie(session_name(), session_id(), [
+        'expires' => time() + APP_SESSION_LIFETIME,
+        'path' => $params['path'] ?? '/',
+        'domain' => $params['domain'] ?? '',
+        'secure' => !empty($params['secure']),
+        'httponly' => !empty($params['httponly']),
+        'samesite' => $params['samesite'] ?? 'Lax',
+    ]);
+}
+
+function app_close_session_readonly() {
+    if (PHP_SAPI === 'cli' || session_status() !== PHP_SESSION_ACTIVE) {
+        return;
+    }
+
+    session_write_close();
+}
+
+function app_bootstrap() {
+    app_enable_output_compression();
+    app_send_security_headers();
+}
+
+function app_bootstrap_session() {
+    app_enable_output_compression();
+    app_send_security_headers();
+    app_send_no_cache_headers();
+    app_start_session();
+}
+
+function app_route_path($route) {
+    $route = trim((string) $route);
+    $routes = [
+        'index' => './',
+        'home' => 'home',
+        'chat' => 'chat',
+        'settings' => 'settings',
+        'api' => 'api',
+        'recent-chats' => 'recent-chats',
+    ];
+
+    return $routes[$route] ?? $route;
+}
+
+function app_url($route, $params = []) {
+    $url = app_route_path($route);
+    $params = is_array($params) ? array_filter($params, function ($value) {
+        return $value !== null && $value !== '';
+    }) : [];
+
+    if (!empty($params)) {
+        $url .= (strpos($url, '?') === false ? '?' : '&') . http_build_query($params, '', '&', PHP_QUERY_RFC3986);
+    }
+
+    return $url;
+}
+
+function app_redirect($route, $params = []) {
+    header('Location: ' . app_url($route, $params));
+    exit;
+}
+
+function app_flash_set($key, $message) {
+    if ($key === '') {
+        return;
+    }
+
+    if (!isset($_SESSION['app_flash']) || !is_array($_SESSION['app_flash'])) {
+        $_SESSION['app_flash'] = [];
+    }
+
+    $_SESSION['app_flash'][(string) $key] = (string) $message;
+}
+
+function app_flash_pull($key, $default = '') {
+    $key = (string) $key;
+    if ($key === '' || !isset($_SESSION['app_flash']) || !is_array($_SESSION['app_flash'])) {
+        return $default;
+    }
+
+    if (!array_key_exists($key, $_SESSION['app_flash'])) {
+        return $default;
+    }
+
+    $value = $_SESSION['app_flash'][$key];
+    unset($_SESSION['app_flash'][$key]);
+    if (empty($_SESSION['app_flash'])) {
+        unset($_SESSION['app_flash']);
+    }
+
+    return is_string($value) ? $value : $default;
+}
+
+function app_user_agent() {
+    return (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
+}
+
+function app_is_embedded_app_request() {
+    $userAgent = app_user_agent();
+    if ($userAgent === '') {
+        return false;
+    }
+
+    if (stripos($userAgent, 'AfteruAppWebView') !== false) {
+        return true;
+    }
+
+    return preg_match('/(?:;\\s*wv\\)|\\bwv\\b)/i', $userAgent) === 1;
+}
+
+function app_download_url() {
+    return 'https://afteru.ir/app.apk';
+}
+
+function app_download_meta_cache_path() {
+    return APP_STORAGE_DIR . '/.app-download-meta.json';
+}
+
+function app_parse_http_date_to_timestamp($value) {
+    if (!is_string($value) || trim($value) === '') {
+        return 0;
+    }
+
+    $timestamp = strtotime($value);
+    return $timestamp === false ? 0 : (int) $timestamp;
+}
+
+function app_fetch_remote_last_modified_timestamp($url) {
+    if (!is_string($url) || $url === '') {
+        return 0;
+    }
+
+    $context = stream_context_create([
+        'http' => [
+            'method' => 'HEAD',
+            'timeout' => 4,
+            'ignore_errors' => true,
+            'header' => "User-Agent: AfteruServer/1.0\r\n",
+        ],
+        'ssl' => [
+            'verify_peer' => true,
+            'verify_peer_name' => true,
+        ],
+    ]);
+
+    $headers = @get_headers($url, true, $context);
+    if (!is_array($headers)) {
+        return 0;
+    }
+
+    $lastModified = $headers['Last-Modified'] ?? $headers['last-modified'] ?? '';
+    if (is_array($lastModified)) {
+        $lastModified = end($lastModified);
+    }
+
+    return app_parse_http_date_to_timestamp((string) $lastModified);
+}
+
+function app_latest_app_update_timestamp() {
+    static $resolvedTimestamp = null;
+    if ($resolvedTimestamp !== null) {
+        return $resolvedTimestamp;
+    }
+
+    $localApkPath = __DIR__ . '/app.apk';
+    $localTimestamp = 0;
+    if (is_file($localApkPath)) {
+        $localTimestamp = max(0, (int) @filemtime($localApkPath));
+    }
+
+    $cachePath = app_download_meta_cache_path();
+    $cached = json_read_file($cachePath, []);
+    $cachedTimestamp = max(0, (int) ($cached['last_modified'] ?? 0));
+    $cachedFetchedAt = max(0, (int) ($cached['fetched_at'] ?? 0));
+    $now = time();
+
+    if ($localTimestamp > 0) {
+        if ($cachedTimestamp !== $localTimestamp) {
+            json_write_file($cachePath, [
+                'last_modified' => $localTimestamp,
+                'fetched_at' => $now,
+            ]);
+        }
+        $resolvedTimestamp = $localTimestamp;
+        return $resolvedTimestamp;
+    }
+
+    if ($cachedTimestamp > 0 && ($now - $cachedFetchedAt) < 900) {
+        $resolvedTimestamp = $cachedTimestamp;
+        return $resolvedTimestamp;
+    }
+
+    $remoteTimestamp = app_fetch_remote_last_modified_timestamp(app_download_url());
+    if ($remoteTimestamp > 0) {
+        json_write_file($cachePath, [
+            'last_modified' => $remoteTimestamp,
+            'fetched_at' => $now,
+        ]);
+        $resolvedTimestamp = $remoteTimestamp;
+        return $resolvedTimestamp;
+    }
+
+    if ($cachedTimestamp > 0) {
+        $resolvedTimestamp = $cachedTimestamp;
+        return $resolvedTimestamp;
+    }
+
+    $resolvedTimestamp = 0;
+    return $resolvedTimestamp;
+}
+
+function app_format_persian_datetime($timestamp) {
+    $timestamp = max(0, (int) $timestamp);
+    if ($timestamp <= 0) {
+        return '';
+    }
+
+    if (class_exists('IntlDateFormatter')) {
+        $formatter = new IntlDateFormatter(
+            'fa_IR@calendar=persian',
+            IntlDateFormatter::NONE,
+            IntlDateFormatter::NONE,
+            'Asia/Tehran',
+            IntlDateFormatter::TRADITIONAL,
+            'yyyy/MM/dd HH:mm'
+        );
+        if ($formatter) {
+            $formatted = $formatter->format($timestamp);
+            if (is_string($formatted) && $formatted !== '') {
+                return $formatted;
+            }
+        }
+    }
+
+    $date = new DateTime('@' . $timestamp);
+    $date->setTimezone(new DateTimeZone('Asia/Tehran'));
+    return $date->format('Y/m/d H:i');
+}
+
+function ensure_directory($dir) {
+    if (!is_dir($dir)) {
+        mkdir($dir, 0700, true);
+    }
+}
+
+function json_decode_array($json, $default) {
+    if (!is_string($json) || $json === '') {
+        return $default;
+    }
+
+    $decoded = json_decode($json, true);
+    return is_array($decoded) ? $decoded : $default;
+}
+
+function json_read_file($path, $default = []) {
+    if (!file_exists($path)) {
+        return $default;
+    }
+
+    static $cache = [];
+    clearstatcache(false, $path);
+    $mtime = @filemtime($path);
+    $size = @filesize($path);
+
+    if (isset($cache[$path]) && $cache[$path]['mtime'] === $mtime && $cache[$path]['size'] === $size) {
+        if ($cache[$path]['is_valid']) {
+            return $cache[$path]['data'];
+        }
+
+        return $default;
+    }
+
+    $contents = file_get_contents($path);
+    $decoded = json_decode($contents, true);
+    $isValid = is_array($decoded);
+
+    $cache[$path] = [
+        'mtime' => $mtime,
+        'size' => $size,
+        'is_valid' => $isValid,
+        'data' => $isValid ? $decoded : null,
+    ];
+
+    return $isValid ? $decoded : $default;
+}
+
+function json_write_file($path, $data) {
+    ensure_directory(dirname($path));
+    $handle = fopen($path, 'c+');
+    if ($handle === false) {
+        throw new RuntimeException('Unable to open file for writing.');
+    }
+
+    try {
+        if (!flock($handle, LOCK_EX)) {
+            throw new RuntimeException('Unable to lock file.');
+        }
+
+        ftruncate($handle, 0);
+        rewind($handle);
+        fwrite($handle, json_encode($data, APP_JSON_STORAGE_FLAGS));
+        fflush($handle);
+        flock($handle, LOCK_UN);
+
+        clearstatcache(false, $path);
+        json_read_file($path, []);
+    } finally {
+        fclose($handle);
+    }
+}
+
+function json_update_file($path, $default, callable $mutator) {
+    ensure_directory(dirname($path));
+    $handle = fopen($path, 'c+');
+    if ($handle === false) {
+        throw new RuntimeException('Unable to open file for update.');
+    }
+
+    try {
+        if (!flock($handle, LOCK_EX)) {
+            throw new RuntimeException('Unable to lock file.');
+        }
+
+        $contents = stream_get_contents($handle);
+        $data = json_decode_array($contents, $default);
+        $updated = $mutator($data);
+        if ($updated !== null) {
+            $data = $updated;
+        }
+
+        ftruncate($handle, 0);
+        rewind($handle);
+        fwrite($handle, json_encode($data, APP_JSON_STORAGE_FLAGS));
+        fflush($handle);
+        flock($handle, LOCK_UN);
+
+        clearstatcache(false, $path);
+        json_read_file($path, []);
+
+        return $data;
+    } finally {
+        fclose($handle);
+    }
+}
+
+function normalize_email($value) {
+    $value = strtolower(trim((string) $value));
+    if ($value === '' || !filter_var($value, FILTER_VALIDATE_EMAIL)) {
+        return '';
+    }
+
+    return $value;
+}
+
+function normalize_name($value) {
+    $value = trim((string) $value);
+    if ($value === '') {
+        return '';
+    }
+
+    $value = preg_replace('/\s+/u', ' ', $value);
+    if (function_exists('mb_substr')) {
+        return mb_substr($value, 0, APP_NAME_MAX_LENGTH);
+    }
+
+    return substr($value, 0, APP_NAME_MAX_LENGTH);
+}
+
+function normalize_group_name($value) {
+    $value = trim((string) $value);
+    if ($value === '') {
+        return '';
+    }
+
+    $value = preg_replace('/\s+/u', ' ', $value);
+    if (function_exists('mb_substr')) {
+        return mb_substr($value, 0, APP_GROUP_NAME_MAX_LENGTH);
+    }
+
+    return substr($value, 0, APP_GROUP_NAME_MAX_LENGTH);
+}
+
+function normalize_message($value) {
+    $value = trim((string) $value);
+    if ($value === '') {
+        return '';
+    }
+
+    if (function_exists('mb_substr')) {
+        return mb_substr($value, 0, APP_MESSAGE_MAX_LENGTH);
+    }
+
+    return substr($value, 0, APP_MESSAGE_MAX_LENGTH);
+}
+
+function app_avatar_initial($value, $fallback = '؟') {
+    $value = trim((string) $value);
+    if ($value === '') {
+        return $fallback;
+    }
+
+    if (strpos($value, '@') !== false) {
+        $value = strstr($value, '@', true);
+    }
+
+    $value = preg_replace('/^[^\p{L}\p{N}]+/u', '', $value);
+    if (!is_string($value) || $value === '') {
+        return $fallback;
+    }
+
+    if (function_exists('mb_substr')) {
+        return mb_substr($value, 0, 1);
+    }
+
+    return substr($value, 0, 1);
+}
+
+function app_allowed_image_upload_types() {
+    return [
+        'image/jpeg' => 'jpg',
+        'image/png' => 'png',
+        'image/webp' => 'webp',
+        'image/gif' => 'gif',
+    ];
+}
+
+function app_allowed_voice_upload_types() {
+    return [
+        'audio/webm' => 'webm',
+        'video/webm' => 'webm',
+        'audio/ogg' => 'ogg',
+        'application/ogg' => 'ogg',
+        'audio/mp4' => 'm4a',
+        'video/mp4' => 'm4a',
+        'audio/x-m4a' => 'm4a',
+        'audio/aac' => 'aac',
+        'audio/mpeg' => 'mp3',
+        'audio/mp3' => 'mp3',
+    ];
+}
+
+function app_upload_cleanup_stamp_path() {
+    return APP_STORAGE_DIR . '/.upload-cleanup.json';
+}
+
+function app_normalize_upload_token($value) {
+    $value = strtolower(trim((string) $value));
+    if ($value === '' || preg_match('/^[a-f0-9]{32}$/', $value) !== 1) {
+        return '';
+    }
+
+    return $value;
+}
+
+function app_cleanup_expired_uploads_if_due() {
+    ensure_directory(APP_UPLOAD_DIR);
+    ensure_directory(APP_VOICE_DIR);
+
+    $stampPath = app_upload_cleanup_stamp_path();
+    $stamp = json_read_file($stampPath, ['last_run' => 0]);
+    $lastRun = max(0, (int) ($stamp['last_run'] ?? 0));
+    $now = time();
+    if (($now - $lastRun) < APP_UPLOAD_CLEANUP_INTERVAL) {
+        return;
+    }
+
+    $ttlCutoff = $now - APP_IMAGE_TTL_SECONDS;
+    foreach (glob(APP_UPLOAD_DIR . '/*.*') ?: [] as $path) {
+        if (!is_file($path)) {
+            continue;
+        }
+
+        $modifiedAt = @filemtime($path);
+        if ($modifiedAt !== false && $modifiedAt <= $ttlCutoff) {
+            @unlink($path);
+        }
+    }
+
+    json_write_file($stampPath, ['last_run' => $now]);
+}
+
+function app_normalize_message_image($image) {
+    if (!is_array($image)) {
+        return null;
+    }
+
+    $allowedTypes = app_allowed_image_upload_types();
+    $token = app_normalize_upload_token($image['token'] ?? '');
+    $mime = (string) ($image['mime'] ?? '');
+    $ext = strtolower(trim((string) ($image['ext'] ?? '')));
+    $size = max(0, (int) ($image['size'] ?? 0));
+    $uploadedAt = max(0, (int) ($image['uploaded_at'] ?? 0));
+    $expiresAt = max(0, (int) ($image['expires_at'] ?? 0));
+    $readers = normalize_email_list($image['readers'] ?? []);
+
+    if (
+        $token === '' ||
+        !isset($allowedTypes[$mime]) ||
+        $allowedTypes[$mime] !== $ext ||
+        $size <= 0 ||
+        $size > APP_IMAGE_UPLOAD_MAX_BYTES ||
+        $uploadedAt <= 0 ||
+        $expiresAt <= $uploadedAt ||
+        empty($readers)
+    ) {
+        return null;
+    }
+
+    return [
+        'token' => $token,
+        'mime' => $mime,
+        'ext' => $ext,
+        'size' => $size,
+        'uploaded_at' => $uploadedAt,
+        'expires_at' => $expiresAt,
+        'readers' => $readers,
+    ];
+}
+
+function app_message_image_path($image) {
+    $image = app_normalize_message_image($image);
+    if ($image === null) {
+        return '';
+    }
+
+    return APP_UPLOAD_DIR . '/' . $image['token'] . '.' . $image['ext'];
+}
+
+function app_message_image_download_name($image) {
+    $image = app_normalize_message_image($image);
+    if ($image === null) {
+        return '';
+    }
+
+    return substr($image['token'], 0, 8) . '.' . $image['ext'];
+}
+
+function app_message_image_is_visible_to($image, $readerEmail) {
+    $image = app_normalize_message_image($image);
+    $readerEmail = normalize_email($readerEmail);
+    if ($image === null || $readerEmail === '') {
+        return false;
+    }
+
+    return in_array($readerEmail, $image['readers'], true);
+}
+
+function app_delete_message_image_file($image) {
+    $path = app_message_image_path($image);
+    if ($path !== '' && is_file($path)) {
+        @unlink($path);
+    }
+}
+
+function app_message_image_is_available($image, $readerEmail = '') {
+    $image = app_normalize_message_image($image);
+    if ($image === null) {
+        return false;
+    }
+
+    if ($readerEmail !== '' && !app_message_image_is_visible_to($image, $readerEmail)) {
+        return false;
+    }
+
+    if ($image['expires_at'] <= time()) {
+        app_delete_message_image_file($image);
+        return false;
+    }
+
+    return is_file(app_message_image_path($image));
+}
+
+function app_gif_is_animated($path) {
+    $handle = @fopen($path, 'rb');
+    if ($handle === false) {
+        return false;
+    }
+
+    $chunk = '';
+    $frames = 0;
+    while (!feof($handle) && $frames < 2) {
+        $chunk = substr($chunk, -20) . fread($handle, 1024 * 100);
+        $frames += preg_match_all('/\x00\x21\xF9\x04.{4}\x00[\x2C\x21]/s', $chunk, $matches);
+    }
+
+    fclose($handle);
+    return $frames > 1;
+}
+
+function app_can_process_image_with_gd($mime, $path) {
+    if (!function_exists('imagecreatetruecolor') || !function_exists('imagecopyresampled')) {
+        return false;
+    }
+
+    if ($mime === 'image/jpeg') {
+        return function_exists('imagecreatefromjpeg') && function_exists('imagejpeg');
+    }
+
+    if ($mime === 'image/png') {
+        return function_exists('imagecreatefrompng') && function_exists('imagepng');
+    }
+
+    if ($mime === 'image/webp') {
+        return function_exists('imagecreatefromwebp') && function_exists('imagewebp');
+    }
+
+    if ($mime === 'image/gif') {
+        return !app_gif_is_animated($path) && function_exists('imagecreatefromgif') && function_exists('imagegif');
+    }
+
+    return false;
+}
+
+function app_load_image_resource($path, $mime) {
+    if ($mime === 'image/jpeg' && function_exists('imagecreatefromjpeg')) {
+        return @imagecreatefromjpeg($path);
+    }
+
+    if ($mime === 'image/png' && function_exists('imagecreatefrompng')) {
+        return @imagecreatefrompng($path);
+    }
+
+    if ($mime === 'image/webp' && function_exists('imagecreatefromwebp')) {
+        return @imagecreatefromwebp($path);
+    }
+
+    if ($mime === 'image/gif' && function_exists('imagecreatefromgif')) {
+        return @imagecreatefromgif($path);
+    }
+
+    return false;
+}
+
+function app_apply_jpeg_orientation($image, $path) {
+    if (!is_resource($image) && !($image instanceof GdImage) || !function_exists('exif_read_data')) {
+        return $image;
+    }
+
+    $exif = @exif_read_data($path);
+    $orientation = (int) ($exif['Orientation'] ?? 1);
+    if ($orientation === 3) {
+        return imagerotate($image, 180, 0);
+    }
+    if ($orientation === 6) {
+        return imagerotate($image, -90, 0);
+    }
+    if ($orientation === 8) {
+        return imagerotate($image, 90, 0);
+    }
+
+    return $image;
+}
+
+function app_build_resampled_image($sourceImage, $sourceWidth, $sourceHeight, $targetWidth, $targetHeight, $preserveAlpha) {
+    $canvas = imagecreatetruecolor($targetWidth, $targetHeight);
+    if ($canvas === false) {
+        return false;
+    }
+
+    if ($preserveAlpha) {
+        imagealphablending($canvas, false);
+        imagesavealpha($canvas, true);
+        $transparent = imagecolorallocatealpha($canvas, 0, 0, 0, 127);
+        imagefilledrectangle($canvas, 0, 0, $targetWidth, $targetHeight, $transparent);
+    } else {
+        $background = imagecolorallocate($canvas, 255, 255, 255);
+        imagefilledrectangle($canvas, 0, 0, $targetWidth, $targetHeight, $background);
+    }
+
+    if (!imagecopyresampled($canvas, $sourceImage, 0, 0, 0, 0, $targetWidth, $targetHeight, $sourceWidth, $sourceHeight)) {
+        imagedestroy($canvas);
+        return false;
+    }
+
+    return $canvas;
+}
+
+function app_write_processed_image($image, $mime, $path) {
+    if ($mime === 'image/jpeg') {
+        return imagejpeg($image, $path, APP_IMAGE_JPEG_QUALITY);
+    }
+
+    if ($mime === 'image/png') {
+        imagealphablending($image, false);
+        imagesavealpha($image, true);
+        return imagepng($image, $path, APP_IMAGE_PNG_COMPRESSION);
+    }
+
+    if ($mime === 'image/webp') {
+        imagealphablending($image, true);
+        imagesavealpha($image, true);
+        return imagewebp($image, $path, APP_IMAGE_WEBP_QUALITY);
+    }
+
+    if ($mime === 'image/gif') {
+        return imagegif($image, $path);
+    }
+
+    return false;
+}
+
+function app_process_uploaded_image($tmpName, $mime, $destinationPath, $imageInfo, $maxDimension = APP_IMAGE_MAX_DIMENSION) {
+    if (!app_can_process_image_with_gd($mime, $tmpName)) {
+        return false;
+    }
+
+    $sourceWidth = max(1, (int) ($imageInfo[0] ?? 0));
+    $sourceHeight = max(1, (int) ($imageInfo[1] ?? 0));
+    $sourceImage = app_load_image_resource($tmpName, $mime);
+    if ($sourceImage === false) {
+        return false;
+    }
+
+    if ($mime === 'image/jpeg') {
+        $rotated = app_apply_jpeg_orientation($sourceImage, $tmpName);
+        if ($rotated !== $sourceImage) {
+            imagedestroy($sourceImage);
+            $sourceImage = $rotated;
+            $sourceWidth = imagesx($sourceImage);
+            $sourceHeight = imagesy($sourceImage);
+        }
+    }
+
+    $maxDimension = max(1, (int) $maxDimension);
+    $scale = min(
+        1,
+        $maxDimension / max(1, $sourceWidth),
+        $maxDimension / max(1, $sourceHeight)
+    );
+    $targetWidth = max(1, (int) round($sourceWidth * $scale));
+    $targetHeight = max(1, (int) round($sourceHeight * $scale));
+
+    $outputImage = $sourceImage;
+    if ($targetWidth !== $sourceWidth || $targetHeight !== $sourceHeight) {
+        $resampled = app_build_resampled_image(
+            $sourceImage,
+            $sourceWidth,
+            $sourceHeight,
+            $targetWidth,
+            $targetHeight,
+            $mime !== 'image/jpeg'
+        );
+        imagedestroy($sourceImage);
+        if ($resampled === false) {
+            return false;
+        }
+        $outputImage = $resampled;
+    }
+
+    $written = app_write_processed_image($outputImage, $mime, $destinationPath);
+    imagedestroy($outputImage);
+
+    return $written;
+}
+
+function app_normalize_profile_image($image) {
+    if (!is_array($image)) {
+        return null;
+    }
+
+    $allowedTypes = app_allowed_image_upload_types();
+    $token = app_normalize_upload_token($image['token'] ?? '');
+    $mime = (string) ($image['mime'] ?? '');
+    $ext = strtolower(trim((string) ($image['ext'] ?? '')));
+    $size = max(0, (int) ($image['size'] ?? 0));
+    $uploadedAt = max(0, (int) ($image['uploaded_at'] ?? 0));
+
+    if (
+        $token === '' ||
+        !isset($allowedTypes[$mime]) ||
+        $allowedTypes[$mime] !== $ext ||
+        $size <= 0 ||
+        $size > APP_PROFILE_IMAGE_MAX_BYTES ||
+        $uploadedAt <= 0
+    ) {
+        return null;
+    }
+
+    return [
+        'token' => $token,
+        'mime' => $mime,
+        'ext' => $ext,
+        'size' => $size,
+        'uploaded_at' => $uploadedAt,
+    ];
+}
+
+function app_profile_image_path($image) {
+    $image = app_normalize_profile_image($image);
+    if ($image === null) {
+        return '';
+    }
+
+    return APP_PROFILE_IMAGE_DIR . '/' . $image['token'] . '.' . $image['ext'];
+}
+
+function app_profile_image_is_available($image) {
+    $path = app_profile_image_path($image);
+    return $path !== '' && is_file($path);
+}
+
+function app_delete_profile_image_file($image) {
+    $path = app_profile_image_path($image);
+    if ($path !== '' && is_file($path)) {
+        @unlink($path);
+    }
+}
+
+function app_store_uploaded_profile_image($file) {
+    if (!is_array($file)) {
+        return null;
+    }
+
+    $error = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+    if ($error === UPLOAD_ERR_NO_FILE) {
+        return null;
+    }
+
+    if ($error !== UPLOAD_ERR_OK) {
+        throw new RuntimeException('آپلود عکس پروفایل انجام نشد.');
+    }
+
+    $size = max(0, (int) ($file['size'] ?? 0));
+    if ($size <= 0 || $size > APP_PROFILE_IMAGE_MAX_BYTES) {
+        throw new RuntimeException('حجم عکس پروفایل بیشتر از حد مجاز است.');
+    }
+
+    $tmpName = (string) ($file['tmp_name'] ?? '');
+    if ($tmpName === '' || !is_uploaded_file($tmpName)) {
+        throw new RuntimeException('فایل عکس پروفایل معتبر نیست.');
+    }
+
+    $allowedTypes = app_allowed_image_upload_types();
+    $mime = app_resolve_uploaded_mime($file, $allowedTypes);
+    if ($mime === '') {
+        throw new RuntimeException('فرمت عکس پروفایل پشتیبانی نمی‌شود.');
+    }
+
+    $imageInfo = @getimagesize($tmpName);
+    if ($imageInfo === false) {
+        throw new RuntimeException('فایل انتخاب‌شده تصویر معتبر نیست.');
+    }
+
+    ensure_directory(APP_PROFILE_IMAGE_DIR);
+    $token = bin2hex(random_bytes(16));
+    $ext = $allowedTypes[$mime];
+    $path = APP_PROFILE_IMAGE_DIR . '/' . $token . '.' . $ext;
+    $stored = app_process_uploaded_image($tmpName, $mime, $path, $imageInfo, APP_PROFILE_IMAGE_MAX_DIMENSION);
+    if ($stored === false && !move_uploaded_file($tmpName, $path)) {
+        throw new RuntimeException('ذخیره عکس پروفایل انجام نشد.');
+    }
+
+    @chmod($path, 0600);
+
+    $storedSize = @filesize($path);
+    if ($storedSize === false || $storedSize <= 0 || $storedSize > APP_PROFILE_IMAGE_MAX_BYTES) {
+        @unlink($path);
+        throw new RuntimeException('ذخیره عکس پروفایل انجام نشد.');
+    }
+
+    return [
+        'token' => $token,
+        'mime' => $mime,
+        'ext' => $ext,
+        'size' => (int) $storedSize,
+        'uploaded_at' => time(),
+    ];
+}
+
+function app_store_uploaded_image($file, $readers) {
+    $readers = normalize_email_list($readers);
+    if (!is_array($file) || empty($readers)) {
+        return null;
+    }
+
+    $error = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+    if ($error === UPLOAD_ERR_NO_FILE) {
+        return null;
+    }
+
+    if ($error !== UPLOAD_ERR_OK) {
+        throw new RuntimeException('آپلود تصویر انجام نشد.');
+    }
+
+    $size = max(0, (int) ($file['size'] ?? 0));
+    if ($size <= 0 || $size > APP_IMAGE_UPLOAD_MAX_BYTES) {
+        throw new RuntimeException('حجم تصویر بیشتر از حد مجاز است.');
+    }
+
+    $tmpName = (string) ($file['tmp_name'] ?? '');
+    if ($tmpName === '' || !is_uploaded_file($tmpName)) {
+        throw new RuntimeException('فایل تصویر معتبر نیست.');
+    }
+
+    $mime = '';
+    if (class_exists('finfo')) {
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $mime = (string) $finfo->file($tmpName);
+    } elseif (function_exists('mime_content_type')) {
+        $mime = (string) mime_content_type($tmpName);
+    }
+    $allowedTypes = app_allowed_image_upload_types();
+    if (!isset($allowedTypes[$mime])) {
+        throw new RuntimeException('فرمت تصویر پشتیبانی نمی‌شود.');
+    }
+
+    $imageInfo = @getimagesize($tmpName);
+    if ($imageInfo === false) {
+        throw new RuntimeException('فایل انتخاب‌شده تصویر معتبر نیست.');
+    }
+
+    ensure_directory(APP_UPLOAD_DIR);
+    $token = bin2hex(random_bytes(16));
+    $ext = $allowedTypes[$mime];
+    $path = APP_UPLOAD_DIR . '/' . $token . '.' . $ext;
+    $stored = app_process_uploaded_image($tmpName, $mime, $path, $imageInfo);
+    if ($stored === false && !move_uploaded_file($tmpName, $path)) {
+        throw new RuntimeException('ذخیره تصویر انجام نشد.');
+    }
+
+    @chmod($path, 0600);
+
+    $storedSize = @filesize($path);
+    if ($storedSize === false || $storedSize <= 0 || $storedSize > APP_IMAGE_UPLOAD_MAX_BYTES) {
+        @unlink($path);
+        throw new RuntimeException('ذخیره تصویر انجام نشد.');
+    }
+
+    $uploadedAt = time();
+    return [
+        'token' => $token,
+        'mime' => $mime,
+        'ext' => $ext,
+        'size' => (int) $storedSize,
+        'uploaded_at' => $uploadedAt,
+        'expires_at' => $uploadedAt + APP_IMAGE_TTL_SECONDS,
+        'readers' => $readers,
+    ];
+}
+
+function app_resolve_uploaded_mime($file, $allowedTypes) {
+    $candidates = [];
+    $tmpName = (string) ($file['tmp_name'] ?? '');
+
+    if ($tmpName !== '') {
+        if (class_exists('finfo')) {
+            $finfo = new finfo(FILEINFO_MIME_TYPE);
+            $detected = (string) $finfo->file($tmpName);
+            if ($detected !== '') {
+                $candidates[] = $detected;
+            }
+        } elseif (function_exists('mime_content_type')) {
+            $detected = (string) mime_content_type($tmpName);
+            if ($detected !== '') {
+                $candidates[] = $detected;
+            }
+        }
+    }
+
+    $clientMime = strtolower(trim((string) ($file['type'] ?? '')));
+    if (strpos($clientMime, ';') !== false) {
+        $clientMime = trim((string) strtok($clientMime, ';'));
+    }
+    if ($clientMime !== '') {
+        $candidates[] = $clientMime;
+    }
+
+    foreach ($candidates as $candidate) {
+        if (isset($allowedTypes[$candidate])) {
+            return $candidate;
+        }
+    }
+
+    return '';
+}
+
+function app_normalize_message_voice($voice) {
+    if (!is_array($voice)) {
+        return null;
+    }
+
+    $allowedTypes = app_allowed_voice_upload_types();
+    $token = app_normalize_upload_token($voice['token'] ?? '');
+    $mime = strtolower(trim((string) ($voice['mime'] ?? '')));
+    $ext = strtolower(trim((string) ($voice['ext'] ?? '')));
+    $size = max(0, (int) ($voice['size'] ?? 0));
+    $uploadedAt = max(0, (int) ($voice['uploaded_at'] ?? 0));
+    $durationMs = max(0, (int) ($voice['duration_ms'] ?? 0));
+    $readers = normalize_email_list($voice['readers'] ?? []);
+    $recipientEmail = normalize_email($voice['recipient_email'] ?? '');
+    $recipientSeenAt = max(0, (int) ($voice['recipient_seen_at'] ?? 0));
+    $recipientPlayedAt = max(0, (int) ($voice['recipient_played_at'] ?? 0));
+    $deleteAfter = max(0, (int) ($voice['delete_after'] ?? 0));
+
+    if (
+        $token === '' ||
+        !isset($allowedTypes[$mime]) ||
+        $allowedTypes[$mime] !== $ext ||
+        $size <= 0 ||
+        $size > APP_VOICE_UPLOAD_MAX_BYTES ||
+        $uploadedAt <= 0 ||
+        $durationMs <= 0 ||
+        $durationMs > (APP_VOICE_MAX_DURATION_SECONDS * 1000) ||
+        count($readers) !== 2 ||
+        $recipientEmail === '' ||
+        !in_array($recipientEmail, $readers, true)
+    ) {
+        return null;
+    }
+
+    if ($recipientPlayedAt > 0 && $recipientSeenAt === 0) {
+        $recipientSeenAt = $uploadedAt;
+    }
+
+    if ($deleteAfter > 0 && $recipientPlayedAt === 0) {
+        $deleteAfter = 0;
+    }
+
+    return [
+        'token' => $token,
+        'mime' => $mime,
+        'ext' => $ext,
+        'size' => $size,
+        'uploaded_at' => $uploadedAt,
+        'duration_ms' => $durationMs,
+        'readers' => $readers,
+        'recipient_email' => $recipientEmail,
+        'recipient_seen_at' => $recipientSeenAt,
+        'recipient_played_at' => $recipientPlayedAt,
+        'delete_after' => $deleteAfter,
+    ];
+}
+
+function app_message_voice_path($voice) {
+    $voice = app_normalize_message_voice($voice);
+    if ($voice === null) {
+        return '';
+    }
+
+    return APP_VOICE_DIR . '/' . $voice['token'] . '.' . $voice['ext'];
+}
+
+function app_message_voice_is_visible_to($voice, $readerEmail) {
+    $voice = app_normalize_message_voice($voice);
+    $readerEmail = normalize_email($readerEmail);
+    if ($voice === null || $readerEmail === '') {
+        return false;
+    }
+
+    return in_array($readerEmail, $voice['readers'], true);
+}
+
+function app_message_voice_is_recipient($voice, $readerEmail) {
+    $voice = app_normalize_message_voice($voice);
+    $readerEmail = normalize_email($readerEmail);
+    if ($voice === null || $readerEmail === '') {
+        return false;
+    }
+
+    return $voice['recipient_email'] === $readerEmail;
+}
+
+function app_delete_message_voice_file($voice) {
+    $path = app_message_voice_path($voice);
+    if ($path !== '' && is_file($path)) {
+        @unlink($path);
+    }
+}
+
+function app_message_voice_is_available($voice, $readerEmail = '') {
+    $voice = app_normalize_message_voice($voice);
+    if ($voice === null) {
+        return false;
+    }
+
+    if ($readerEmail !== '' && !app_message_voice_is_visible_to($voice, $readerEmail)) {
+        return false;
+    }
+
+    if ($voice['delete_after'] > 0 && $voice['delete_after'] <= time()) {
+        app_delete_message_voice_file($voice);
+        return false;
+    }
+
+    return is_file(app_message_voice_path($voice));
+}
+
+function app_message_voice_mark_seen($voice, $readerEmail) {
+    $voice = app_normalize_message_voice($voice);
+    $readerEmail = normalize_email($readerEmail);
+    if ($voice === null || !app_message_voice_is_recipient($voice, $readerEmail) || $voice['recipient_seen_at'] > 0) {
+        return $voice;
+    }
+
+    $voice['recipient_seen_at'] = time();
+    return $voice;
+}
+
+function app_message_voice_mark_played($voice, $readerEmail) {
+    $voice = app_normalize_message_voice($voice);
+    $readerEmail = normalize_email($readerEmail);
+    if ($voice === null || !app_message_voice_is_recipient($voice, $readerEmail)) {
+        return $voice;
+    }
+
+    $now = time();
+    if ($voice['recipient_seen_at'] === 0) {
+        $voice['recipient_seen_at'] = $now;
+    }
+    if ($voice['recipient_played_at'] === 0) {
+        $voice['recipient_played_at'] = $now;
+        $voice['delete_after'] = $now + APP_VOICE_DELETE_AFTER_PLAY_SECONDS;
+    }
+
+    return $voice;
+}
+
+function app_store_uploaded_voice($file, $readers, $recipientEmail, $durationMs) {
+    $readers = normalize_email_list($readers);
+    $recipientEmail = normalize_email($recipientEmail);
+    $durationMs = max(0, (int) $durationMs);
+    if (!is_array($file) || count($readers) !== 2 || $recipientEmail === '' || !in_array($recipientEmail, $readers, true)) {
+        return null;
+    }
+
+    $error = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+    if ($error === UPLOAD_ERR_NO_FILE) {
+        return null;
+    }
+
+    if ($error !== UPLOAD_ERR_OK) {
+        throw new RuntimeException('آپلود پیام صوتی انجام نشد.');
+    }
+
+    $size = max(0, (int) ($file['size'] ?? 0));
+    if ($size <= 0 || $size > APP_VOICE_UPLOAD_MAX_BYTES) {
+        throw new RuntimeException('حجم پیام صوتی بیشتر از حد مجاز است.');
+    }
+
+    if ($durationMs <= 0 || $durationMs > (APP_VOICE_MAX_DURATION_SECONDS * 1000)) {
+        throw new RuntimeException('مدت پیام صوتی معتبر نیست.');
+    }
+
+    $tmpName = (string) ($file['tmp_name'] ?? '');
+    if ($tmpName === '' || !is_uploaded_file($tmpName)) {
+        throw new RuntimeException('فایل پیام صوتی معتبر نیست.');
+    }
+
+    $allowedTypes = app_allowed_voice_upload_types();
+    $mime = app_resolve_uploaded_mime($file, $allowedTypes);
+    if ($mime === '') {
+        throw new RuntimeException('فرمت پیام صوتی پشتیبانی نمی‌شود.');
+    }
+
+    ensure_directory(APP_VOICE_DIR);
+    $token = bin2hex(random_bytes(16));
+    $ext = $allowedTypes[$mime];
+    $path = APP_VOICE_DIR . '/' . $token . '.' . $ext;
+    if (!move_uploaded_file($tmpName, $path)) {
+        throw new RuntimeException('ذخیره پیام صوتی انجام نشد.');
+    }
+
+    @chmod($path, 0600);
+
+    $storedSize = @filesize($path);
+    if ($storedSize === false || $storedSize <= 0 || $storedSize > APP_VOICE_UPLOAD_MAX_BYTES) {
+        @unlink($path);
+        throw new RuntimeException('ذخیره پیام صوتی انجام نشد.');
+    }
+
+    $uploadedAt = time();
+    return [
+        'token' => $token,
+        'mime' => $mime,
+        'ext' => $ext,
+        'size' => (int) $storedSize,
+        'uploaded_at' => $uploadedAt,
+        'duration_ms' => $durationMs,
+        'readers' => $readers,
+        'recipient_email' => $recipientEmail,
+        'recipient_seen_at' => 0,
+        'recipient_played_at' => 0,
+        'delete_after' => 0,
+    ];
+}
+
+function normalize_chat_pair_from_cid($cid) {
+    $decoded = base64_decode((string) $cid, true);
+    if ($decoded === false) {
+        return null;
+    }
+
+    $parts = explode('|', $decoded);
+    if (count($parts) !== 2) {
+        return null;
+    }
+
+    $user1 = normalize_email($parts[0]);
+    $user2 = normalize_email($parts[1]);
+    if ($user1 === '' || $user2 === '' || $user1 === $user2) {
+        return null;
+    }
+
+    $pair = [$user1, $user2];
+    sort($pair, SORT_STRING);
+    return $pair;
+}
+
+function build_cid($user1, $user2) {
+    $pair = [normalize_email($user1), normalize_email($user2)];
+    sort($pair, SORT_STRING);
+    return base64_encode($pair[0] . '|' . $pair[1]);
+}
+
+function conversation_storage_key($user1, $user2) {
+    $pair = [normalize_email($user1), normalize_email($user2)];
+    sort($pair, SORT_STRING);
+    return preg_replace('/[^a-z0-9]/i', '', $pair[0] . $pair[1]);
+}
+
+function conversation_storage_path($user1, $user2) {
+    return APP_STORAGE_DIR . '/messages/' . conversation_storage_key($user1, $user2) . '.json';
+}
+
+function direct_thread_read_key($user1, $user2) {
+    $pair = [normalize_email($user1), normalize_email($user2)];
+    sort($pair, SORT_STRING);
+    return $pair[0] . '|' . $pair[1];
+}
+
+function normalize_message_id($value) {
+    $value = strtolower(trim((string) $value));
+    if ($value === '' || preg_match('/^[a-f0-9]{16,64}$/', $value) !== 1) {
+        return '';
+    }
+
+    return $value;
+}
+
+function create_message_id() {
+    return bin2hex(random_bytes(8));
+}
+
+function app_message_id($messageRow, $index = null) {
+    if (is_array($messageRow)) {
+        $existing = normalize_message_id($messageRow['id'] ?? '');
+        if ($existing !== '') {
+            return $existing;
+        }
+    }
+
+    $seed = [
+        'index' => (int) $index,
+        'from' => normalize_email($messageRow['from'] ?? ''),
+        'time' => isset($messageRow['time']) ? (int) $messageRow['time'] : 0,
+        'version' => (string) ($messageRow['version'] ?? ''),
+        'msg' => (string) ($messageRow['msg'] ?? ''),
+        'ciphertext' => (string) ($messageRow['ciphertext'] ?? ''),
+    ];
+
+    return substr(hash('sha256', json_encode($seed, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)), 0, 32);
+}
+
+function app_chat_visibility_path($email) {
+    $email = normalize_email($email);
+    if ($email === '') {
+        return APP_CHAT_VISIBILITY_DIR . '/guest.json';
+    }
+
+    return APP_CHAT_VISIBILITY_DIR . '/' . md5($email) . '.json';
+}
+
+function app_chat_visibility_map($email) {
+    ensure_directory(APP_CHAT_VISIBILITY_DIR);
+    return json_read_file(app_chat_visibility_path($email), []);
+}
+
+function app_chat_visibility_for_thread($email, $threadKey) {
+    $threadKey = trim((string) $threadKey);
+    if ($threadKey === '') {
+        return ['clear_before' => 0, 'hidden_ids' => []];
+    }
+
+    $map = app_chat_visibility_map($email);
+    $state = $map[$threadKey] ?? [];
+    $clearBefore = max(0, (int) ($state['clear_before'] ?? 0));
+    $hiddenIds = [];
+
+    foreach (($state['hidden_ids'] ?? []) as $messageId) {
+        $normalized = normalize_message_id($messageId);
+        if ($normalized !== '' && !in_array($normalized, $hiddenIds, true)) {
+            $hiddenIds[] = $normalized;
+        }
+    }
+
+    return [
+        'clear_before' => $clearBefore,
+        'hidden_ids' => $hiddenIds,
+    ];
+}
+
+function app_update_chat_visibility($email, $threadKey, callable $mutator) {
+    $threadKey = trim((string) $threadKey);
+    if ($threadKey === '') {
+        return [];
+    }
+
+    ensure_directory(APP_CHAT_VISIBILITY_DIR);
+    $path = app_chat_visibility_path($email);
+
+    return json_update_file($path, [], function ($map) use ($threadKey, $mutator) {
+        $map = is_array($map) ? $map : [];
+        $current = $map[$threadKey] ?? ['clear_before' => 0, 'hidden_ids' => []];
+        $updated = $mutator($current);
+        $updated = is_array($updated) ? $updated : $current;
+
+        $hiddenIds = [];
+        foreach (($updated['hidden_ids'] ?? []) as $messageId) {
+            $normalized = normalize_message_id($messageId);
+            if ($normalized !== '' && !in_array($normalized, $hiddenIds, true)) {
+                $hiddenIds[] = $normalized;
+            }
+        }
+
+        $map[$threadKey] = [
+            'clear_before' => max(0, (int) ($updated['clear_before'] ?? 0)),
+            'hidden_ids' => array_values($hiddenIds),
+        ];
+
+        return $map;
+    });
+}
+
+function app_is_message_visible_for_thread($visibility, $messageId, $messageTime) {
+    $clearBefore = max(0, (int) ($visibility['clear_before'] ?? 0));
+    if ((int) $messageTime <= $clearBefore) {
+        return false;
+    }
+
+    $messageId = normalize_message_id($messageId);
+    if ($messageId === '') {
+        return true;
+    }
+
+    return !in_array($messageId, $visibility['hidden_ids'] ?? [], true);
+}
+
+function normalize_group_id($value) {
+    $value = trim((string) $value);
+    if ($value === '' || preg_match('/^[a-f0-9]{16}$/', $value) !== 1) {
+        return '';
+    }
+
+    return $value;
+}
+
+function create_group_id() {
+    return bin2hex(random_bytes(8));
+}
+
+function normalize_email_list($values) {
+    if (!is_array($values)) {
+        $values = preg_split('/[\s,;]+/u', (string) $values);
+    }
+
+    $result = [];
+    foreach ($values as $value) {
+        $email = normalize_email($value);
+        if ($email !== '' && !in_array($email, $result, true)) {
+            $result[] = $email;
+        }
+    }
+
+    sort($result, SORT_STRING);
+    return $result;
+}
+
+function app_groups() {
+    if (!file_exists(APP_GROUPS_FILE)) {
+        json_write_file(APP_GROUPS_FILE, []);
+    }
+
+    return json_read_file(APP_GROUPS_FILE, []);
+}
+
+function app_group_record($groupId, $groups = null) {
+    $groupId = normalize_group_id($groupId);
+    if ($groupId === '') {
+        return null;
+    }
+
+    $groups = is_array($groups) ? $groups : app_groups();
+    foreach ($groups as $group) {
+        if (normalize_group_id($group['id'] ?? '') === $groupId) {
+            return app_normalize_group_record($group);
+        }
+    }
+
+    return null;
+}
+
+function app_group_storage_path($groupId) {
+    return APP_STORAGE_DIR . '/messages/group_' . normalize_group_id($groupId) . '.json';
+}
+
+function group_thread_read_key($groupId) {
+    $groupId = normalize_group_id($groupId);
+    return $groupId === '' ? '' : 'group:' . $groupId;
+}
+
+function app_recent_direct_emails_for_user($myEmail, $users = null) {
+    $myEmail = normalize_email($myEmail);
+    if ($myEmail === '') {
+        return [];
+    }
+
+    $users = is_array($users) ? $users : app_users();
+    $recentDirectEmails = [];
+    $recentFile = APP_STORAGE_DIR . '/recent/' . md5($myEmail) . '.json';
+    if (file_exists($recentFile)) {
+        $recentDirectEmails = json_read_file($recentFile, []);
+        $normalizedRecentDirectEmails = normalize_email_list($recentDirectEmails);
+        if (!empty($normalizedRecentDirectEmails)) {
+            return $normalizedRecentDirectEmails;
+        }
+    }
+
+    $recentDir = APP_STORAGE_DIR . '/recent/';
+    if (is_dir($recentDir)) {
+        foreach (glob($recentDir . '*.json') as $file) {
+            $other = basename($file, '.json');
+            if ($other === md5($myEmail)) {
+                continue;
+            }
+
+            foreach (json_read_file($file, []) as $candidateMember) {
+                if (normalize_email($candidateMember) !== $myEmail) {
+                    continue;
+                }
+
+                foreach ($users as $user) {
+                    $candidateEmail = normalize_email($user['email'] ?? '');
+                    if (
+                        $candidateEmail !== ''
+                        && md5($candidateEmail) === $other
+                        && !in_array($candidateEmail, $recentDirectEmails, true)
+                    ) {
+                        $recentDirectEmails[] = $candidateEmail;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    return normalize_email_list($recentDirectEmails);
+}
+
+function app_message_notification_preview($messageRow, $readerEmail) {
+    if (!is_array($messageRow)) {
+        return 'پیام جدید';
+    }
+
+    $image = app_normalize_message_image($messageRow['image'] ?? null);
+    if ($image !== null && app_message_image_is_visible_to($image, $readerEmail)) {
+        return 'تصویر';
+    }
+
+    $voice = app_normalize_message_voice($messageRow['voice'] ?? null);
+    if ($voice !== null && app_message_voice_is_visible_to($voice, $readerEmail)) {
+        return 'پیام صوتی';
+    }
+
+    $legacyCiphertext = (string) ($messageRow['msg'] ?? '');
+    if ($legacyCiphertext !== '') {
+        $text = decrypt_message_value($legacyCiphertext, encryption_secret());
+        $text = trim((string) $text);
+        if ($text !== '') {
+            return $text;
+        }
+    }
+
+    return 'پیام جدید';
+}
+
+function app_recent_thread_items_for_user($myEmail, $users = null, $groups = null) {
+    $myEmail = normalize_email($myEmail);
+    if ($myEmail === '') {
+        return [];
+    }
+
+    $users = is_array($users) ? $users : app_users();
+    $groups = is_array($groups) ? $groups : app_groups();
+    $emailMap = app_email_name_map($users);
+    $recentDirectEmails = app_recent_direct_emails_for_user($myEmail, $users);
+
+    $readDir = APP_STORAGE_DIR . '/read/';
+    $readFile = $readDir . md5($myEmail) . '.json';
+    $readMap = file_exists($readFile) ? json_read_file($readFile, []) : [];
+    $threadItems = [];
+
+    foreach ($recentDirectEmails as $recent) {
+        $label = $emailMap[$recent] ?: $recent;
+        $userRecord = app_user_record($recent, $users);
+        $messages = json_read_file(conversation_storage_path($myEmail, $recent), []);
+        $readKey = direct_thread_read_key($myEmail, $recent);
+        $lastRead = (int) ($readMap[$readKey] ?? 0);
+        $unreadCount = 0;
+        $lastMessageTime = 0;
+        $latestUnreadTime = 0;
+        $latestUnreadPreview = '';
+
+        foreach ((is_array($messages) ? $messages : []) as $message) {
+            if (!is_array($message)) {
+                continue;
+            }
+
+            $messageTime = (int) ($message['time'] ?? 0);
+            if ($messageTime > $lastMessageTime) {
+                $lastMessageTime = $messageTime;
+            }
+
+            if (($message['from'] ?? '') === $recent && $messageTime > $lastRead) {
+                $unreadCount++;
+                if ($messageTime >= $latestUnreadTime) {
+                    $latestUnreadTime = $messageTime;
+                    $latestUnreadPreview = app_message_notification_preview($message, $myEmail);
+                }
+            }
+        }
+
+        $threadItems[] = [
+            'thread_id' => 'direct:' . $recent,
+            'type' => 'direct',
+            'label' => 'چت با ' . $label,
+            'url' => app_url('chat', ['cid' => build_cid($myEmail, $recent)]),
+            'avatar_url' => app_user_profile_image_url($userRecord),
+            'avatar_initial' => app_avatar_initial($label),
+            'unread' => $unreadCount,
+            'updated_at' => $lastMessageTime,
+            'latest_unread_at' => $latestUnreadTime,
+            'notification_sender_label' => $label,
+            'notification_preview' => $latestUnreadPreview !== '' ? $latestUnreadPreview : 'پیام جدید',
+        ];
+    }
+
+    foreach ($groups as $group) {
+        $group = app_normalize_group_record($group);
+        if (!is_array($group) || !app_group_has_member($group, $myEmail)) {
+            continue;
+        }
+
+        $messages = json_read_file(app_group_storage_path($group['id']), []);
+        $readKey = group_thread_read_key($group['id']);
+        $lastRead = (int) ($readMap[$readKey] ?? 0);
+        $unreadCount = 0;
+        $lastMessageTime = max(0, (int) ($group['updated_at'] ?? 0));
+        $latestUnreadTime = 0;
+        $latestUnreadSender = '';
+        $latestUnreadPreview = '';
+
+        foreach ((is_array($messages) ? $messages : []) as $message) {
+            if (!is_array($message)) {
+                continue;
+            }
+
+            $messageTime = (int) ($message['time'] ?? 0);
+            $messageFrom = normalize_email($message['from'] ?? '');
+            if ($messageTime > $lastMessageTime) {
+                $lastMessageTime = $messageTime;
+            }
+
+            if ($messageFrom !== '' && $messageFrom !== $myEmail && $messageTime > $lastRead) {
+                $unreadCount++;
+                if ($messageTime >= $latestUnreadTime) {
+                    $latestUnreadTime = $messageTime;
+                    $latestUnreadSender = $messageFrom;
+                    $latestUnreadPreview = app_message_notification_preview($message, $myEmail);
+                }
+            }
+        }
+
+        $threadItems[] = [
+            'thread_id' => 'group:' . $group['id'],
+            'type' => 'group',
+            'label' => 'گروه ' . $group['name'],
+            'url' => app_url('chat', ['gid' => $group['id']]),
+            'avatar_url' => '',
+            'avatar_initial' => 'گ',
+            'unread' => $unreadCount,
+            'updated_at' => $lastMessageTime,
+            'latest_unread_at' => $latestUnreadTime,
+            'notification_sender_label' => $latestUnreadSender !== '' ? ($emailMap[$latestUnreadSender] ?: $latestUnreadSender) : '',
+            'notification_preview' => $latestUnreadPreview !== '' ? $latestUnreadPreview : 'پیام جدید',
+        ];
+    }
+
+    usort($threadItems, function ($left, $right) {
+        $leftTime = (int) ($left['updated_at'] ?? 0);
+        $rightTime = (int) ($right['updated_at'] ?? 0);
+        if ($leftTime === $rightTime) {
+            return strcmp((string) ($left['label'] ?? ''), (string) ($right['label'] ?? ''));
+        }
+        return $rightTime <=> $leftTime;
+    });
+
+    return $threadItems;
+}
+
+function app_group_member_emails($group) {
+    if (!is_array($group)) {
+        return [];
+    }
+
+    return normalize_email_list($group['members'] ?? []);
+}
+
+function app_group_admin_emails($group) {
+    if (!is_array($group)) {
+        return [];
+    }
+
+    $members = app_group_member_emails($group);
+    $admins = normalize_email_list($group['admins'] ?? []);
+    return array_values(array_intersect($admins, $members));
+}
+
+function app_group_has_member($group, $email) {
+    $email = normalize_email($email);
+    return $email !== '' && in_array($email, app_group_member_emails($group), true);
+}
+
+function app_group_is_admin($group, $email) {
+    $email = normalize_email($email);
+    return $email !== '' && in_array($email, app_group_admin_emails($group), true);
+}
+
+function app_normalize_group_record($group) {
+    if (!is_array($group)) {
+        return null;
+    }
+
+    $id = normalize_group_id($group['id'] ?? '');
+    $name = normalize_group_name($group['name'] ?? '');
+    $members = normalize_email_list($group['members'] ?? []);
+    $admins = array_values(array_intersect(normalize_email_list($group['admins'] ?? []), $members));
+    $createdBy = normalize_email($group['created_by'] ?? '');
+    $createdAt = max(0, (int) ($group['created_at'] ?? 0));
+    $updatedAt = max($createdAt, (int) ($group['updated_at'] ?? 0));
+
+    if ($id === '' || $name === '' || count($members) < 2 || $createdBy === '' || !in_array($createdBy, $members, true)) {
+        return null;
+    }
+
+    if (empty($admins)) {
+        $admins = [$createdBy];
+    }
+
+    return [
+        'id' => $id,
+        'name' => $name,
+        'members' => $members,
+        'admins' => $admins,
+        'created_by' => $createdBy,
+        'created_at' => $createdAt,
+        'updated_at' => $updatedAt,
+    ];
+}
+
+function app_group_public_key_map($group, $users = null) {
+    $users = is_array($users) ? $users : app_users();
+    $map = [];
+    foreach (app_group_member_emails($group) as $memberEmail) {
+        $member = app_user_record($memberEmail, $users);
+        $map[$memberEmail] = is_array($member) ? ($member['public_key'] ?? null) : null;
+    }
+    return $map;
+}
+
+function app_users() {
+    if (!file_exists(APP_USERS_FILE)) {
+        json_write_file(APP_USERS_FILE, []);
+    }
+
+    return json_read_file(APP_USERS_FILE, []);
+}
+
+function app_user_message_paths($email, $users = null) {
+    $email = normalize_email($email);
+    if ($email === '') {
+        return [];
+    }
+
+    $users = is_array($users) ? $users : app_users();
+    $paths = [];
+    foreach ($users as $user) {
+        $otherEmail = normalize_email($user['email'] ?? '');
+        if ($otherEmail === '' || $otherEmail === $email) {
+            continue;
+        }
+        $paths[] = conversation_storage_path($email, $otherEmail);
+    }
+
+    return array_values(array_unique($paths));
+}
+
+function app_delete_file_if_exists($path) {
+    if (is_string($path) && $path !== '' && is_file($path)) {
+        @unlink($path);
+    }
+}
+
+function app_remove_email_from_json_list_file($path, $email) {
+    $email = normalize_email($email);
+    if ($email === '' || !is_file($path)) {
+        return;
+    }
+
+    json_update_file($path, [], function ($items) use ($email) {
+        $items = is_array($items) ? $items : [];
+        return array_values(array_filter($items, function ($item) use ($email) {
+            return normalize_email($item) !== $email;
+        }));
+    });
+}
+
+function app_remove_thread_keys_for_email_from_map_file($path, $email) {
+    $email = normalize_email($email);
+    if ($email === '' || !is_file($path)) {
+        return;
+    }
+
+    json_update_file($path, [], function ($map) use ($email) {
+        $map = is_array($map) ? $map : [];
+        foreach (array_keys($map) as $key) {
+            if (strpos((string) $key, $email) !== false) {
+                unset($map[$key]);
+            }
+        }
+        return $map;
+    });
+}
+
+function app_cleanup_account_side_files($email) {
+    $email = normalize_email($email);
+    if ($email === '') {
+        return;
+    }
+
+    app_delete_file_if_exists(APP_STORAGE_DIR . '/recent/' . md5($email) . '.json');
+    app_delete_file_if_exists(APP_STORAGE_DIR . '/read/' . md5($email) . '.json');
+    app_delete_file_if_exists(app_chat_visibility_path($email));
+
+    $recentDir = APP_STORAGE_DIR . '/recent/';
+    if (is_dir($recentDir)) {
+        foreach (glob($recentDir . '*.json') ?: [] as $path) {
+            app_remove_email_from_json_list_file($path, $email);
+        }
+    }
+
+    $readDir = APP_STORAGE_DIR . '/read/';
+    if (is_dir($readDir)) {
+        foreach (glob($readDir . '*.json') ?: [] as $path) {
+            app_remove_thread_keys_for_email_from_map_file($path, $email);
+        }
+    }
+
+    if (is_dir(APP_CHAT_VISIBILITY_DIR)) {
+        foreach (glob(APP_CHAT_VISIBILITY_DIR . '/*.json') ?: [] as $path) {
+            app_remove_thread_keys_for_email_from_map_file($path, $email);
+        }
+    }
+}
+
+function app_delete_direct_chats_for_user($email, $users = null) {
+    $email = normalize_email($email);
+    if ($email === '') {
+        return;
+    }
+
+    foreach (app_user_message_paths($email, $users) as $path) {
+        if (!is_file($path)) {
+            continue;
+        }
+        $messages = json_read_file($path, []);
+        app_delete_images_from_messages($messages);
+        app_delete_voices_from_messages($messages);
+        @unlink($path);
+    }
+}
+
+function app_delete_or_rewrite_groups_for_user($email) {
+    $email = normalize_email($email);
+    if ($email === '') {
+        return;
+    }
+
+    $groups = app_groups();
+    $updatedGroups = [];
+    $timestamp = time();
+
+    foreach ($groups as $groupRow) {
+        $group = app_normalize_group_record($groupRow);
+        if (!is_array($group)) {
+            continue;
+        }
+
+        if (!app_group_has_member($group, $email)) {
+            $updatedGroups[] = $group;
+            continue;
+        }
+
+        $groupPath = app_group_storage_path($group['id']);
+        $messages = json_read_file($groupPath, []);
+        $keptMessages = [];
+
+        foreach ((is_array($messages) ? $messages : []) as $messageRow) {
+            if (normalize_email($messageRow['from'] ?? '') === $email) {
+                app_delete_message_image_file($messageRow['image'] ?? null);
+                app_delete_message_voice_file($messageRow['voice'] ?? null);
+                continue;
+            }
+            $keptMessages[] = $messageRow;
+        }
+
+        $members = array_values(array_filter($group['members'], function ($memberEmail) use ($email) {
+            return $memberEmail !== $email;
+        }));
+        $admins = array_values(array_filter($group['admins'], function ($adminEmail) use ($email) {
+            return $adminEmail !== $email;
+        }));
+
+        if (count($members) < 2) {
+            app_delete_images_from_messages($keptMessages);
+            app_delete_voices_from_messages($keptMessages);
+            app_delete_file_if_exists($groupPath);
+            continue;
+        }
+
+        if (empty($admins)) {
+            $admins = [$members[0]];
+        }
+
+        $createdBy = $group['created_by'] === $email ? $admins[0] : $group['created_by'];
+        $group['members'] = $members;
+        $group['admins'] = $admins;
+        $group['created_by'] = $createdBy;
+        $group['updated_at'] = $timestamp;
+        $updatedGroups[] = $group;
+        json_write_file($groupPath, array_values($keptMessages));
+    }
+
+    json_write_file(APP_GROUPS_FILE, array_values($updatedGroups));
+}
+
+function app_delete_user_record($email) {
+    $email = normalize_email($email);
+    if ($email === '') {
+        return;
+    }
+
+    json_update_file(APP_USERS_FILE, [], function ($users) use ($email) {
+        $users = is_array($users) ? $users : [];
+        return array_values(array_filter($users, function ($user) use ($email) {
+            return normalize_email($user['email'] ?? '') !== $email;
+        }));
+    });
+}
+
+function app_delete_user_profile_image($email, $users = null) {
+    $user = app_user_record($email, $users);
+    if (!is_array($user)) {
+        return;
+    }
+
+    app_delete_profile_image_file($user['profile_image'] ?? null);
+}
+
+function app_delete_account_fully($email, $users = null) {
+    $email = normalize_email($email);
+    if ($email === '') {
+        return;
+    }
+
+    $users = is_array($users) ? $users : app_users();
+    app_delete_direct_chats_for_user($email, $users);
+    app_delete_or_rewrite_groups_for_user($email);
+    app_cleanup_account_side_files($email);
+    app_delete_user_profile_image($email, $users);
+    app_delete_user_record($email);
+}
+
+function app_user_exists($email, $users = null) {
+    $email = normalize_email($email);
+    if ($email === '') {
+        return false;
+    }
+
+    $users = is_array($users) ? $users : app_users();
+    foreach ($users as $user) {
+        if (normalize_email($user['email'] ?? '') === $email) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+function app_email_name_map($users = null) {
+    $users = is_array($users) ? $users : app_users();
+    $map = [];
+
+    foreach ($users as $user) {
+        $email = normalize_email($user['email'] ?? '');
+        if ($email !== '') {
+            $map[$email] = normalize_name($user['name'] ?? '');
+        }
+    }
+
+    return $map;
+}
+
+function current_user_email() {
+    return normalize_email($_SESSION['user'] ?? '');
+}
+
+function require_logged_in_user_or_redirect() {
+    $user = current_user_email();
+    if ($user === '' || !app_user_exists($user)) {
+        destroy_session();
+        app_redirect('index');
+    }
+
+    return $user;
+}
+
+function require_logged_in_user_or_403() {
+    $user = current_user_email();
+    if ($user === '' || !app_user_exists($user)) {
+        destroy_session();
+        http_response_code(403);
+        exit;
+    }
+
+    return $user;
+}
+
+function csrf_token() {
+    if (empty($_SESSION['csrf_token']) || !is_string($_SESSION['csrf_token'])) {
+        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+    }
+
+    return $_SESSION['csrf_token'];
+}
+
+function verify_csrf_or_abort($token) {
+    $known = $_SESSION['csrf_token'] ?? '';
+    if ($known === '' || !is_string($known) || !hash_equals($known, (string) $token)) {
+        http_response_code(403);
+        exit('CSRF');
+    }
+}
+
+function destroy_session() {
+    if (session_status() !== PHP_SESSION_ACTIVE) {
+        return;
+    }
+
+    $_SESSION = [];
+    if (ini_get('session.use_cookies')) {
+        $params = session_get_cookie_params();
+        setcookie(session_name(), '', time() - 42000, $params['path'], $params['domain'], $params['secure'], $params['httponly']);
+    }
+    session_destroy();
+}
+
+function client_ip_address() {
+    return trim((string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
+}
+
+function rate_limit_file($scope, $bucket) {
+    return APP_STORAGE_DIR . '/ratelimits/' . preg_replace('/[^a-z0-9_-]/i', '', $scope) . '_' . hash('sha256', $bucket) . '.json';
+}
+
+function rate_limit_attempts($scope, $bucket, $windowSeconds) {
+    $path = rate_limit_file($scope, $bucket);
+    $cutoff = time() - max(1, (int) $windowSeconds);
+    $data = json_read_file($path, ['attempts' => []]);
+    $attempts = [];
+
+    foreach (($data['attempts'] ?? []) as $attempt) {
+        $attempt = (int) $attempt;
+        if ($attempt >= $cutoff) {
+            $attempts[] = $attempt;
+        }
+    }
+
+    if ($attempts !== ($data['attempts'] ?? [])) {
+        json_write_file($path, ['attempts' => $attempts]);
+    }
+
+    return $attempts;
+}
+
+function rate_limit_is_blocked($scope, $bucket, $maxAttempts, $windowSeconds) {
+    return count(rate_limit_attempts($scope, $bucket, $windowSeconds)) >= (int) $maxAttempts;
+}
+
+function rate_limit_record_failure($scope, $bucket, $windowSeconds) {
+    $path = rate_limit_file($scope, $bucket);
+    $cutoff = time() - max(1, (int) $windowSeconds);
+    return json_update_file($path, ['attempts' => []], function ($data) use ($cutoff) {
+        $attempts = [];
+        foreach (($data['attempts'] ?? []) as $attempt) {
+            $attempt = (int) $attempt;
+            if ($attempt >= $cutoff) {
+                $attempts[] = $attempt;
+            }
+        }
+        $attempts[] = time();
+        return ['attempts' => $attempts];
+    });
+}
+
+function rate_limit_clear($scope, $bucket) {
+    $path = rate_limit_file($scope, $bucket);
+    if (file_exists($path)) {
+        unlink($path);
+    }
+}
+
+function app_user_record($email, $users = null) {
+    $email = normalize_email($email);
+    if ($email === '') {
+        return null;
+    }
+
+    $users = is_array($users) ? $users : app_users();
+    foreach ($users as $user) {
+        if (normalize_email($user['email'] ?? '') === $email) {
+            return $user;
+        }
+    }
+
+    return null;
+}
+
+function app_user_profile_image_url($userOrEmail, $users = null) {
+    $user = null;
+    $email = '';
+
+    if (is_array($userOrEmail)) {
+        $user = $userOrEmail;
+        $email = normalize_email($user['email'] ?? '');
+    } else {
+        $email = normalize_email($userOrEmail);
+        if ($email !== '') {
+            $user = app_user_record($email, $users);
+        }
+    }
+
+    if (!is_array($user) || $email === '') {
+        return '';
+    }
+
+    $image = app_normalize_profile_image($user['profile_image'] ?? null);
+    if ($image === null || !app_profile_image_is_available($image)) {
+        return '';
+    }
+
+    return app_url('api', [
+        'action' => 'profile_image',
+        'email' => $email,
+        'v' => $image['uploaded_at'],
+    ]);
+}
+
+function app_json_decode_object($value) {
+    if (!is_string($value) || $value === '') {
+        return null;
+    }
+
+    $decoded = json_decode($value, true);
+    return is_array($decoded) ? $decoded : null;
+}
+
+function app_is_valid_base64($value, $maxLength = 20000) {
+    if (!is_string($value) || $value === '' || strlen($value) > (int) $maxLength) {
+        return false;
+    }
+
+    return base64_decode($value, true) !== false;
+}
+
+function app_is_valid_base64url($value, $maxLength = 20000) {
+    if (!is_string($value) || $value === '' || strlen($value) > (int) $maxLength) {
+        return false;
+    }
+
+    return preg_match('/^[A-Za-z0-9_-]+$/', $value) === 1;
+}
+
+function app_validate_public_key_jwk($jwk) {
+    if (!is_array($jwk)) {
+        return null;
+    }
+
+    $kty = (string) ($jwk['kty'] ?? '');
+    $n = (string) ($jwk['n'] ?? '');
+    $e = (string) ($jwk['e'] ?? '');
+    if ($kty !== 'RSA' || !app_is_valid_base64url($n, 12000) || !app_is_valid_base64url($e, 128)) {
+        return null;
+    }
+
+    return $jwk;
+}
+
+function app_validate_private_key_box($box) {
+    if (!is_array($box)) {
+        return null;
+    }
+
+    $version = (string) ($box['version'] ?? '');
+    $salt = (string) ($box['salt'] ?? '');
+    $iv = (string) ($box['iv'] ?? '');
+    $ciphertext = (string) ($box['ciphertext'] ?? '');
+    $iterations = (int) ($box['iterations'] ?? 0);
+
+    if ($version !== 'pbkdf2-aes-gcm-v1') {
+        return null;
+    }
+
+    if (!app_is_valid_base64($salt, 256) || !app_is_valid_base64($iv, 256) || !app_is_valid_base64($ciphertext, 40000)) {
+        return null;
+    }
+
+    $rawSalt = base64_decode($salt, true);
+    $rawIv = base64_decode($iv, true);
+    if ($rawSalt === false || strlen($rawSalt) < 16 || $rawIv === false || strlen($rawIv) !== 12) {
+        return null;
+    }
+
+    if ($iterations < 100000 || $iterations > 1000000) {
+        return null;
+    }
+
+    return [
+        'version' => $version,
+        'salt' => $salt,
+        'iv' => $iv,
+        'ciphertext' => $ciphertext,
+        'iterations' => $iterations,
+    ];
+}
+
+function app_validate_message_payload($payload, $participants) {
+    $participants = normalize_email_list($participants);
+    if (!is_array($payload) || count($participants) < 2) {
+        return null;
+    }
+
+    $version = (string) ($payload['version'] ?? '');
+    $ciphertext = (string) ($payload['ciphertext'] ?? '');
+    $iv = (string) ($payload['iv'] ?? '');
+    $keys = $payload['keys'] ?? null;
+    if ($version !== 'e2ee-v1' || !app_is_valid_base64($ciphertext, 40000) || !app_is_valid_base64($iv, 256) || !is_array($keys)) {
+        return null;
+    }
+
+    $rawIv = base64_decode($iv, true);
+    if ($rawIv === false || strlen($rawIv) !== 12) {
+        return null;
+    }
+
+    $normalizedKeys = [];
+    foreach ($participants as $email) {
+        $wrapped = $keys[$email] ?? null;
+        if ($email === '' || !app_is_valid_base64($wrapped, 12000)) {
+            return null;
+        }
+
+        $normalizedKeys[$email] = (string) $wrapped;
+    }
+
+    return [
+        'version' => 'e2ee-v1',
+        'ciphertext' => $ciphertext,
+        'iv' => $iv,
+        'keys' => $normalizedKeys,
+    ];
+}
+
+function app_extract_message_for_reader($messageRow, $readerEmail) {
+    $readerEmail = normalize_email($readerEmail);
+    if ($readerEmail === '' || !is_array($messageRow)) {
+        return null;
+    }
+
+    $version = (string) ($messageRow['version'] ?? '');
+    $ciphertext = (string) ($messageRow['ciphertext'] ?? '');
+    $iv = (string) ($messageRow['iv'] ?? '');
+    $keys = $messageRow['keys'] ?? null;
+    if ($version !== 'e2ee-v1' || !app_is_valid_base64($ciphertext, 40000) || !app_is_valid_base64($iv, 256) || !is_array($keys)) {
+        return null;
+    }
+
+    $rawIv = base64_decode($iv, true);
+    if ($rawIv === false || strlen($rawIv) !== 12) {
+        return null;
+    }
+
+    $wrapped = $keys[$readerEmail] ?? null;
+    if (!app_is_valid_base64($wrapped, 12000)) {
+        return [
+            'from' => normalize_email($messageRow['from'] ?? ''),
+            'time' => isset($messageRow['time']) ? (int) $messageRow['time'] : 0,
+            'text' => 'این پیام قبل از اضافه شدن شما به گروه ارسال شده و برای حساب شما قابل خواندن نیست.',
+        ];
+    }
+
+    return [
+        'from' => normalize_email($messageRow['from'] ?? ''),
+        'time' => isset($messageRow['time']) ? (int) $messageRow['time'] : 0,
+        'version' => 'e2ee-v1',
+        'ciphertext' => $ciphertext,
+        'iv' => $iv,
+        'keys' => [
+            $readerEmail => (string) $wrapped,
+        ],
+    ];
+}
+
+function app_find_message_row_by_id($messages, $messageId) {
+    $messageId = normalize_message_id($messageId);
+    if (!is_array($messages) || $messageId === '') {
+        return null;
+    }
+
+    foreach ($messages as $index => $messageRow) {
+        if (app_message_id($messageRow, $index) === $messageId) {
+            return is_array($messageRow) ? $messageRow : null;
+        }
+    }
+
+    return null;
+}
+
+function app_append_image_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail) {
+    $row = is_array($row) ? $row : [];
+    $image = app_normalize_message_image($messageRow['image'] ?? null);
+    if ($image === null || !app_message_image_is_visible_to($image, $readerEmail)) {
+        return $row;
+    }
+
+    if (app_message_image_is_available($image, $readerEmail)) {
+        $params = is_array($queryParams) ? $queryParams : [];
+        $urlParams = ['action' => 'image', 'mid' => $messageId];
+        $downloadParams = ['action' => 'image', 'mid' => $messageId, 'download' => '1', 'name' => app_message_image_download_name($image)];
+        $groupId = normalize_group_id($params['gid'] ?? '');
+        if ($groupId !== '') {
+            $urlParams['gid'] = $groupId;
+            $downloadParams['gid'] = $groupId;
+        } else {
+            $cid = trim((string) ($params['cid'] ?? ''));
+            if ($cid !== '') {
+                $urlParams['cid'] = $cid;
+                $downloadParams['cid'] = $cid;
+            }
+        }
+        $row['image_url'] = app_url('api', $urlParams);
+        $row['image_download_url'] = app_url('api', $downloadParams);
+        $row['image_download_name'] = app_message_image_download_name($image);
+        $row['image_expires_at'] = $image['expires_at'];
+        $row['image_mime'] = $image['mime'];
+        return $row;
+    }
+
+    $row['image_expired'] = true;
+    $row['image_expires_at'] = $image['expires_at'];
+    return $row;
+}
+
+function app_append_voice_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail) {
+    $row = is_array($row) ? $row : [];
+    $voice = app_normalize_message_voice($messageRow['voice'] ?? null);
+    if ($voice === null || !app_message_voice_is_visible_to($voice, $readerEmail)) {
+        return $row;
+    }
+
+    if (app_message_voice_is_available($voice, $readerEmail)) {
+        $params = is_array($queryParams) ? $queryParams : [];
+        $urlParams = ['action' => 'voice', 'mid' => $messageId];
+        $groupId = normalize_group_id($params['gid'] ?? '');
+        if ($groupId !== '') {
+            $urlParams['gid'] = $groupId;
+        } else {
+            $cid = trim((string) ($params['cid'] ?? ''));
+            if ($cid !== '') {
+                $urlParams['cid'] = $cid;
+            }
+        }
+        $row['voice_url'] = app_url('api', $urlParams);
+        $row['voice_mime'] = $voice['mime'];
+        $row['voice_duration_ms'] = $voice['duration_ms'];
+        $row['voice_delete_after'] = $voice['delete_after'];
+        $row['voice_needs_recipient_play_ack'] = app_message_voice_is_recipient($voice, $readerEmail) && $voice['recipient_played_at'] === 0;
+        return $row;
+    }
+
+    $row['voice_expired'] = true;
+    $row['voice_duration_ms'] = $voice['duration_ms'];
+    return $row;
+}
+
+function app_append_reply_fields_to_row($row, $messageRow) {
+    $row = is_array($row) ? $row : [];
+    $replyToId = normalize_message_id(is_array($messageRow) ? ($messageRow['reply_to_id'] ?? '') : '');
+    if ($replyToId !== '') {
+        $row['reply_to_id'] = $replyToId;
+    }
+    return $row;
+}
+
+function app_append_attachment_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail) {
+    $row = app_append_reply_fields_to_row($row, $messageRow);
+    $row = app_append_image_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail);
+    return app_append_voice_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail);
+}
+
+function app_message_has_media_attachment($messageRow) {
+    return app_normalize_message_image(is_array($messageRow) ? ($messageRow['image'] ?? null) : null) !== null
+        || app_normalize_message_voice(is_array($messageRow) ? ($messageRow['voice'] ?? null) : null) !== null;
+}
+
+function app_delete_images_from_messages($messages) {
+    if (!is_array($messages)) {
+        return;
+    }
+
+    foreach ($messages as $messageRow) {
+        if (is_array($messageRow)) {
+            app_delete_message_image_file($messageRow['image'] ?? null);
+        }
+    }
+}
+
+function app_delete_voices_from_messages($messages) {
+    if (!is_array($messages)) {
+        return;
+    }
+
+    foreach ($messages as $messageRow) {
+        if (is_array($messageRow)) {
+            app_delete_message_voice_file($messageRow['voice'] ?? null);
+        }
+    }
+}
+
+function encryption_secret() {
+    $raw = trim((string) (getenv('CHAT_ENCRYPTION_KEY') ?: ''));
+    if ($raw !== '') {
+        return hash('sha256', $raw, true);
+    }
+
+    $keyFile = (string) getenv('CHAT_ENCRYPTION_KEY_FILE');
+    if ($keyFile !== '' && is_readable($keyFile)) {
+        return hash('sha256', trim((string) file_get_contents($keyFile)), true);
+    }
+
+    $storageKeyFile = APP_STORAGE_DIR . '/server_fallback.key';
+    if (is_readable($storageKeyFile)) {
+        $stored = trim((string) file_get_contents($storageKeyFile));
+        if ($stored !== '') {
+            return hash('sha256', $stored, true);
+        }
+    }
+
+    ensure_directory(dirname($storageKeyFile));
+    $generated = base64_encode(random_bytes(32));
+    file_put_contents($storageKeyFile, $generated, LOCK_EX);
+    @chmod($storageKeyFile, 0600);
+    return hash('sha256', $generated, true);
+}
+
+function encrypt_message_value($plaintext, $binaryKey) {
+    if (!is_string($binaryKey) || strlen($binaryKey) !== 32) {
+        return null;
+    }
+
+    $iv = random_bytes(12);
+    $tag = '';
+    $ciphertext = openssl_encrypt($plaintext, 'aes-256-gcm', $binaryKey, OPENSSL_RAW_DATA, $iv, $tag);
+    if ($ciphertext === false) {
+        return null;
+    }
+
+    return 'v2:' . base64_encode($iv . $tag . $ciphertext);
+}
+
+function decrypt_message_value($encoded, $binaryKey) {
+    if (!is_string($binaryKey) || strlen($binaryKey) !== 32) {
+        return null;
+    }
+
+    if (strncmp((string) $encoded, 'v2:', 3) === 0) {
+        $payload = base64_decode(substr($encoded, 3), true);
+        if ($payload === false || strlen($payload) < 29) {
+            return null;
+        }
+
+        $iv = substr($payload, 0, 12);
+        $tag = substr($payload, 12, 16);
+        $ciphertext = substr($payload, 28);
+        $plaintext = openssl_decrypt($ciphertext, 'aes-256-gcm', $binaryKey, OPENSSL_RAW_DATA, $iv, $tag);
+        return $plaintext === false ? null : $plaintext;
+    }
+
+    $payload = base64_decode((string) $encoded, true);
+    if ($payload === false || strlen($payload) < 17) {
+        return null;
+    }
+
+    $iv = substr($payload, 0, 16);
+    $ciphertext = substr($payload, 16);
+    $plaintext = openssl_decrypt($ciphertext, 'aes-256-cbc', $binaryKey, OPENSSL_RAW_DATA, $iv);
+    return $plaintext === false ? null : $plaintext;
+}

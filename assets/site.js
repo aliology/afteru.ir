@@ -1,0 +1,789 @@
+window.SitePerformance = (function() {
+    let deferredParticlesPromise = null;
+
+    function connectionInfo() {
+        if (typeof navigator === 'undefined') {
+            return null;
+        }
+
+        return navigator.connection || navigator.mozConnection || navigator.webkitConnection || null;
+    }
+
+    function isLowBandwidthConnection() {
+        const connection = connectionInfo();
+        if (!connection) {
+            return false;
+        }
+
+        if (connection.saveData) {
+            return true;
+        }
+
+        const effectiveType = String(connection.effectiveType || '').toLowerCase();
+        return effectiveType === 'slow-2g' || effectiveType === '2g';
+    }
+
+    function isOffline() {
+        return typeof navigator !== 'undefined' && navigator.onLine === false;
+    }
+
+    function loadScript(src) {
+        return new Promise(function(resolve, reject) {
+            const script = document.createElement('script');
+            script.src = src;
+            script.async = true;
+            script.onload = function() {
+                resolve();
+            };
+            script.onerror = reject;
+            document.head.appendChild(script);
+        });
+    }
+
+    function ensureParticlesScript() {
+        if (typeof window !== 'undefined' && typeof window.particlesJS === 'function') {
+            return Promise.resolve();
+        }
+
+        if (!deferredParticlesPromise) {
+            deferredParticlesPromise = loadScript('https://cdn.jsdelivr.net/npm/particles.js@2.0.0/particles.min.js');
+        }
+
+        return deferredParticlesPromise;
+    }
+
+    function loadParticlesWhenIdle(elementId, config) {
+        function start() {
+            ensureParticlesScript()
+                .then(function() {
+                    if (typeof window !== 'undefined' && typeof window.particlesJS === 'function') {
+                        window.particlesJS(String(elementId || 'particles-js'), config || {});
+                    }
+                })
+                .catch(function() {
+                });
+        }
+
+        const delay = isLowBandwidthConnection() ? 1400 : 150;
+        if (document.readyState === 'complete') {
+            window.setTimeout(start, delay);
+            return;
+        }
+
+        window.addEventListener('load', function() {
+            window.setTimeout(start, delay);
+        }, { once: true });
+    }
+
+    return {
+        isLowBandwidthConnection: isLowBandwidthConnection,
+        isOffline: isOffline,
+        loadParticlesWhenIdle: loadParticlesWhenIdle,
+    };
+})();
+
+window.SiteNotifications = (function() {
+    let serviceWorkerRegistrationPromise = null;
+
+    function nativeBridge() {
+        if (typeof window === 'undefined') {
+            return null;
+        }
+
+        const bridge = window.AfteruAndroid;
+        if (!bridge || typeof bridge.showNotification !== 'function') {
+            return null;
+        }
+
+        return bridge;
+    }
+
+    function isSupported() {
+        return !!nativeBridge() || (typeof window !== 'undefined' && 'Notification' in window);
+    }
+
+    function permission() {
+        const bridge = nativeBridge();
+        if (bridge && typeof bridge.notificationPermission === 'function') {
+            try {
+                return String(bridge.notificationPermission() || 'default');
+            } catch (error) {
+            }
+        }
+
+        return isSupported() && typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
+    }
+
+    function canUseServiceWorkerNotifications() {
+        return typeof navigator !== 'undefined'
+            && 'serviceWorker' in navigator
+            && typeof window !== 'undefined'
+            && !!window.isSecureContext;
+    }
+
+    function ensureServiceWorkerRegistration() {
+        if (!canUseServiceWorkerNotifications()) {
+            return Promise.resolve(null);
+        }
+
+        if (!serviceWorkerRegistrationPromise) {
+            serviceWorkerRegistrationPromise = navigator.serviceWorker.register('/sw.js')
+                .then(function() {
+                    return navigator.serviceWorker.ready;
+                })
+                .catch(function() {
+                    return null;
+                });
+        }
+
+        return serviceWorkerRegistrationPromise;
+    }
+
+    async function requestPermission() {
+        if (!isSupported()) {
+            return 'unsupported';
+        }
+
+        const bridge = nativeBridge();
+        if (bridge && typeof bridge.requestNotificationPermission === 'function') {
+            try {
+                bridge.requestNotificationPermission();
+            } catch (error) {
+            }
+
+            return permission();
+        }
+
+        if (Notification.permission !== 'default') {
+            return Notification.permission;
+        }
+
+        try {
+            return await Notification.requestPermission();
+        } catch (error) {
+            return Notification.permission || 'default';
+        }
+    }
+
+    async function showNotification(title, options) {
+        if (!isSupported() || permission() !== 'granted') {
+            return false;
+        }
+
+        const normalizedOptions = Object.assign({
+            body: '',
+            icon: 'icon.png',
+            data: {},
+        }, options || {});
+        const notificationUrl = String(normalizedOptions.url || (normalizedOptions.data && normalizedOptions.data.url) || '').trim();
+        normalizedOptions.data = Object.assign({}, normalizedOptions.data || {}, notificationUrl !== '' ? { url: notificationUrl } : {});
+
+        const bridge = nativeBridge();
+        if (bridge && typeof bridge.showNotification === 'function') {
+            try {
+                return !!bridge.showNotification(
+                    String(title || 'اعلان جدید'),
+                    String(normalizedOptions.body || ''),
+                    notificationUrl,
+                    String(normalizedOptions.tag || notificationUrl || title || 'default')
+                );
+            } catch (error) {
+                return false;
+            }
+        }
+
+        const registration = await ensureServiceWorkerRegistration();
+        if (registration && typeof registration.showNotification === 'function') {
+            try {
+                await registration.showNotification(String(title || 'اعلان جدید'), normalizedOptions);
+                return true;
+            } catch (error) {
+            }
+        }
+
+        try {
+            const notification = new Notification(String(title || 'اعلان جدید'), normalizedOptions);
+            if (notificationUrl !== '') {
+                notification.onclick = function() {
+                    try {
+                        window.focus();
+                    } catch (error) {
+                    }
+
+                    window.location.href = notificationUrl;
+                    notification.close();
+                };
+            }
+            return true;
+        } catch (error) {
+            return false;
+        }
+    }
+
+    return {
+        isSupported: isSupported,
+        permission: permission,
+        requestPermission: requestPermission,
+        ensureServiceWorkerRegistration: ensureServiceWorkerRegistration,
+        showNotification: showNotification,
+    };
+})();
+
+document.addEventListener('DOMContentLoaded', function() {
+    if (!navigator.serviceWorker) {
+        return;
+    }
+
+    if (window.SiteNotifications && typeof window.SiteNotifications.ensureServiceWorkerRegistration === 'function') {
+        window.SiteNotifications.ensureServiceWorkerRegistration();
+    }
+
+    navigator.serviceWorker.addEventListener('message', function(event) {
+        const data = event && event.data ? event.data : null;
+        if (!data || data.type !== 'site-notification-navigate') {
+            return;
+        }
+
+        const targetUrl = String(data.url || '').trim();
+        if (!targetUrl) {
+            return;
+        }
+
+        try {
+            window.focus();
+        } catch (error) {
+        }
+
+        if (window.location.href !== targetUrl) {
+            window.location.href = targetUrl;
+        }
+    });
+});
+
+document.addEventListener('DOMContentLoaded', function() {
+    const notices = document.querySelectorAll('.site-notice');
+
+    notices.forEach(function(notice) {
+        const summary = notice.querySelector('.site-notice-summary');
+        const panel = notice.querySelector('.site-notice-panel');
+
+        if (!summary || !panel) {
+            return;
+        }
+
+        panel.style.height = notice.open ? 'auto' : '0px';
+        summary.setAttribute('aria-expanded', notice.open ? 'true' : 'false');
+        if (notice.open) {
+            notice.classList.add('is-open');
+        }
+
+        function finishOpen() {
+            panel.style.height = 'auto';
+            notice.classList.remove('is-opening');
+            notice.classList.add('is-open');
+            delete notice.dataset.animating;
+            summary.setAttribute('aria-expanded', 'true');
+        }
+
+        function finishClose() {
+            notice.open = false;
+            notice.classList.remove('is-closing', 'is-open');
+            panel.style.height = '0px';
+            delete notice.dataset.animating;
+            summary.setAttribute('aria-expanded', 'false');
+        }
+
+        function openNotice() {
+            if (notice.dataset.animating === '1' || notice.open) {
+                return;
+            }
+
+            notice.dataset.animating = '1';
+            notice.open = true;
+            notice.classList.remove('is-closing');
+            notice.classList.add('is-opening');
+            panel.style.height = '0px';
+
+            window.requestAnimationFrame(function() {
+                panel.style.height = panel.scrollHeight + 'px';
+            });
+
+            window.setTimeout(finishOpen, 320);
+        }
+
+        function closeNotice() {
+            if (notice.dataset.animating === '1' || !notice.open) {
+                return;
+            }
+
+            notice.dataset.animating = '1';
+            panel.style.height = panel.scrollHeight + 'px';
+            notice.classList.remove('is-opening', 'is-open');
+            notice.classList.add('is-closing');
+
+            window.requestAnimationFrame(function() {
+                panel.style.height = '0px';
+            });
+
+            window.setTimeout(finishClose, 320);
+        }
+
+        summary.addEventListener('click', function(event) {
+            event.preventDefault();
+            if (notice.open) {
+                closeNotice();
+                return;
+            }
+            openNotice();
+        });
+    });
+});
+
+document.addEventListener('DOMContentLoaded', function() {
+    const groupPanels = document.querySelectorAll('.group-create-panel');
+
+    groupPanels.forEach(function(panel) {
+        const summary = panel.querySelector('.group-create-toggle');
+        const form = panel.querySelector('.group-create-form');
+
+        if (!summary || !form) {
+            return;
+        }
+
+        panel.classList.remove('is-opening', 'is-closing');
+        form.style.height = panel.open ? 'auto' : '0px';
+        summary.setAttribute('aria-expanded', panel.open ? 'true' : 'false');
+        if (panel.open) {
+            panel.classList.add('is-open');
+        }
+
+        function isExpanded() {
+            return panel.classList.contains('is-open') || panel.classList.contains('is-opening');
+        }
+
+        function finishOpen() {
+            form.style.height = 'auto';
+            panel.classList.remove('is-opening');
+            panel.classList.add('is-open');
+            delete panel.dataset.animating;
+            summary.setAttribute('aria-expanded', 'true');
+        }
+
+        function finishClose() {
+            panel.open = false;
+            panel.classList.remove('is-closing', 'is-open');
+            form.style.height = '0px';
+            delete panel.dataset.animating;
+            summary.setAttribute('aria-expanded', 'false');
+        }
+
+        function openPanel() {
+            if (panel.dataset.animating === '1' || isExpanded()) {
+                return;
+            }
+
+            panel.dataset.animating = '1';
+            panel.open = true;
+            panel.classList.remove('is-closing');
+            panel.classList.add('is-opening');
+            form.style.height = '0px';
+
+            window.requestAnimationFrame(function() {
+                form.style.height = form.scrollHeight + 'px';
+            });
+
+            window.setTimeout(finishOpen, 320);
+        }
+
+        function closePanel() {
+            if (panel.dataset.animating === '1' || !isExpanded()) {
+                return;
+            }
+
+            panel.dataset.animating = '1';
+            form.style.height = form.scrollHeight + 'px';
+            panel.classList.remove('is-opening', 'is-open');
+            panel.classList.add('is-closing');
+
+            window.requestAnimationFrame(function() {
+                form.style.height = '0px';
+            });
+
+            window.setTimeout(finishClose, 320);
+        }
+
+        summary.addEventListener('click', function(event) {
+            event.preventDefault();
+            if (isExpanded()) {
+                closePanel();
+                return;
+            }
+            openPanel();
+        });
+    });
+});
+
+document.addEventListener('DOMContentLoaded', function() {
+    if (!window.SiteNotifications || !window.SiteNotifications.isSupported() || !window.API_URL || !window.MY_EMAIL) {
+        return;
+    }
+
+    const apiUrl = String(window.API_URL || 'api');
+    const myEmail = String(window.MY_EMAIL || '').trim().toLowerCase();
+    if (!myEmail) {
+        return;
+    }
+
+    const lowBandwidth = !!(window.SitePerformance && window.SitePerformance.isLowBandwidthConnection());
+    const pollVisibleMs = lowBandwidth ? 12000 : 6000;
+    const pollHiddenMs = lowBandwidth ? 20000 : 12000;
+    const pollErrorMs = lowBandwidth ? 24000 : 18000;
+    const storageKey = 'message-notification-snapshot:' + myEmail;
+    let notificationTimer = null;
+    let notificationInFlight = false;
+    let hasPrimedSnapshot = false;
+    let snapshot = {};
+
+    try {
+        const savedSnapshot = window.localStorage.getItem(storageKey);
+        if (savedSnapshot) {
+            const parsedSnapshot = JSON.parse(savedSnapshot);
+            if (parsedSnapshot && typeof parsedSnapshot === 'object') {
+                snapshot = parsedSnapshot;
+                hasPrimedSnapshot = true;
+            }
+        }
+    } catch (error) {
+        snapshot = {};
+        hasPrimedSnapshot = false;
+    }
+
+    function notificationPollInterval(hasError) {
+        if (hasError) {
+            return pollErrorMs;
+        }
+
+        if (window.SitePerformance && window.SitePerformance.isOffline()) {
+            return pollErrorMs;
+        }
+
+        return document.hidden ? pollHiddenMs : pollVisibleMs;
+    }
+
+    function scheduleNotificationPoll(delay) {
+        if (notificationTimer) {
+            window.clearTimeout(notificationTimer);
+        }
+
+        notificationTimer = window.setTimeout(runNotificationPollCycle, Math.max(1000, Number(delay || 0)));
+    }
+
+    function persistSnapshot(nextSnapshot) {
+        try {
+            window.localStorage.setItem(storageKey, JSON.stringify(nextSnapshot));
+        } catch (error) {
+        }
+    }
+
+    function normalizeThreadSnapshot(threads) {
+        const nextSnapshot = {};
+
+        (Array.isArray(threads) ? threads : []).forEach(function(thread) {
+            if (!thread || !thread.thread_id) {
+                return;
+            }
+
+            nextSnapshot[String(thread.thread_id)] = {
+                thread_id: String(thread.thread_id),
+                type: String(thread.type || ''),
+                label: String(thread.label || ''),
+                url: String(thread.url || ''),
+                unread: Math.max(0, Number(thread.unread || 0)),
+                latest_unread_at: Math.max(0, Number(thread.latest_unread_at || 0)),
+                notification_sender_label: String(thread.notification_sender_label || ''),
+                notification_preview: String(thread.notification_preview || 'پیام جدید'),
+            };
+        });
+
+        return nextSnapshot;
+    }
+
+    function shouldShowBrowserNotification() {
+        if (window.SiteNotifications.permission() !== 'granted') {
+            return false;
+        }
+
+        if (document.hidden) {
+            return true;
+        }
+
+        return typeof document.hasFocus === 'function' ? !document.hasFocus() : false;
+    }
+
+    function buildNotificationTitle(thread) {
+        const senderLabel = String(thread.notification_sender_label || '').trim();
+        if (thread.type === 'group') {
+            return 'پیام جدید در ' + String(thread.label || 'گروه');
+        }
+
+        if (senderLabel !== '') {
+            return 'پیام جدید از ' + senderLabel;
+        }
+
+        return 'پیام جدید';
+    }
+
+    function buildNotificationBody(thread) {
+        const senderLabel = String(thread.notification_sender_label || '').trim();
+        const preview = String(thread.notification_preview || 'پیام جدید').trim() || 'پیام جدید';
+
+        if (thread.type === 'group' && senderLabel !== '') {
+            return senderLabel + ': ' + preview;
+        }
+
+        return preview;
+    }
+
+    function showThreadNotification(thread) {
+        return window.SiteNotifications.showNotification(buildNotificationTitle(thread), {
+            body: buildNotificationBody(thread),
+            icon: 'icon.png',
+            tag: String(thread.thread_id || ''),
+            url: String(thread.url || ''),
+        });
+    }
+
+    function notifyForSnapshotChanges(previousSnapshot, nextSnapshot) {
+        if (!shouldShowBrowserNotification()) {
+            return;
+        }
+
+        Object.keys(nextSnapshot).forEach(function(threadId) {
+            const nextThread = nextSnapshot[threadId];
+            const previousThread = previousSnapshot[threadId] || null;
+            const previousUnreadTime = previousThread ? Math.max(0, Number(previousThread.latest_unread_at || 0)) : 0;
+
+            if (Math.max(0, Number(nextThread.unread || 0)) <= 0) {
+                return;
+            }
+
+            if (Math.max(0, Number(nextThread.latest_unread_at || 0)) <= previousUnreadTime) {
+                return;
+            }
+
+            showThreadNotification(nextThread);
+        });
+    }
+
+    async function runNotificationPollCycle() {
+        if (notificationInFlight) {
+            scheduleNotificationPoll(notificationPollInterval(false));
+            return;
+        }
+
+        notificationInFlight = true;
+        try {
+            const response = await fetch(apiUrl + '?action=message_notifications&_=' + Date.now(), {
+                cache: 'no-store',
+            });
+            if (!response.ok) {
+                throw new Error('message-notifications');
+            }
+
+            const payload = await response.json();
+            const nextSnapshot = normalizeThreadSnapshot(payload && payload.threads ? payload.threads : []);
+
+            if (hasPrimedSnapshot) {
+                notifyForSnapshotChanges(snapshot, nextSnapshot);
+            }
+
+            snapshot = nextSnapshot;
+            hasPrimedSnapshot = true;
+            persistSnapshot(snapshot);
+            scheduleNotificationPoll(notificationPollInterval(false));
+        } catch (error) {
+            scheduleNotificationPoll(notificationPollInterval(true));
+        } finally {
+            notificationInFlight = false;
+        }
+    }
+
+    document.addEventListener('visibilitychange', function() {
+        if (!document.hidden) {
+            scheduleNotificationPoll(1200);
+        }
+    });
+
+    window.addEventListener('beforeunload', function() {
+        if (notificationTimer) {
+            window.clearTimeout(notificationTimer);
+            notificationTimer = null;
+        }
+    });
+
+    scheduleNotificationPoll(notificationPollInterval(false));
+});
+
+document.addEventListener('DOMContentLoaded', function() {
+    if (
+        !window.MY_EMAIL
+        || !window.CSRF_TOKEN
+        || document.body.classList.contains('chat-page')
+    ) {
+        return;
+    }
+
+    let incomingCallPollTimer = null;
+    let incomingCallPollInFlight = false;
+    let currentIncomingCallSessionId = '';
+    const apiUrl = String(window.API_URL || 'api');
+
+    function createIncomingCallOverlay() {
+        const overlay = document.createElement('div');
+        overlay.className = 'chat-call-overlay';
+        overlay.hidden = true;
+
+        const backdrop = document.createElement('div');
+        backdrop.className = 'chat-call-backdrop';
+        overlay.appendChild(backdrop);
+
+        const dialog = document.createElement('div');
+        dialog.className = 'chat-call-dialog';
+        dialog.setAttribute('role', 'dialog');
+        dialog.setAttribute('aria-modal', 'true');
+        dialog.setAttribute('aria-label', 'تماس ورودی');
+
+        const eyebrow = document.createElement('div');
+        eyebrow.className = 'chat-call-eyebrow';
+        eyebrow.textContent = 'تماس ورودی';
+        dialog.appendChild(eyebrow);
+
+        const title = document.createElement('h2');
+        title.className = 'chat-call-title';
+        title.textContent = 'مخاطب';
+        dialog.appendChild(title);
+
+        const status = document.createElement('div');
+        status.className = 'chat-call-status';
+        status.textContent = 'در حال تماس با شماست.';
+        dialog.appendChild(status);
+
+        const note = document.createElement('div');
+        note.className = 'chat-call-note';
+        note.textContent = 'می‌توانید از همین‌جا تماس را رد کنید یا برای پاسخ، مستقیم وارد صفحه گفت‌وگو شوید.';
+        dialog.appendChild(note);
+
+        const actions = document.createElement('div');
+        actions.className = 'chat-call-actions';
+
+        const answerButton = document.createElement('button');
+        answerButton.type = 'button';
+        answerButton.className = 'chat-call-action is-answer';
+        answerButton.textContent = 'پاسخ';
+        actions.appendChild(answerButton);
+
+        const declineButton = document.createElement('button');
+        declineButton.type = 'button';
+        declineButton.className = 'chat-call-action is-decline';
+        declineButton.textContent = 'رد تماس';
+        actions.appendChild(declineButton);
+
+        dialog.appendChild(actions);
+        overlay.appendChild(dialog);
+        document.body.appendChild(overlay);
+
+        return {
+            overlay: overlay,
+            title: title,
+            status: status,
+            answerButton: answerButton,
+            declineButton: declineButton,
+        };
+    }
+
+    const incomingCallUi = createIncomingCallOverlay();
+    const lowBandwidth = !!(window.SitePerformance && window.SitePerformance.isLowBandwidthConnection());
+    const incomingVisibleMs = lowBandwidth ? 3000 : 1800;
+    const incomingHiddenMs = lowBandwidth ? 7000 : 5000;
+    const incomingErrorMs = lowBandwidth ? 9000 : 5000;
+
+    function scheduleIncomingCallPoll(delay) {
+        if (incomingCallPollTimer) {
+            window.clearTimeout(incomingCallPollTimer);
+        }
+
+        incomingCallPollTimer = window.setTimeout(runIncomingCallPollCycle, Math.max(500, Number(delay || 0)));
+    }
+
+    function setIncomingCall(call) {
+        if (!call || !call.session_id || !call.chat_url) {
+            incomingCallUi.overlay.hidden = true;
+            currentIncomingCallSessionId = '';
+            return;
+        }
+
+        currentIncomingCallSessionId = String(call.session_id || '');
+        incomingCallUi.title.textContent = String(call.peer_name || call.peer_email || 'مخاطب');
+        incomingCallUi.status.textContent = String(call.peer_name || call.peer_email || 'مخاطب') + ' در حال تماس با شماست.';
+        incomingCallUi.overlay.hidden = false;
+
+        incomingCallUi.answerButton.onclick = function() {
+            window.location.href = String(call.chat_url || '');
+        };
+
+        incomingCallUi.declineButton.onclick = async function() {
+            incomingCallUi.declineButton.disabled = true;
+            try {
+                const body = new FormData();
+                body.set('action', 'call_decline');
+                body.set('csrf_token', window.CSRF_TOKEN || '');
+                body.set('cid', String(call.cid || ''));
+                body.set('session_id', currentIncomingCallSessionId);
+                await fetch(apiUrl, {
+                    method: 'POST',
+                    body: body,
+                });
+            } finally {
+                incomingCallUi.declineButton.disabled = false;
+                setIncomingCall(null);
+            }
+        };
+    }
+
+    async function runIncomingCallPollCycle() {
+        if (incomingCallPollInFlight) {
+            scheduleIncomingCallPoll(2500);
+            return;
+        }
+
+        incomingCallPollInFlight = true;
+        try {
+            const response = await fetch(apiUrl + '?action=incoming_calls&_=' + Date.now(), {
+                cache: 'no-store',
+            });
+            if (!response.ok) {
+                throw new Error('incoming-calls');
+            }
+            const payload = await response.json();
+            setIncomingCall(payload && payload.call ? payload.call : null);
+            if (window.SitePerformance && window.SitePerformance.isOffline()) {
+                scheduleIncomingCallPoll(incomingErrorMs);
+                return;
+            }
+
+            scheduleIncomingCallPoll(document.hidden ? incomingHiddenMs : incomingVisibleMs);
+        } catch (error) {
+            scheduleIncomingCallPoll(incomingErrorMs);
+        } finally {
+            incomingCallPollInFlight = false;
+        }
+    }
+
+    document.addEventListener('visibilitychange', function() {
+        if (!document.hidden) {
+            scheduleIncomingCallPoll(300);
+        }
+    });
+
+    scheduleIncomingCallPoll(400);
+});
