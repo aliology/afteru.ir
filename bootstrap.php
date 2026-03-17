@@ -321,10 +321,15 @@ function app_video_upload_allowed_emails() {
         'aliologys@gmail.com',
         'mehrnaznozari7@gmail.com',
         'admin@afteru.ir',
-        'maryamahmadiaws@gmail.com',
-        'mahsa_shakooie@yahoo.com',
-        'vakiliyanmaryam@gmail.com',
-        'ssd.ghf@yahoo.com',
+        'maryamahmadiaws@gmail.com', /* Maryam */
+        'mahsa_shakooie@yahoo.com', /* Mahsa */
+        'vakiliyanmaryam@gmail.com', /* Mahsa */
+        'ssd.ghf@yahoo.com', /* Laleh */
+        'zahraimanikolouri1404@gmail.com', /* Zahra */
+        'leilaimani665@gmail.com', /* Zahra */
+        'saraimani@gmail.com', /* Zahra */
+        'amirreza.yazdani1384@gmail.com', /* Zahra */
+        'Abasgholikhan@gmail.com', /* Zahra */
     ];
 }
 
