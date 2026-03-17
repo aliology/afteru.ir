@@ -555,7 +555,7 @@ body.home-page #particles-js {
     height: 0;
     overflow-x: hidden;
     overflow-y: auto;
-    max-height: min(58vh, 420px);
+    max-height: min(58vh, 550px);
     padding: 0 18px;
     background: rgba(127, 29, 29, 0.96);
     color: #fff6f6;
