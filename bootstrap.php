@@ -321,6 +321,10 @@ function app_video_upload_allowed_emails() {
         'aliologys@gmail.com',
         'mehrnaznozari7@gmail.com',
         'admin@afteru.ir',
+        'maryamahmadiaws@gmail.com',
+        'mahsa_shakooie@yahoo.com',
+        'ssd.ghf@yahoo.com',
+        ''
     ];
 }
 
