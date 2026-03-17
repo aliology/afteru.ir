@@ -332,12 +332,18 @@ app_close_session_readonly();
         <span class="chat-top-title"><?=htmlspecialchars($threadTitle)?></span>
         <span class="chat-top-status" id="crypto-status">در حال آماده‌سازی رمزنگاری...</span>
         <details class="site-notice">
-            <summary class="site-notice-summary">اطلاعیه (آخرین آپدیت: ۱۴۰۴/۱۲/۲۵ ساعت ۲۱:۰۶)</summary>
+            <summary class="site-notice-summary">اطلاعیه (آخرین آپدیت: ۱۴۰۴/۱۲/۲۶ ساعت ۱۴:۳۰)</summary>
             <div class="site-notice-panel">
                 <div class="site-notice-action-row">
                     <a href="<?=htmlspecialchars(app_url('chat', ['cid' => build_cid($myEmail, 'admin@afteru.ir')]))?>" class="site-notice-download-button site-notice-admin-button">ارتباط با ادمین</a>
                 </div>
-                <p class="site-notice-text"><strong>زیرساخت سایت امروز برای اینترنت‌های ضعیف و اتصال‌های کم‌سرعت بهینه‌سازی شد. امیدوارم عملکرد سایت بهبود یافته باشد. در صورت مشاهده هرگونه مشکل، لطفاً از طریق دکمه بالا اطلاع دهید.</strong></p>
+                <p class="site-notice-text">
+                    زیرساخت سایت برای اینترنت‌های ضعیف بهینه‌سازی شد. امیدوارم عملکرد سایت بهبود یافته باشد. در صورت مشاهده هرگونه مشکل، لطفاً از طریق دکمه بالا اطلاع دهید.
+                    <br>
+                    <strong>
+                        همچنین در روزهای پنج‌شنبه و جمعه به مناسبت سال نو، امکان آپلود ویدیو فعال خواهد شد تا بتوانید برای عزیزانتان پیام ویدیویی ارسال کنید. با توجه به محدودیت‌ها و هزینه‌های سرور، این قابلیت به صورت دائمی فعال نخواهد بود و فقط برای دو روز ابتدایی سال نو در دسترس است.
+                    </strong>
+                </p>
                 <p class="site-notice-text">
                     نسخه اپلیکیشن را به‌روز نگه دارید تا از آخرین امکانات سایت استفاده کنید
                     <?php if ($latestAppUpdateDate !== ''): ?>
