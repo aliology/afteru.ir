@@ -320,6 +320,8 @@ function app_video_upload_allowed_emails() {
     return [
         'aliologys@gmail.com',
         'mehrnaznozari7@gmail.com',
+        'elizabeth3@gmail.com',
+        'leila@gmail.com',
         'admin@afteru.ir',
         'maryamahmadiaws@gmail.com', /* Maryam */
         'mahsa_shakooie@yahoo.com', /* Mahsa */
