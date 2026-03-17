@@ -323,8 +323,8 @@ function app_video_upload_allowed_emails() {
         'admin@afteru.ir',
         'maryamahmadiaws@gmail.com',
         'mahsa_shakooie@yahoo.com',
+        'vakiliyanmaryam@gmail.com',
         'ssd.ghf@yahoo.com',
-        ''
     ];
 }
 
