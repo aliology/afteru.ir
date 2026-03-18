@@ -24,6 +24,11 @@ document.addEventListener('DOMContentLoaded', function() {
     const imageModalImage = document.getElementById('chat-image-modal-image');
     const imageModalClose = document.getElementById('chat-image-modal-close');
     const imageModalSave = document.getElementById('chat-image-modal-save');
+    const profileModal = document.getElementById('chat-profile-modal');
+    const profileModalBackdrop = document.getElementById('chat-profile-modal-backdrop');
+    const profileModalClose = document.getElementById('chat-profile-modal-close');
+    const profileTrigger = document.getElementById('chat-profile-trigger');
+    const profileNameButton = document.getElementById('chat-profile-name-button');
     const sendIcon = document.getElementById('send-icon');
     const micIcon = document.getElementById('mic-icon');
     const replyBar = document.getElementById('chat-reply-bar');
@@ -1190,6 +1195,22 @@ document.addEventListener('DOMContentLoaded', function() {
         if (imageModalSave) {
             imageModalSave.setAttribute('href', '#');
         }
+    }
+
+    function openProfileModal() {
+        if (isGroupChat || !profileModal) {
+            return;
+        }
+
+        profileModal.hidden = false;
+    }
+
+    function closeProfileModal() {
+        if (!profileModal || profileModal.hidden) {
+            return;
+        }
+
+        profileModal.hidden = true;
     }
 
     function createImageActionSheet() {
@@ -3686,6 +3707,22 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
+    if (profileTrigger) {
+        profileTrigger.addEventListener('click', openProfileModal);
+    }
+
+    if (profileNameButton) {
+        profileNameButton.addEventListener('click', openProfileModal);
+    }
+
+    if (profileModalClose) {
+        profileModalClose.addEventListener('click', closeProfileModal);
+    }
+
+    if (profileModalBackdrop) {
+        profileModalBackdrop.addEventListener('click', closeProfileModal);
+    }
+
     if (callButton) {
         callButton.addEventListener('click', function() {
             startVoiceCall();
@@ -3868,6 +3905,7 @@ document.addEventListener('DOMContentLoaded', function() {
     document.addEventListener('keydown', function(event) {
         if (event.key === 'Escape') {
             closeImageModal();
+            closeProfileModal();
             imageActionSheet.close();
             closeStickerPicker();
         }

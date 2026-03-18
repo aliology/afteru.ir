@@ -319,7 +319,7 @@ app_close_session_readonly();
                     <button type="button" class="chat-header-menu-item" id="clear-chat-button">پاک کردن گفتگو برای من</button>
                 </div>
             </div>
-            <div class="chat-top-avatar" aria-label="پروفایل مخاطب">
+            <button type="button" class="chat-top-avatar chat-top-profile-trigger" id="chat-profile-trigger" aria-label="نمایش پروفایل مخاطب">
                 <?php if ($headerAvatarUrl !== ''): ?>
                     <span class="app-avatar" aria-hidden="true">
                         <img src="<?=htmlspecialchars($headerAvatarUrl)?>" alt="" class="app-avatar-image">
@@ -327,9 +327,13 @@ app_close_session_readonly();
                 <?php else: ?>
                     <span class="app-avatar app-avatar-placeholder" aria-hidden="true"><?=htmlspecialchars($headerAvatarInitial)?></span>
                 <?php endif; ?>
-            </div>
+            </button>
         <?php endif; ?>
-        <span class="chat-top-title"><?=htmlspecialchars($threadTitle)?></span>
+        <?php if ($chatType === 'direct'): ?>
+            <button type="button" class="chat-top-title chat-top-profile-trigger chat-top-title-button" id="chat-profile-name-button"><?=htmlspecialchars($threadTitle)?></button>
+        <?php else: ?>
+            <span class="chat-top-title"><?=htmlspecialchars($threadTitle)?></span>
+        <?php endif; ?>
         <span class="chat-top-status" id="crypto-status">در حال آماده‌سازی رمزنگاری...</span>
         <details class="site-notice">
             <summary class="site-notice-summary">اطلاعیه (آخرین آپدیت: ۱۴۰۴/۱۲/۲۶ ساعت ۱۴:۳۰)</summary>
@@ -440,6 +444,23 @@ app_close_session_readonly();
             </div>
         </div>
     </div>
+    <?php if ($chatType === 'direct'): ?>
+        <div class="chat-profile-modal" id="chat-profile-modal" hidden>
+            <div class="chat-profile-modal-backdrop" id="chat-profile-modal-backdrop"></div>
+            <div class="chat-profile-modal-dialog" role="dialog" aria-modal="true" aria-label="پروفایل مخاطب">
+                <button type="button" class="chat-profile-modal-close" id="chat-profile-modal-close" aria-label="بستن">×</button>
+                <div class="chat-profile-modal-avatar-wrap">
+                    <?php if ($headerAvatarUrl !== ''): ?>
+                        <img src="<?=htmlspecialchars($headerAvatarUrl)?>" alt="" class="chat-profile-modal-avatar-image" id="chat-profile-modal-avatar-image">
+                    <?php else: ?>
+                        <span class="app-avatar app-avatar-placeholder chat-profile-modal-avatar-placeholder" id="chat-profile-modal-avatar-placeholder"><?=htmlspecialchars($headerAvatarInitial)?></span>
+                    <?php endif; ?>
+                </div>
+                <div class="chat-profile-modal-name" id="chat-profile-modal-name"><?=htmlspecialchars($threadTitle)?></div>
+                <div class="chat-profile-modal-email" id="chat-profile-modal-email"><?=htmlspecialchars($otherUser)?></div>
+            </div>
+        </div>
+    <?php endif; ?>
     <?php if ($chatType === 'direct'): ?>
         <div class="chat-call-overlay" id="chat-call-overlay" hidden>
             <div class="chat-call-backdrop" id="chat-call-backdrop"></div>
@@ -568,6 +589,9 @@ window.IS_GROUP_ADMIN = <?=json_encode(app_group_is_admin($group, $myEmail))?>;
 window.CHAT_CID = "<?=htmlspecialchars(build_cid($user1, $user2))?>";
 window.OTHER_EMAIL = "<?=htmlspecialchars($otherUser)?>";
 window.OTHER_PUBLIC_KEY = <?=json_encode(is_array($otherUserRecord) ? ($otherUserRecord['public_key'] ?? null) : null, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
+window.CHAT_HEADER_AVATAR_URL = <?=json_encode($headerAvatarUrl, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
+window.CHAT_HEADER_AVATAR_INITIAL = <?=json_encode($headerAvatarInitial, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
+window.CHAT_HEADER_TITLE = <?=json_encode($threadTitle, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
 <?php endif; ?>
 </script>
 <script src="assets/site.js?v=<?=filemtime(__DIR__.'/assets/site.js')?>"></script>
