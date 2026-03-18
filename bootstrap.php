@@ -323,6 +323,8 @@ function app_video_upload_allowed_emails() {
         'elizabeth3@gmail.com',
         'leila@gmail.com',
         'admin@afteru.ir',
+        'Baharalikhani1991@gmail.com',
+        'omid.alikhanee@gmail.com',
         'maryamahmadiaws@gmail.com', /* Maryam */
         'mahsa_shakooie@yahoo.com', /* Mahsa */
         'vakiliyanmaryam@gmail.com', /* Mahsa */
@@ -332,6 +334,7 @@ function app_video_upload_allowed_emails() {
         'saraimani@gmail.com', /* Zahra */
         'amirreza.yazdani1384@gmail.com', /* Zahra */
         'Abasgholikhan@gmail.com', /* Zahra */
+        'efarmanbar@gmail.com',
     ];
 }
 
