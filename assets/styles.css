@@ -632,9 +632,36 @@ body.home-page #particles-js {
 }
 
 .site-notice-admin-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: row-reverse;
+    gap: 12px;
+    min-height: 42px;
+    padding: 0 14px 0 0;
+    overflow: hidden;
     background: rgba(214, 186, 130, 0.16);
     border-color: rgba(214, 186, 130, 0.34);
     color: #fff8e8;
+}
+
+.site-notice-admin-avatar {
+    width: 42px;
+    height: 42px;
+    border-radius: 999px;
+    overflow: hidden;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    margin: 0;
+}
+
+.site-notice-admin-avatar-image {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: cover;
 }
 
 .site-notice-list {

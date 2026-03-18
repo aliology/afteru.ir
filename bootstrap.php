@@ -15,6 +15,7 @@ define('APP_CHAT_VISIBILITY_DIR', APP_STORAGE_DIR . '/visibility');
 define('APP_UPLOAD_DIR', APP_STORAGE_DIR . '/uploads');
 define('APP_VIDEO_DIR', APP_STORAGE_DIR . '/videos');
 define('APP_PROFILE_IMAGE_DIR', APP_STORAGE_DIR . '/profiles');
+define('APP_SITE_NOTICE_ADMIN_AVATAR_FILE', '4e2f08166937d9e2ae7afc9c34ac1174.jpg');
 define('APP_VOICE_DIR', APP_STORAGE_DIR . '/voices');
 define('APP_CALL_AUDIO_DIR', APP_STORAGE_DIR . '/call-audio');
 define('APP_IMAGE_UPLOAD_MAX_BYTES', 5242880);
@@ -434,6 +435,54 @@ function app_download_url() {
 
 function app_download_meta_cache_path() {
     return APP_STORAGE_DIR . '/.app-download-meta.json';
+}
+
+function app_site_notice_admin_avatar_path() {
+    $filename = trim((string) APP_SITE_NOTICE_ADMIN_AVATAR_FILE);
+    if ($filename === '' || preg_match('/^[a-z0-9._-]+$/i', $filename) !== 1) {
+        return '';
+    }
+
+    $path = APP_PROFILE_IMAGE_DIR . '/' . $filename;
+    return is_file($path) ? $path : '';
+}
+
+function app_site_notice_admin_avatar_mime() {
+    $path = app_site_notice_admin_avatar_path();
+    if ($path === '') {
+        return '';
+    }
+
+    if (class_exists('finfo')) {
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $mime = (string) $finfo->file($path);
+        if ($mime !== '') {
+            return $mime;
+        }
+    }
+
+    $ext = strtolower((string) pathinfo($path, PATHINFO_EXTENSION));
+    $fallbackMap = [
+        'jpg' => 'image/jpeg',
+        'jpeg' => 'image/jpeg',
+        'png' => 'image/png',
+        'webp' => 'image/webp',
+        'gif' => 'image/gif',
+    ];
+
+    return $fallbackMap[$ext] ?? 'application/octet-stream';
+}
+
+function app_site_notice_admin_avatar_url() {
+    $path = app_site_notice_admin_avatar_path();
+    if ($path === '') {
+        return '';
+    }
+
+    return app_url('api', [
+        'action' => 'site_notice_admin_avatar',
+        'v' => (string) max(0, (int) @filemtime($path)),
+    ]);
 }
 
 function app_parse_http_date_to_timestamp($value) {

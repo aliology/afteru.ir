@@ -15,6 +15,7 @@ $latestAppUpdateText = app_format_persian_datetime(app_latest_app_update_timesta
 $latestAppUpdateParts = $latestAppUpdateText !== '' ? preg_split('/\s+/', trim($latestAppUpdateText), 2) : [];
 $latestAppUpdateDate = $latestAppUpdateParts[0] ?? '';
 $latestAppUpdateTime = $latestAppUpdateParts[1] ?? '';
+$noticeAdminAvatarUrl = app_site_notice_admin_avatar_url();
 
 $emailMap = app_email_name_map($users);
 $myUser = app_user_record($myEmail, $users);
@@ -141,7 +142,14 @@ app_close_session_readonly();
         <summary class="site-notice-summary">اطلاعیه (آخرین آپدیت: ۱۴۰۴/۱۲/۲۶ ساعت ۱۴:۳۰)</summary>
         <div class="site-notice-panel">
             <div class="site-notice-action-row">
-                <a href="<?=htmlspecialchars(app_url('chat', ['cid' => build_cid($myEmail, 'admin@afteru.ir')]))?>" class="site-notice-download-button site-notice-admin-button">ارتباط با ادمین</a>
+                <a href="<?=htmlspecialchars(app_url('chat', ['cid' => build_cid($myEmail, 'admin@afteru.ir')]))?>" class="site-notice-download-button site-notice-admin-button">
+                    <?php if ($noticeAdminAvatarUrl !== ''): ?>
+                        <span class="site-notice-admin-avatar" aria-hidden="true">
+                            <img src="<?=htmlspecialchars($noticeAdminAvatarUrl)?>" alt="" class="site-notice-admin-avatar-image">
+                        </span>
+                    <?php endif; ?>
+                    <span>ارتباط با ادمین</span>
+                </a>
             </div>
             <p class="site-notice-text">
                 <strong>

@@ -663,6 +663,32 @@ if ($action === 'profile_image') {
     exit;
 }
 
+if ($action === 'site_notice_admin_avatar') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        http_response_code(405);
+        exit('METHOD');
+    }
+
+    $path = app_site_notice_admin_avatar_path();
+    if ($path === '') {
+        http_response_code(404);
+        exit('IMAGE');
+    }
+
+    $mime = app_site_notice_admin_avatar_mime();
+    app_send_security_headers();
+    app_send_no_cache_headers();
+    if (!headers_sent()) {
+        header('Content-Type: ' . ($mime !== '' ? $mime : 'image/jpeg'));
+        header('Content-Length: ' . filesize($path));
+        header('Cache-Control: private, max-age=86400, immutable');
+        header('Cross-Origin-Resource-Policy: same-origin');
+        header('Content-Disposition: inline');
+    }
+    readfile($path);
+    exit;
+}
+
 if ($action === 'image') {
     if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
         http_response_code(405);
