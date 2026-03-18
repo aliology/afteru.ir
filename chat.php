@@ -484,9 +484,9 @@ app_close_session_readonly();
             <div class="chat-attachment-meta">
                 <span class="chat-attachment-name" id="chat-attachment-name"></span>
                 <span class="chat-attachment-note" id="chat-attachment-note">
-                    حداکثر تصویر: <?=htmlspecialchars((string) round(APP_IMAGE_UPLOAD_MAX_BYTES / 1048576))?>MB
+                    حداکثر تصویر: <?=htmlspecialchars(app_format_upload_limit_label(app_effective_image_upload_max_bytes($myEmail)))?>
                     <?php if ($canUploadVideo): ?>
-                        | حداکثر ویدیو: <?=htmlspecialchars((string) round(APP_VIDEO_UPLOAD_MAX_BYTES / 1048576))?>MB
+                        | حداکثر ویدیو: <?=htmlspecialchars(app_format_upload_limit_label(app_effective_video_upload_max_bytes($myEmail)))?>
                     <?php endif; ?>
                     | فایل پس از ۱۲ ساعت از سرور حذف می‌شود.
                 </span>
@@ -536,9 +536,9 @@ window.CSRF_TOKEN = "<?=htmlspecialchars(csrf_token())?>";
 window.API_URL = <?=json_encode(app_url('api'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
 window.MY_EMAIL = "<?=htmlspecialchars($myEmail)?>";
 window.EMAIL_NAME_MAP = <?=json_encode($emailMap, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
-window.CHAT_IMAGE_MAX_BYTES = <?=json_encode(APP_IMAGE_UPLOAD_MAX_BYTES)?>;
+window.CHAT_IMAGE_MAX_BYTES = <?=json_encode(app_effective_image_upload_max_bytes($myEmail))?>;
 window.CHAT_ENABLE_VIDEO_UPLOADS = <?=json_encode($canUploadVideo)?>;
-window.CHAT_VIDEO_MAX_BYTES = <?=json_encode(APP_VIDEO_UPLOAD_MAX_BYTES)?>;
+window.CHAT_VIDEO_MAX_BYTES = <?=json_encode(app_effective_video_upload_max_bytes($myEmail))?>;
 window.CHAT_IMAGE_OPTIMIZE_CONFIG = <?=json_encode([
     'maxDimension' => APP_IMAGE_MAX_DIMENSION,
     'jpegQuality' => APP_IMAGE_JPEG_QUALITY / 100,

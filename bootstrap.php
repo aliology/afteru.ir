@@ -18,6 +18,7 @@ define('APP_VOICE_DIR', APP_STORAGE_DIR . '/voices');
 define('APP_CALL_AUDIO_DIR', APP_STORAGE_DIR . '/call-audio');
 define('APP_IMAGE_UPLOAD_MAX_BYTES', 5242880);
 define('APP_VIDEO_UPLOAD_MAX_BYTES', 52428800);
+define('APP_ELEVATED_MEDIA_UPLOAD_MULTIPLIER', 5);
 define('APP_PROFILE_IMAGE_MAX_BYTES', 3145728);
 define('APP_IMAGE_TTL_SECONDS', 43200);
 define('APP_VIDEO_TTL_SECONDS', 43200);
@@ -338,9 +339,52 @@ function app_video_upload_allowed_emails() {
     ];
 }
 
+function app_elevated_media_upload_allowed_emails() {
+    return [
+        'aliologys@gmail.com',
+        'mehrnaznozari7@gmail.com',
+        'Baharalikhani1991@gmail.com',
+        'omid.alikhanee@gmail.com',
+    ];
+}
+
 function app_can_user_upload_video($email) {
     $email = normalize_email($email);
     return $email !== '' && in_array($email, normalize_email_list(app_video_upload_allowed_emails()), true);
+}
+
+function app_has_elevated_media_upload_limits($email) {
+    $email = normalize_email($email);
+    return $email !== '' && in_array($email, normalize_email_list(app_elevated_media_upload_allowed_emails()), true);
+}
+
+function app_effective_image_upload_max_bytes($email = '') {
+    return APP_IMAGE_UPLOAD_MAX_BYTES * (app_has_elevated_media_upload_limits($email) ? APP_ELEVATED_MEDIA_UPLOAD_MULTIPLIER : 1);
+}
+
+function app_effective_video_upload_max_bytes($email = '') {
+    return APP_VIDEO_UPLOAD_MAX_BYTES * (app_has_elevated_media_upload_limits($email) ? APP_ELEVATED_MEDIA_UPLOAD_MULTIPLIER : 1);
+}
+
+function app_supported_image_upload_max_bytes() {
+    return APP_IMAGE_UPLOAD_MAX_BYTES * APP_ELEVATED_MEDIA_UPLOAD_MULTIPLIER;
+}
+
+function app_supported_video_upload_max_bytes() {
+    return APP_VIDEO_UPLOAD_MAX_BYTES * APP_ELEVATED_MEDIA_UPLOAD_MULTIPLIER;
+}
+
+function app_format_upload_limit_label($bytes) {
+    $megabytes = max(0, (float) $bytes) / 1048576;
+    if ($megabytes <= 0) {
+        return '0MB';
+    }
+
+    if (round($megabytes) === $megabytes) {
+        return (string) round($megabytes) . 'MB';
+    }
+
+    return number_format($megabytes, 1, '.', '') . 'MB';
 }
 
 function app_is_embedded_app_request() {
@@ -817,7 +861,7 @@ function app_normalize_message_image($image) {
         !isset($allowedTypes[$mime]) ||
         $allowedTypes[$mime] !== $ext ||
         $size <= 0 ||
-        $size > APP_IMAGE_UPLOAD_MAX_BYTES ||
+        $size > app_supported_image_upload_max_bytes() ||
         $uploadedAt <= 0 ||
         $expiresAt <= $uploadedAt ||
         empty($readers)
@@ -908,7 +952,7 @@ function app_normalize_message_video($video) {
         !isset($allowedTypes[$mime]) ||
         $allowedTypes[$mime] !== $ext ||
         $size <= 0 ||
-        $size > APP_VIDEO_UPLOAD_MAX_BYTES ||
+        $size > app_supported_video_upload_max_bytes() ||
         $uploadedAt <= 0 ||
         $expiresAt <= $uploadedAt ||
         empty($readers)
@@ -1277,7 +1321,7 @@ function app_store_uploaded_profile_image($file) {
     ];
 }
 
-function app_store_uploaded_image($file, $readers) {
+function app_store_uploaded_image($file, $readers, $uploaderEmail = '') {
     $readers = normalize_email_list($readers);
     if (!is_array($file) || empty($readers)) {
         return null;
@@ -1292,9 +1336,10 @@ function app_store_uploaded_image($file, $readers) {
         throw new RuntimeException('آپلود تصویر انجام نشد.');
     }
 
+    $maxBytes = app_effective_image_upload_max_bytes($uploaderEmail);
     $size = max(0, (int) ($file['size'] ?? 0));
-    if ($size <= 0 || $size > APP_IMAGE_UPLOAD_MAX_BYTES) {
-        throw new RuntimeException('حجم تصویر بیشتر از حد مجاز است.');
+    if ($size <= 0 || $size > $maxBytes) {
+        throw new RuntimeException('حجم تصویر بیشتر از حد مجاز است. حداکثر ' . app_format_upload_limit_label($maxBytes) . '.');
     }
 
     $tmpName = (string) ($file['tmp_name'] ?? '');
@@ -1331,7 +1376,7 @@ function app_store_uploaded_image($file, $readers) {
     @chmod($path, 0600);
 
     $storedSize = @filesize($path);
-    if ($storedSize === false || $storedSize <= 0 || $storedSize > APP_IMAGE_UPLOAD_MAX_BYTES) {
+    if ($storedSize === false || $storedSize <= 0 || $storedSize > $maxBytes) {
         @unlink($path);
         throw new RuntimeException('ذخیره تصویر انجام نشد.');
     }
@@ -1348,7 +1393,7 @@ function app_store_uploaded_image($file, $readers) {
     ];
 }
 
-function app_store_uploaded_video($file, $readers) {
+function app_store_uploaded_video($file, $readers, $uploaderEmail = '') {
     $readers = normalize_email_list($readers);
     if (!is_array($file) || empty($readers)) {
         return null;
@@ -1363,9 +1408,10 @@ function app_store_uploaded_video($file, $readers) {
         throw new RuntimeException('آپلود ویدیو انجام نشد.');
     }
 
+    $maxBytes = app_effective_video_upload_max_bytes($uploaderEmail);
     $size = max(0, (int) ($file['size'] ?? 0));
-    if ($size <= 0 || $size > APP_VIDEO_UPLOAD_MAX_BYTES) {
-        throw new RuntimeException('حجم ویدیو بیشتر از حد مجاز است.');
+    if ($size <= 0 || $size > $maxBytes) {
+        throw new RuntimeException('حجم ویدیو بیشتر از حد مجاز است. حداکثر ' . app_format_upload_limit_label($maxBytes) . '.');
     }
 
     $tmpName = (string) ($file['tmp_name'] ?? '');
@@ -1400,7 +1446,7 @@ function app_store_uploaded_video($file, $readers) {
     }
 
     $storedSize = @filesize($path);
-    if ($storedSize === false || $storedSize <= 0 || $storedSize > APP_VIDEO_UPLOAD_MAX_BYTES) {
+    if ($storedSize === false || $storedSize <= 0 || $storedSize > $maxBytes) {
         @unlink($path);
         throw new RuntimeException('ذخیره ویدیو انجام نشد.');
     }

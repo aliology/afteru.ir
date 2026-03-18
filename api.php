@@ -909,7 +909,7 @@ if ($action === 'send') {
         $image = null;
         if (isset($_FILES['image']) && (int) ($_FILES['image']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
             try {
-                $image = app_store_uploaded_image($_FILES['image'], $participants);
+                $image = app_store_uploaded_image($_FILES['image'], $participants, $myEmail);
             } catch (RuntimeException $exception) {
                 http_response_code(400);
                 exit($exception->getMessage());
@@ -923,7 +923,7 @@ if ($action === 'send') {
                 exit('ارسال ویدیو برای این حساب فعال نیست.');
             }
             try {
-                $video = app_store_uploaded_video($_FILES['video'], $participants);
+                $video = app_store_uploaded_video($_FILES['video'], $participants, $myEmail);
             } catch (RuntimeException $exception) {
                 http_response_code(400);
                 exit($exception->getMessage());
@@ -1034,7 +1034,7 @@ if ($action === 'send') {
     $image = null;
     if (isset($_FILES['image']) && (int) ($_FILES['image']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
         try {
-            $image = app_store_uploaded_image($_FILES['image'], $chatPair);
+            $image = app_store_uploaded_image($_FILES['image'], $chatPair, $myEmail);
         } catch (RuntimeException $exception) {
             http_response_code(400);
             exit($exception->getMessage());
@@ -1048,7 +1048,7 @@ if ($action === 'send') {
             exit('ارسال ویدیو برای این حساب فعال نیست.');
         }
         try {
-            $video = app_store_uploaded_video($_FILES['video'], $chatPair);
+            $video = app_store_uploaded_video($_FILES['video'], $chatPair, $myEmail);
         } catch (RuntimeException $exception) {
             http_response_code(400);
             exit($exception->getMessage());
