@@ -18,6 +18,7 @@ $profileError = '';
 $passwordError = '';
 $deleteError = '';
 $switchAccountError = '';
+$globalVideoUploadError = '';
 $successMessage = app_flash_pull('settings_notice', '');
 $latestAppUpdateText = app_format_persian_datetime(app_latest_app_update_timestamp());
 $latestAppUpdateParts = $latestAppUpdateText !== '' ? preg_split('/\s+/', trim($latestAppUpdateText), 2) : [];
@@ -33,6 +34,8 @@ $normalizedMyEmail = normalize_email($myEmail);
 $isAdminUser = normalize_email($myEmail) === normalize_email($adminAccountEmail);
 $canViewWebsiteStats = in_array($normalizedMyEmail, $switchableAccountEmails, true);
 $canUseAccountSwitcher = in_array($normalizedMyEmail, $switchableAccountEmails, true);
+$canManageGlobalVideoUploads = in_array($normalizedMyEmail, $switchableAccountEmails, true);
+$globalVideoUploadsEnabled = app_global_video_upload_enabled();
 $switchTargetEmail = '';
 
 if ($canUseAccountSwitcher) {
@@ -175,6 +178,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             app_redirect('settings');
         }
     }
+
+    if ($action === 'toggle_global_video_upload') {
+        if (!$canManageGlobalVideoUploads) {
+            $globalVideoUploadError = 'مدیریت سراسری آپلود ویدیو فقط برای حساب‌های مجاز فعال است.';
+        } else {
+            $requestedState = (string) ($_POST['enabled'] ?? '') === '1';
+            app_set_global_video_upload_enabled($requestedState);
+            app_flash_set('settings_notice', $requestedState
+                ? 'آپلود ویدیو برای همه کاربران سایت فعال شد.'
+                : 'آپلود ویدیو برای همه کاربران سایت غیرفعال شد و فقط فهرست مجاز باقی ماند.');
+            app_redirect('settings');
+        }
+    }
 }
 
 app_close_session_readonly();
@@ -186,6 +202,7 @@ $myDisplayLabel = $nameValue !== '' ? $nameValue : $myEmail;
 $myProfileImageUrl = app_user_profile_image_url($myUser);
 $myProfileInitial = app_avatar_initial($myDisplayLabel);
 $websiteUserCount = 0;
+$globalVideoUploadsEnabled = app_global_video_upload_enabled();
 
 if ($canViewWebsiteStats) {
     foreach ($users as $userRecord) {
@@ -317,6 +334,23 @@ if ($canViewWebsiteStats) {
                     <div class="settings-message error-message"><?=htmlspecialchars($switchAccountError)?></div>
                 <?php endif; ?>
                 <button type="submit">ورود سریع به <?=htmlspecialchars($switchTargetEmail)?></button>
+            </form>
+        </div>
+    <?php endif; ?>
+
+    <?php if ($canManageGlobalVideoUploads): ?>
+        <div class="settings-card">
+            <h2>کنترل ویدیوی سراسری</h2>
+            <div class="settings-muted">از اینجا می‌توانید آپلود ویدیو را برای همه کاربران سایت روشن یا خاموش کنید.</div>
+            <div class="settings-muted">وضعیت فعلی: <?=htmlspecialchars($globalVideoUploadsEnabled ? 'فعال برای همه کاربران' : 'غیرفعال - فقط فهرست مجاز')?></div>
+            <form method="POST" class="settings-form">
+                <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
+                <input type="hidden" name="action" value="toggle_global_video_upload">
+                <input type="hidden" name="enabled" value="<?=htmlspecialchars($globalVideoUploadsEnabled ? '0' : '1')?>">
+                <?php if ($globalVideoUploadError !== ''): ?>
+                    <div class="settings-message error-message"><?=htmlspecialchars($globalVideoUploadError)?></div>
+                <?php endif; ?>
+                <button type="submit"><?=htmlspecialchars($globalVideoUploadsEnabled ? 'خاموش کردن ویدیو برای همه کاربران' : 'روشن کردن ویدیو برای همه کاربران')?></button>
             </form>
         </div>
     <?php endif; ?>

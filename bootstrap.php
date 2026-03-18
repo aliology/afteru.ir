@@ -3,6 +3,7 @@
 define('APP_STORAGE_DIR', rtrim((string) (getenv('CHAT_STORAGE_DIR') ?: (__DIR__ . '/storage')), '/'));
 define('APP_USERS_FILE', APP_STORAGE_DIR . '/users.json');
 define('APP_GROUPS_FILE', APP_STORAGE_DIR . '/groups.json');
+define('APP_SITE_FLAGS_FILE', APP_STORAGE_DIR . '/site-flags.json');
 define('APP_MESSAGE_MAX_LENGTH', 4000);
 define('APP_NAME_MAX_LENGTH', 80);
 define('APP_GROUP_NAME_MAX_LENGTH', 120);
@@ -337,7 +338,25 @@ function app_video_upload_allowed_emails() {
         'amirreza.yazdani1384@gmail.com', /* Zahra */
         'Abasgholikhan@gmail.com', /* Zahra */
         'efarmanbar@gmail.com',
+        'n30farmanbar@gmail.com',
     ];
+}
+
+function app_site_flags() {
+    return json_read_file(APP_SITE_FLAGS_FILE, []);
+}
+
+function app_global_video_upload_enabled() {
+    $flags = app_site_flags();
+    return !empty($flags['global_video_upload_enabled']);
+}
+
+function app_set_global_video_upload_enabled($enabled) {
+    json_update_file(APP_SITE_FLAGS_FILE, [], function ($flags) use ($enabled) {
+        $flags = is_array($flags) ? $flags : [];
+        $flags['global_video_upload_enabled'] = (bool) $enabled;
+        return $flags;
+    });
 }
 
 function app_elevated_media_upload_allowed_emails() {
@@ -351,7 +370,15 @@ function app_elevated_media_upload_allowed_emails() {
 
 function app_can_user_upload_video($email) {
     $email = normalize_email($email);
-    return $email !== '' && in_array($email, normalize_email_list(app_video_upload_allowed_emails()), true);
+    if ($email === '') {
+        return false;
+    }
+
+    if (app_global_video_upload_enabled()) {
+        return true;
+    }
+
+    return in_array($email, normalize_email_list(app_video_upload_allowed_emails()), true);
 }
 
 function app_has_elevated_media_upload_limits($email) {
