@@ -6,6 +6,7 @@ $myEmail = require_logged_in_user_or_redirect();
 $users = app_users();
 $groupError = '';
 $groupNotice = '';
+$groupAvatarError = '';
 
 $groupId = normalize_group_id($_GET['gid'] ?? '');
 $chatType = $groupId !== '' ? 'group' : 'direct';
@@ -92,6 +93,54 @@ if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 app_flash_set('group_notice', 'نام گروه بروزرسانی شد.');
                 app_redirect('chat', ['gid' => $groupId]);
+            }
+        }
+    } elseif ($action === 'update_group_avatar') {
+        if (!app_group_is_admin($group, $myEmail)) {
+            $groupError = 'فقط مدیر گروه می‌تواند تصویر گروه را تغییر دهد.';
+        } else {
+            $newGroupAvatar = null;
+            $previousGroupAvatar = null;
+            $updated = false;
+
+            try {
+                $newGroupAvatar = app_store_uploaded_group_avatar($_FILES['group_avatar'] ?? null);
+            } catch (RuntimeException $error) {
+                $groupAvatarError = $error->getMessage();
+            }
+
+            if ($groupAvatarError === '' && $newGroupAvatar === null) {
+                $groupAvatarError = 'تصویر گروه را انتخاب کنید.';
+            }
+
+            if ($groupAvatarError === '') {
+                json_update_file(APP_GROUPS_FILE, [], function ($groups) use ($groupId, $newGroupAvatar, &$previousGroupAvatar, &$updated) {
+                    $groups = is_array($groups) ? $groups : [];
+                    foreach ($groups as &$storedGroup) {
+                        if (normalize_group_id($storedGroup['id'] ?? '') !== $groupId) {
+                            continue;
+                        }
+
+                        $previousGroupAvatar = $storedGroup['avatar'] ?? null;
+                        $storedGroup['avatar'] = $newGroupAvatar;
+                        $storedGroup['updated_at'] = time();
+                        $updated = true;
+                        return $groups;
+                    }
+                    unset($storedGroup);
+
+                    return $groups;
+                });
+
+                if ($newGroupAvatar !== null && !$updated) {
+                    app_delete_group_avatar_file($newGroupAvatar);
+                }
+
+                if ($updated) {
+                    app_delete_group_avatar_file($previousGroupAvatar);
+                    app_flash_set('group_notice', 'تصویر گروه بروزرسانی شد.');
+                    app_redirect('chat', ['gid' => $groupId]);
+                }
             }
         }
     } elseif ($action === 'remove_group_member') {
@@ -202,6 +251,7 @@ if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             app_delete_images_from_messages($groupMessages);
             app_delete_videos_from_messages($groupMessages);
             app_delete_voices_from_messages($groupMessages);
+            app_delete_group_avatar_file($group['avatar'] ?? null);
 
             json_update_file(APP_GROUPS_FILE, [], function ($groups) use ($groupId) {
                 $groups = is_array($groups) ? $groups : [];
@@ -245,8 +295,8 @@ if ($chatType === 'group') {
     $threadSubtitle = 'گروه';
     $threadReadKey = group_thread_read_key($groupId);
     $messageFile = app_group_storage_path($groupId);
-    $headerAvatarUrl = '';
-    $headerAvatarInitial = '';
+    $headerAvatarUrl = app_group_avatar_url($group);
+    $headerAvatarInitial = app_avatar_initial($threadTitle, 'گ');
 } else {
     $chatPair = normalize_chat_pair_from_cid($_GET['cid'] ?? '');
     if ($chatPair === null) die('چت یافت نشد.');
@@ -329,6 +379,16 @@ app_close_session_readonly();
                     <span class="app-avatar app-avatar-placeholder" aria-hidden="true"><?=htmlspecialchars($headerAvatarInitial)?></span>
                 <?php endif; ?>
             </button>
+        <?php elseif ($chatType === 'group'): ?>
+            <span class="chat-top-avatar chat-top-avatar-static" aria-hidden="true">
+                <?php if ($headerAvatarUrl !== ''): ?>
+                    <span class="app-avatar">
+                        <img src="<?=htmlspecialchars($headerAvatarUrl)?>" alt="" class="app-avatar-image">
+                    </span>
+                <?php else: ?>
+                    <span class="app-avatar app-avatar-placeholder"><?=htmlspecialchars($headerAvatarInitial)?></span>
+                <?php endif; ?>
+            </span>
         <?php endif; ?>
         <?php if ($chatType === 'direct'): ?>
             <button type="button" class="chat-top-title chat-top-profile-trigger chat-top-title-button" id="chat-profile-name-button"><?=htmlspecialchars($threadTitle)?></button>
@@ -401,6 +461,15 @@ app_close_session_readonly();
                         <input type="hidden" name="action" value="<?=app_group_is_admin($group, $myEmail) ? 'delete_group' : 'leave_group'?>">
                         <button type="submit" class="group-danger-button"><?=app_group_is_admin($group, $myEmail) ? 'حذف گروه' : 'ترک گروه'?></button>
                     </form>
+                    <div class="group-avatar-preview">
+                        <?php if ($headerAvatarUrl !== ''): ?>
+                            <span class="app-avatar group-avatar-preview-image" aria-hidden="true">
+                                <img src="<?=htmlspecialchars($headerAvatarUrl)?>" alt="" class="app-avatar-image">
+                            </span>
+                        <?php else: ?>
+                            <span class="app-avatar app-avatar-placeholder group-avatar-preview-image" aria-hidden="true"><?=htmlspecialchars($headerAvatarInitial)?></span>
+                        <?php endif; ?>
+                    </div>
                     <div class="group-member-list">
                         <?php foreach ($memberEmails as $memberEmail): ?>
                             <?php
@@ -431,6 +500,19 @@ app_close_session_readonly();
                                         <input type="text" id="manage-group-name" name="group_name" value="<?=htmlspecialchars($threadTitle)?>" placeholder="نام گروه را وارد کنید">
                                         <button type="submit" class="group-manage-submit">ذخیره نام</button>
                                     </div>
+                                </form>
+                            </details>
+                            <details class="group-rename-disclosure">
+                                <summary class="group-rename-toggle">تصویر گروه</summary>
+                                <form method="POST" class="group-manage-form group-avatar-form" enctype="multipart/form-data">
+                                    <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
+                                    <input type="hidden" name="action" value="update_group_avatar">
+                                    <input type="file" name="group_avatar" accept="image/jpeg,image/png,image/webp,image/gif">
+                                    <div class="settings-muted group-avatar-note">حداکثر حجم تصویر گروه <?=htmlspecialchars(app_format_upload_limit_label(APP_PROFILE_IMAGE_MAX_BYTES))?> است.</div>
+                                    <?php if ($groupAvatarError !== ''): ?>
+                                        <div class="settings-message error-message"><?=htmlspecialchars($groupAvatarError)?></div>
+                                    <?php endif; ?>
+                                    <button type="submit" class="group-manage-submit">ذخیره تصویر گروه</button>
                                 </form>
                             </details>
                             <form method="POST" class="group-manage-form" id="group-manage-form">

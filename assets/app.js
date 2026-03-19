@@ -24,6 +24,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const imageModalImage = document.getElementById('chat-image-modal-image');
     const imageModalClose = document.getElementById('chat-image-modal-close');
     const imageModalSave = document.getElementById('chat-image-modal-save');
+    const imageModalDialog = imageModal ? imageModal.querySelector('.chat-image-modal-dialog') : null;
     const profileModal = document.getElementById('chat-profile-modal');
     const profileModalBackdrop = document.getElementById('chat-profile-modal-backdrop');
     const profileModalClose = document.getElementById('chat-profile-modal-close');
@@ -74,6 +75,7 @@ document.addEventListener('DOMContentLoaded', function() {
     let isRecordingVoice = false;
     let isVoiceCapturePending = false;
     let toastTimer = null;
+    let imageModalDragState = null;
     let pendingUploadNode = null;
     let renderedMessageIds = new Set();
     let messageLookup = new Map();
@@ -1177,6 +1179,7 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
 
+        resetImageModalDrag();
         imageModalImage.src = imageUrl;
         imageModalSave.href = downloadUrl || imageUrl;
         imageModalSave.setAttribute('download', downloadName || '');
@@ -1188,6 +1191,7 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
 
+        resetImageModalDrag();
         imageModal.hidden = true;
         if (imageModalImage) {
             imageModalImage.removeAttribute('src');
@@ -1195,6 +1199,83 @@ document.addEventListener('DOMContentLoaded', function() {
         if (imageModalSave) {
             imageModalSave.setAttribute('href', '#');
         }
+    }
+
+    function resetImageModalDrag() {
+        imageModalDragState = null;
+        if (imageModalImage) {
+            imageModalImage.style.transform = '';
+            imageModalImage.style.opacity = '';
+            imageModalImage.classList.remove('is-dragging');
+        }
+        if (imageModalDialog) {
+            imageModalDialog.style.opacity = '';
+        }
+    }
+
+    function handleImageModalDragStart(event) {
+        if (!imageModalImage || !imageModalDialog || !imageModal || imageModal.hidden) {
+            return;
+        }
+        if (event.pointerType === 'mouse' && event.button !== 0) {
+            return;
+        }
+
+        imageModalDragState = {
+            pointerId: event.pointerId,
+            startX: event.clientX,
+            startY: event.clientY,
+            deltaX: 0,
+            deltaY: 0
+        };
+        imageModalImage.classList.add('is-dragging');
+        if (typeof imageModalImage.setPointerCapture === 'function') {
+            try {
+                imageModalImage.setPointerCapture(event.pointerId);
+            } catch (error) {
+            }
+        }
+    }
+
+    function handleImageModalDragMove(event) {
+        if (!imageModalDragState || imageModalDragState.pointerId !== event.pointerId || !imageModalImage || !imageModalDialog) {
+            return;
+        }
+
+        const deltaX = event.clientX - imageModalDragState.startX;
+        const deltaY = event.clientY - imageModalDragState.startY;
+        const distance = Math.sqrt((deltaX * deltaX) + (deltaY * deltaY));
+        const opacity = Math.max(0.42, 1 - (distance / 360));
+
+        imageModalDragState.deltaX = deltaX;
+        imageModalDragState.deltaY = deltaY;
+        imageModalImage.style.transform = 'translate(' + deltaX + 'px, ' + deltaY + 'px)';
+        imageModalImage.style.opacity = String(opacity);
+        imageModalDialog.style.opacity = String(Math.max(0.58, 1 - (distance / 520)));
+    }
+
+    function handleImageModalDragEnd(event) {
+        if (!imageModalDragState || imageModalDragState.pointerId !== event.pointerId || !imageModalImage) {
+            return;
+        }
+
+        const deltaX = imageModalDragState.deltaX;
+        const deltaY = imageModalDragState.deltaY;
+        const distance = Math.sqrt((deltaX * deltaX) + (deltaY * deltaY));
+
+        if (typeof imageModalImage.releasePointerCapture === 'function') {
+            try {
+                imageModalImage.releasePointerCapture(event.pointerId);
+            } catch (error) {
+            }
+        }
+
+        if (distance >= 110) {
+            closeImageModal();
+            return;
+        }
+
+        resetImageModalDrag();
     }
 
     function openProfileModal() {
@@ -3705,6 +3786,13 @@ document.addEventListener('DOMContentLoaded', function() {
                 window.setTimeout(closeImageModal, 0);
             }
         });
+    }
+
+    if (imageModalImage) {
+        imageModalImage.addEventListener('pointerdown', handleImageModalDragStart);
+        imageModalImage.addEventListener('pointermove', handleImageModalDragMove);
+        imageModalImage.addEventListener('pointerup', handleImageModalDragEnd);
+        imageModalImage.addEventListener('pointercancel', resetImageModalDrag);
     }
 
     if (profileTrigger) {

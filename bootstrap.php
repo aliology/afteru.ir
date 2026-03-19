@@ -15,6 +15,7 @@ define('APP_CHAT_VISIBILITY_DIR', APP_STORAGE_DIR . '/visibility');
 define('APP_UPLOAD_DIR', APP_STORAGE_DIR . '/uploads');
 define('APP_VIDEO_DIR', APP_STORAGE_DIR . '/videos');
 define('APP_PROFILE_IMAGE_DIR', APP_STORAGE_DIR . '/profiles');
+define('APP_GROUP_IMAGE_DIR', APP_STORAGE_DIR . '/group-profiles');
 define('APP_SITE_NOTICE_ADMIN_AVATAR_FILE', '4e2f08166937d9e2ae7afc9c34ac1174.jpg');
 define('APP_VOICE_DIR', APP_STORAGE_DIR . '/voices');
 define('APP_CALL_AUDIO_DIR', APP_STORAGE_DIR . '/call-audio');
@@ -1337,6 +1338,150 @@ function app_delete_profile_image_file($image) {
     }
 }
 
+function app_normalize_group_avatar($image) {
+    if (!is_array($image)) {
+        return null;
+    }
+
+    $allowedTypes = app_allowed_image_upload_types();
+    $token = app_normalize_upload_token($image['token'] ?? '');
+    $mime = (string) ($image['mime'] ?? '');
+    $ext = strtolower(trim((string) ($image['ext'] ?? '')));
+    $size = max(0, (int) ($image['size'] ?? 0));
+    $uploadedAt = max(0, (int) ($image['uploaded_at'] ?? 0));
+
+    if (
+        $token === '' ||
+        !isset($allowedTypes[$mime]) ||
+        $allowedTypes[$mime] !== $ext ||
+        $size <= 0 ||
+        $size > APP_PROFILE_IMAGE_MAX_BYTES ||
+        $uploadedAt <= 0
+    ) {
+        return null;
+    }
+
+    return [
+        'token' => $token,
+        'mime' => $mime,
+        'ext' => $ext,
+        'size' => $size,
+        'uploaded_at' => $uploadedAt,
+    ];
+}
+
+function app_group_avatar_path($image) {
+    $image = app_normalize_group_avatar($image);
+    if ($image === null) {
+        return '';
+    }
+
+    return APP_GROUP_IMAGE_DIR . '/' . $image['token'] . '.' . $image['ext'];
+}
+
+function app_group_avatar_is_available($image) {
+    $path = app_group_avatar_path($image);
+    return $path !== '' && is_file($path);
+}
+
+function app_delete_group_avatar_file($image) {
+    $path = app_group_avatar_path($image);
+    if ($path !== '' && is_file($path)) {
+        @unlink($path);
+    }
+}
+
+function app_store_uploaded_group_avatar($file) {
+    if (!is_array($file)) {
+        return null;
+    }
+
+    $error = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+    if ($error === UPLOAD_ERR_NO_FILE) {
+        return null;
+    }
+
+    if ($error !== UPLOAD_ERR_OK) {
+        throw new RuntimeException('آپلود تصویر گروه انجام نشد.');
+    }
+
+    $size = max(0, (int) ($file['size'] ?? 0));
+    if ($size <= 0 || $size > APP_PROFILE_IMAGE_MAX_BYTES) {
+        throw new RuntimeException('حجم تصویر گروه بیشتر از حد مجاز است.');
+    }
+
+    $tmpName = (string) ($file['tmp_name'] ?? '');
+    if ($tmpName === '' || !is_uploaded_file($tmpName)) {
+        throw new RuntimeException('فایل تصویر گروه معتبر نیست.');
+    }
+
+    $allowedTypes = app_allowed_image_upload_types();
+    $mime = app_resolve_uploaded_mime($file, $allowedTypes);
+    if ($mime === '') {
+        throw new RuntimeException('فرمت تصویر گروه پشتیبانی نمی‌شود.');
+    }
+
+    $imageInfo = @getimagesize($tmpName);
+    if ($imageInfo === false) {
+        throw new RuntimeException('فایل انتخاب‌شده تصویر معتبر نیست.');
+    }
+
+    ensure_directory(APP_GROUP_IMAGE_DIR);
+    $token = bin2hex(random_bytes(16));
+    $ext = $allowedTypes[$mime];
+    $path = APP_GROUP_IMAGE_DIR . '/' . $token . '.' . $ext;
+    $stored = app_process_uploaded_image($tmpName, $mime, $path, $imageInfo, APP_PROFILE_IMAGE_MAX_DIMENSION);
+    if ($stored === false && !move_uploaded_file($tmpName, $path)) {
+        throw new RuntimeException('ذخیره تصویر گروه انجام نشد.');
+    }
+
+    @chmod($path, 0600);
+
+    $storedSize = @filesize($path);
+    if ($storedSize === false || $storedSize <= 0 || $storedSize > APP_PROFILE_IMAGE_MAX_BYTES) {
+        @unlink($path);
+        throw new RuntimeException('ذخیره تصویر گروه انجام نشد.');
+    }
+
+    return [
+        'token' => $token,
+        'mime' => $mime,
+        'ext' => $ext,
+        'size' => (int) $storedSize,
+        'uploaded_at' => time(),
+    ];
+}
+
+function app_group_avatar_url($groupOrId, $groups = null) {
+    $group = null;
+    $groupId = '';
+
+    if (is_array($groupOrId)) {
+        $group = $groupOrId;
+        $groupId = normalize_group_id($group['id'] ?? '');
+    } else {
+        $groupId = normalize_group_id($groupOrId);
+        if ($groupId !== '') {
+            $group = app_group_record($groupId, $groups);
+        }
+    }
+
+    if (!is_array($group) || $groupId === '') {
+        return '';
+    }
+
+    $image = app_normalize_group_avatar($group['avatar'] ?? null);
+    if ($image === null || !app_group_avatar_is_available($image)) {
+        return '';
+    }
+
+    return app_url('api', [
+        'action' => 'group_avatar',
+        'gid' => $groupId,
+        'v' => $image['uploaded_at'],
+    ]);
+}
+
 function app_store_uploaded_profile_image($file) {
     if (!is_array($file)) {
         return null;
@@ -2201,8 +2346,8 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
             'type' => 'group',
             'label' => 'گروه ' . $group['name'],
             'url' => app_url('chat', ['gid' => $group['id']]),
-            'avatar_url' => '',
-            'avatar_initial' => 'گ',
+            'avatar_url' => app_group_avatar_url($group),
+            'avatar_initial' => app_avatar_initial($group['name'], 'گ'),
             'unread' => $unreadCount,
             'updated_at' => $lastMessageTime,
             'latest_unread_at' => $latestUnreadTime,
@@ -2291,6 +2436,7 @@ function app_normalize_group_record($group) {
     $createdBy = normalize_email($group['created_by'] ?? '');
     $createdAt = max(0, (int) ($group['created_at'] ?? 0));
     $updatedAt = max($createdAt, (int) ($group['updated_at'] ?? 0));
+    $avatar = app_normalize_group_avatar($group['avatar'] ?? null);
 
     if ($id === '' || $name === '' || count($members) < 2 || $createdBy === '' || !in_array($createdBy, $members, true)) {
         return null;
@@ -2308,6 +2454,7 @@ function app_normalize_group_record($group) {
         'created_by' => $createdBy,
         'created_at' => $createdAt,
         'updated_at' => $updatedAt,
+        'avatar' => $avatar,
     ];
 }
 
@@ -2480,6 +2627,7 @@ function app_delete_or_rewrite_groups_for_user($email) {
             app_delete_images_from_messages($keptMessages);
             app_delete_videos_from_messages($keptMessages);
             app_delete_voices_from_messages($keptMessages);
+            app_delete_group_avatar_file($group['avatar'] ?? null);
             app_delete_file_if_exists($groupPath);
             continue;
         }

@@ -689,6 +689,49 @@ if ($action === 'site_notice_admin_avatar') {
     exit;
 }
 
+if ($action === 'group_avatar') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        http_response_code(405);
+        exit('METHOD');
+    }
+
+    $groupId = normalize_group_id($_GET['gid'] ?? '');
+    if ($groupId === '') {
+        http_response_code(400);
+        exit('GROUP');
+    }
+
+    $group = app_group_record($groupId);
+    if (!is_array($group) || !app_group_has_member($group, $myEmail)) {
+        http_response_code(403);
+        exit('GROUP');
+    }
+
+    $image = app_normalize_group_avatar($group['avatar'] ?? null);
+    if ($image === null || !app_group_avatar_is_available($image)) {
+        http_response_code(404);
+        exit('IMAGE');
+    }
+
+    $path = app_group_avatar_path($image);
+    if ($path === '' || !is_file($path)) {
+        http_response_code(404);
+        exit('IMAGE');
+    }
+
+    app_send_security_headers();
+    app_send_no_cache_headers();
+    if (!headers_sent()) {
+        header('Content-Type: ' . $image['mime']);
+        header('Content-Length: ' . filesize($path));
+        header('Cache-Control: private, max-age=86400, immutable');
+        header('Cross-Origin-Resource-Policy: same-origin');
+        header('Content-Disposition: inline');
+    }
+    readfile($path);
+    exit;
+}
+
 if ($action === 'image') {
     if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
         http_response_code(405);

@@ -912,6 +912,10 @@ body.home-page #particles-js {
     z-index: 30;
 }
 
+.chat-top-avatar-static {
+    right: 18px;
+}
+
 .chat-top-profile-trigger {
     cursor: pointer;
 }
@@ -1822,7 +1826,7 @@ body.chat-page::before {
 .chat-page .chat-image-modal {
     position: fixed;
     inset: 0;
-    z-index: 320;
+    z-index: 1400;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1842,7 +1846,7 @@ body.chat-page::before {
 
 .chat-page .chat-image-modal-dialog {
     position: relative;
-    z-index: 1;
+    z-index: 2;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1863,12 +1867,24 @@ body.chat-page::before {
     max-height: calc(100vh - 144px);
     border-radius: 18px;
     object-fit: contain;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: grab;
+    transition: transform 0.18s ease, opacity 0.18s ease;
+    will-change: transform, opacity;
+}
+
+.chat-page .chat-image-modal-image.is-dragging {
+    transition: none;
+    cursor: grabbing;
 }
 
 .chat-page .chat-image-modal-close {
     position: absolute;
     top: 14px;
     left: 14px;
+    z-index: 4;
     width: 38px;
     height: 38px;
     border: none;
@@ -2397,6 +2413,18 @@ body.chat-page::before {
     margin-bottom: 12px;
 }
 
+.chat-page .group-avatar-preview {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 14px;
+}
+
+.chat-page .group-avatar-preview-image {
+    width: 5.75rem;
+    height: 5.75rem;
+    font-size: 2rem;
+}
+
 .chat-page .group-member-chip {
     display: inline-flex;
     align-items: center;
@@ -2544,6 +2572,22 @@ body.chat-page::before {
     font-family: inherit;
     direction: ltr;
     text-align: left;
+}
+
+.chat-page .group-avatar-form input[type="file"] {
+    width: 100%;
+    padding: 12px 14px;
+    border-radius: 14px;
+    border: 1px solid rgba(142, 156, 183, 0.35);
+    background: rgba(255, 255, 255, 0.86);
+    color: #10233f;
+    font-family: inherit;
+    box-sizing: border-box;
+}
+
+.chat-page .group-avatar-note {
+    color: #334155;
+    margin-bottom: 0;
 }
 
 .chat-page .group-rename-form .group-member-row input {
@@ -3660,6 +3704,10 @@ body.chat-page::before {
     }
 
     .chat-page .chat-header-menu {
+        right: 12px;
+    }
+
+    .chat-top-avatar-static {
         right: 12px;
     }
 }
