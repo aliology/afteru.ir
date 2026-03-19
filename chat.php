@@ -337,7 +337,7 @@ app_close_session_readonly();
         <?php endif; ?>
         <span class="chat-top-status" id="crypto-status">در حال آماده‌سازی رمزنگاری...</span>
         <details class="site-notice">
-            <summary class="site-notice-summary">اطلاعیه (آخرین آپدیت: ۱۴۰۴/۱۲/۲۶ ساعت ۱۴:۳۰)</summary>
+            <summary class="site-notice-summary">اطلاعیه (آخرین آپدیت: ۱۴۰۴/۱۲/۲۸ ساعت ۱۰:۰۰)</summary>
             <div class="site-notice-panel">
                 <div class="site-notice-action-row">
                     <a href="<?=htmlspecialchars(app_url('chat', ['cid' => build_cid($myEmail, 'admin@afteru.ir')]))?>" class="site-notice-download-button site-notice-admin-button">
@@ -349,11 +349,17 @@ app_close_session_readonly();
                         <span>ارتباط با ادمین</span>
                     </a>
                 </div>
+        
                 <p class="site-notice-text">
                     <strong>
-                         در روزهای پنج‌شنبه و جمعه به مناسبت سال نو، امکان آپلود ویدیو فعال خواهد شد تا بتوانید برای عزیزانتان پیام ویدیویی ارسال کنید. با توجه به محدودیت‌ها و هزینه‌های سرور، این قابلیت به صورت دائمی فعال نخواهد بود و فقط برای دو روز ابتدایی سال نو در دسترس است.
+                        همان‌طور که به مناسبت سال نو قول داده بودم، امکان آپلود ویدیو فعال شده است و این قابلیت تا روز شنبه در دسترس خواهد بود.
                     </strong>
                 </p>
+        
+                <p class="site-notice-text">
+                    همچنین پیام‌های محبت‌آمیز زیادی، به‌ویژه در مورد حمایت مالی دریافت کرده‌ام. از لطف و توجه شما بسیار سپاسگزارم. با این حال، این پلتفرم به‌صورت کاملاً شخصی و غیرانتفاعی توسعه داده شده و در حال حاضر برنامه‌ای برای جذب کمک مالی ندارم. با افتخار همچنان به‌تنهایی و رایگان به توسعه و نگهداری آن ادامه خواهم داد. به‌زودی به‌روزرسانی‌های جدیدی از جمله نسخه iOS منتشر خواهد شد.
+                </p>
+        
                 <p class="site-notice-text">
                     نسخه اپلیکیشن را به‌روز نگه دارید تا از آخرین امکانات سایت استفاده کنید
                     <?php if ($latestAppUpdateDate !== ''): ?>
@@ -366,9 +372,11 @@ app_close_session_readonly();
                         </span>
                     <?php endif; ?>
                 </p>
+        
                 <div class="site-notice-update">
                     <a href="<?=htmlspecialchars(app_download_url())?>" class="site-notice-download-button" download>دانلود آخرین نسخه</a>
                 </div>
+        
                 <ul class="site-notice-list">
                     <li>همه پیام‌ها شامل متن، تصویر و پیام صوتی برای امنیت بیشتر شما در ۳ مرحله رمزنگاری می‌شوند.</li>
                     <li>تمام تصاویر و پیام‌های صوتی پس از ۱۲ ساعت به‌صورت خودکار حذف می‌شوند. این کار برای آزادسازی منابع سرور و حفظ پایداری و رایگان ماندن سرویس انجام می‌شود.</li>
