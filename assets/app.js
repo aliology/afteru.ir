@@ -88,6 +88,8 @@ document.addEventListener('DOMContentLoaded', function() {
     let activeRecordingChunks = [];
     let recordingStartedAt = 0;
     let recordingTicker = null;
+    let voiceStartPressTimer = null;
+    let suppressNextVoiceClick = false;
     let markedVoicePlaybackIds = new Set();
     const lowBandwidth = !!(window.SitePerformance && window.SitePerformance.isLowBandwidthConnection());
     const canUploadVideo = !!window.CHAT_ENABLE_VIDEO_UPLOADS;
@@ -3908,7 +3910,30 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     if (canUseVoiceMessages) {
+        function clearVoiceStartPressTimer() {
+            if (voiceStartPressTimer) {
+                window.clearTimeout(voiceStartPressTimer);
+                voiceStartPressTimer = null;
+            }
+        }
+
+        function handleVoiceStartLongPress() {
+            clearVoiceStartPressTimer();
+            if (!shouldShowMicMode()) {
+                return;
+            }
+            suppressNextVoiceClick = true;
+            beginVoiceRecording();
+        }
+
         sendButton.addEventListener('click', function(event) {
+            if (suppressNextVoiceClick) {
+                suppressNextVoiceClick = false;
+                event.preventDefault();
+                event.stopPropagation();
+                return;
+            }
+
             if (shouldShowMicMode()) {
                 event.preventDefault();
                 event.stopPropagation();
@@ -3921,6 +3946,46 @@ document.addEventListener('DOMContentLoaded', function() {
                 event.preventDefault();
             }
         });
+
+        if (typeof window.PointerEvent === 'function') {
+            sendButton.addEventListener('pointerdown', function(event) {
+                const isPrimaryPointer = event.pointerType !== 'mouse' || event.button === 0;
+                if (!isPrimaryPointer || !shouldShowMicMode()) {
+                    return;
+                }
+
+                clearVoiceStartPressTimer();
+                voiceStartPressTimer = window.setTimeout(handleVoiceStartLongPress, 260);
+            });
+
+            sendButton.addEventListener('pointerup', clearVoiceStartPressTimer);
+            sendButton.addEventListener('pointercancel', clearVoiceStartPressTimer);
+            sendButton.addEventListener('pointerleave', clearVoiceStartPressTimer);
+        } else {
+            sendButton.addEventListener('touchstart', function() {
+                if (!shouldShowMicMode()) {
+                    return;
+                }
+
+                clearVoiceStartPressTimer();
+                voiceStartPressTimer = window.setTimeout(handleVoiceStartLongPress, 260);
+            }, { passive: true });
+
+            sendButton.addEventListener('touchend', clearVoiceStartPressTimer);
+            sendButton.addEventListener('touchcancel', clearVoiceStartPressTimer);
+
+            sendButton.addEventListener('mousedown', function(event) {
+                if (event.button !== 0 || !shouldShowMicMode()) {
+                    return;
+                }
+
+                clearVoiceStartPressTimer();
+                voiceStartPressTimer = window.setTimeout(handleVoiceStartLongPress, 260);
+            });
+
+            sendButton.addEventListener('mouseup', clearVoiceStartPressTimer);
+            sendButton.addEventListener('mouseleave', clearVoiceStartPressTimer);
+        }
     }
 
     document.addEventListener('keydown', function(event) {
@@ -3942,6 +4007,10 @@ document.addEventListener('DOMContentLoaded', function() {
     window.addEventListener('beforeunload', function() {
         sendCallEndBeacon();
         revokeAttachmentPreviewUrl();
+        if (voiceStartPressTimer) {
+            window.clearTimeout(voiceStartPressTimer);
+            voiceStartPressTimer = null;
+        }
         if (chatPollTimer) {
             window.clearTimeout(chatPollTimer);
             chatPollTimer = null;

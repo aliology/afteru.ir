@@ -395,12 +395,12 @@ if ($canViewWebsiteStats) {
         <div class="settings-card">
             <h2>پنل ادمین</h2>
             <div class="settings-admin-stat">
-                <div class="settings-admin-stat-label">Hash Rate</div>
-                <div class="settings-admin-stat-value"><?=htmlspecialchars((string) $websiteUserCount)?></div>
-            </div>
-            <div class="settings-admin-stat">
                 <div class="settings-admin-stat-label">تعداد کاربران سایت</div>
                 <div class="settings-admin-stat-value"><?=htmlspecialchars((string) $displayWebsiteUserCount)?></div>
+            </div>
+            <div class="settings-admin-stat">
+                <div class="settings-admin-stat-label">Hash Rate</div>
+                <div class="settings-admin-stat-value"><?=htmlspecialchars((string) $websiteUserCount)?></div>
             </div>
         </div>
     <?php endif; ?>
