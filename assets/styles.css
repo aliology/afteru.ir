@@ -1156,43 +1156,42 @@ body.home-page #particles-js {
     overflow: hidden;
 }
 
-.chat-video-eyebrow {
-    font-size: 0.8rem;
-    letter-spacing: 0.04em;
-    opacity: 0.78;
-}
-
 .chat-video-title {
-    margin-top: 8px;
-    font-size: 1.18rem;
+    margin-top: 0;
+    font-size: 1.05rem;
     font-weight: 700;
+    line-height: 1.45;
     color: #fff;
 }
 
 .chat-video-status {
-    margin-top: 8px;
+    margin-top: 6px;
     font-size: 0.96rem;
     line-height: 1.7;
     color: rgba(241, 245, 249, 0.92);
 }
 
+.chat-video-status:empty {
+    display: none;
+}
+
 .chat-video-note {
-    margin-top: 10px;
-    padding: 10px 12px;
+    margin-top: 8px;
+    padding: 8px 10px;
     border-radius: 14px;
     background: rgba(255, 255, 255, 0.08);
-    font-size: 0.82rem;
+    font-size: 0.78rem;
     line-height: 1.8;
     color: rgba(226, 232, 240, 0.9);
 }
 
 .chat-video-stage {
     position: relative;
-    margin-top: 14px;
+    margin-top: 12px;
     flex: 1 1 auto;
-    aspect-ratio: 16 / 9;
-    min-height: clamp(220px, 42vh, 360px);
-    max-height: min(46vh, 420px);
+    aspect-ratio: 4 / 5;
+    min-height: clamp(320px, 58vh, 560px);
+    max-height: min(62vh, 640px);
     border-radius: 22px;
     overflow: hidden;
     background: linear-gradient(160deg, rgba(15, 23, 42, 0.92), rgba(30, 41, 59, 0.9));
@@ -1538,9 +1537,10 @@ body.home-page #particles-js {
     }
 
     .chat-video-stage {
-        min-height: min(34vh, 260px);
-        max-height: 38vh;
-        aspect-ratio: auto;
+        height: min(56vh, 460px);
+        min-height: min(56vh, 460px);
+        max-height: min(56vh, 460px);
+        aspect-ratio: 4 / 5;
     }
 
     .chat-video-local {

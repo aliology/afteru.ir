@@ -656,6 +656,15 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    function setVideoCallTitle(peerName) {
+        if (!videoTitle) {
+            return;
+        }
+
+        const normalizedPeerName = String(peerName || '').trim() || callPeerLabel();
+        videoTitle.textContent = 'تماس تصویری با ' + normalizedPeerName;
+    }
+
     function setVideoCallActionVisibility(answerVisible, declineVisible, hangupVisible) {
         if (videoAnswerButton) {
             videoAnswerButton.hidden = !answerVisible;
@@ -1065,9 +1074,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
             if (isStartingCall && pendingCallMediaMode === 'video_webrtc') {
                 videoOverlay.hidden = false;
-                if (videoTitle) {
-                    videoTitle.textContent = peerName;
-                }
+                setVideoCallTitle(peerName);
                 setVideoCallStatus('در حال آماده‌سازی تماس تصویری...');
                 if (videoNote) {
                     videoNote.textContent = 'در حال ساخت ارتباط مستقیم ویدیویی و جمع‌آوری اطلاعات شبکه...';
@@ -1079,9 +1086,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
             if (isStartingCall && pendingUsesVideoRelay) {
                 videoOverlay.hidden = false;
-                if (videoTitle) {
-                    videoTitle.textContent = peerName;
-                }
+                setVideoCallTitle(peerName);
                 setVideoCallStatus('در حال آماده‌سازی تماس تصویری...');
                 if (videoNote) {
                     videoNote.textContent = 'در حال آماده‌سازی دوربین و میکروفون برای تماس تصویری اشتراکی. تصویر به صورت کلیپ‌های کوتاه از سرور عبور می‌کند و کمی تاخیر طبیعی است.';
@@ -1099,9 +1104,7 @@ document.addEventListener('DOMContentLoaded', function() {
             }
 
             videoOverlay.hidden = false;
-            if (videoTitle) {
-                videoTitle.textContent = peerName;
-            }
+            setVideoCallTitle(peerName);
 
             if (isStartingCall) {
                 setVideoCallStatus('در حال آماده‌سازی تماس تصویری...');
@@ -1154,13 +1157,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     if (videoNote) {
                         videoNote.textContent = 'تماس تصویری اشتراکی فعال است. تصویر و صدا به صورت کلیپ‌های کوتاه کم‌حجم از سرور عبور می‌کند، بنابراین چند لحظه تاخیر طبیعی است.';
                     }
-                    if (isCallVideoChunkPlaying) {
-                        setVideoCallStatus('در حال پخش تصویر مخاطب...');
-                    } else if (isRecordingCallVideo || isSendingCallVideo) {
-                        setVideoCallStatus('در حال ارسال تصویر شما...');
-                    } else {
-                        setVideoCallStatus('در انتظار تصویر مخاطب...');
-                    }
+                    setVideoCallStatus('');
                 } else {
                     if (videoNote) {
                         videoNote.textContent = webrtcHasTurnRelay()
@@ -1566,7 +1563,6 @@ document.addEventListener('DOMContentLoaded', function() {
             videoRemote.playsInline = true;
         }
         syncVideoRemotePlaceholder();
-        setVideoCallStatus('در حال پخش تصویر مخاطب...');
         videoRemote.play().catch(function() {
             isCallVideoChunkPlaying = false;
             setVideoCallStatus('پخش خودکار تصویر مخاطب انجام نشد. برای ادامه، روی ویدیو بزنید.');
@@ -4694,16 +4690,12 @@ document.addEventListener('DOMContentLoaded', function() {
         body.set('video_duration_ms', String(durationMs));
 
         isSendingCallVideo = true;
-        setVideoCallStatus('در حال ارسال تصویر شما...');
         try {
             const response = await fetch('api', {
                 method: 'POST',
                 body: body
             });
             await parseApiJsonPayload(response, 'ارسال تصویر تماس انجام نشد.');
-            if (!isRecordingCallVideo && !isCallVideoChunkPlaying && currentCall && currentCall.status === 'active') {
-                setVideoCallStatus('در انتظار تصویر مخاطب...');
-            }
         } finally {
             isSendingCallVideo = false;
         }
@@ -5149,9 +5141,6 @@ document.addEventListener('DOMContentLoaded', function() {
 
             isCallVideoChunkPlaying = false;
             captureFrozenRemoteFrame();
-            if (!isRecordingCallVideo && !isSendingCallVideo) {
-                setVideoCallStatus('در انتظار تصویر مخاطب...');
-            }
             playNextCallVideoChunk();
         });
         videoRemote.addEventListener('error', function() {

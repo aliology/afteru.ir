@@ -596,8 +596,7 @@ app_close_session_readonly();
         <div class="chat-video-overlay" id="chat-video-overlay" hidden>
             <div class="chat-video-backdrop"></div>
             <div class="chat-video-dialog" role="dialog" aria-modal="true" aria-label="تماس تصویری">
-                <div class="chat-video-eyebrow">تماس تصویری</div>
-                <div class="chat-video-title" id="chat-video-title"><?=htmlspecialchars($threadTitle)?></div>
+                <div class="chat-video-title" id="chat-video-title">تماس تصویری با <?=htmlspecialchars($threadTitle)?></div>
                 <div class="chat-video-status" id="chat-video-status">در حال آماده‌سازی تماس تصویری...</div>
                 <div class="chat-video-note" id="chat-video-note">در حال آماده‌سازی تماس تصویری...</div>
                 <div class="chat-video-stage">
