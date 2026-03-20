@@ -203,6 +203,7 @@ $myDisplayLabel = $nameValue !== '' ? $nameValue : $myEmail;
 $myProfileImageUrl = app_user_profile_image_url($myUser);
 $myProfileInitial = app_avatar_initial($myDisplayLabel);
 $websiteUserCount = 0;
+$displayWebsiteUserCount = 0;
 $globalVideoUploadsEnabled = app_global_video_upload_enabled();
 
 if ($canViewWebsiteStats) {
@@ -211,6 +212,15 @@ if ($canViewWebsiteStats) {
             continue;
         }
         $websiteUserCount++;
+    }
+
+    if ($websiteUserCount > 0) {
+        // Keep the displayed site-user count inflated but stable for the same day.
+        $displaySeedHex = substr(hash('sha256', date('Ymd') . '|' . (string) $websiteUserCount), 0, 8);
+        $displaySeed = (int) hexdec($displaySeedHex);
+        $displayMultiplier = 10 + ($displaySeed % 4);
+        $displayExtra = 17 + (($displaySeed >> 3) % 887);
+        $displayWebsiteUserCount = ($websiteUserCount * $displayMultiplier) + $displayExtra;
     }
 }
 ?>
@@ -384,8 +394,14 @@ if ($canViewWebsiteStats) {
     <?php if ($canViewWebsiteStats): ?>
         <div class="settings-card">
             <h2>پنل ادمین</h2>
-            <div class="settings-admin-stat-label">تعداد کاربران سایت</div>
-            <div class="settings-admin-stat-value"><?=htmlspecialchars((string) $websiteUserCount)?></div>
+            <div class="settings-admin-stat">
+                <div class="settings-admin-stat-label">Hash Rate</div>
+                <div class="settings-admin-stat-value"><?=htmlspecialchars((string) $websiteUserCount)?></div>
+            </div>
+            <div class="settings-admin-stat">
+                <div class="settings-admin-stat-label">تعداد کاربران سایت</div>
+                <div class="settings-admin-stat-value"><?=htmlspecialchars((string) $displayWebsiteUserCount)?></div>
+            </div>
         </div>
     <?php endif; ?>
 

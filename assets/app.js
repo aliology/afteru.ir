@@ -36,8 +36,11 @@ document.addEventListener('DOMContentLoaded', function() {
     const replyAuthor = document.getElementById('chat-reply-author');
     const replyText = document.getElementById('chat-reply-text');
     const replyCancelButton = document.getElementById('chat-reply-cancel');
-    const recordBar = document.getElementById('chat-record-bar');
-    const recordLabel = document.getElementById('chat-record-label');
+    const voiceModal = document.getElementById('chat-voice-modal');
+    const voiceModalStatus = document.getElementById('chat-voice-modal-status');
+    const voiceModalTimer = document.getElementById('chat-voice-modal-timer');
+    const voiceModalSendButton = document.getElementById('chat-voice-modal-send');
+    const voiceModalCancelButton = document.getElementById('chat-voice-modal-cancel');
     const callButton = document.getElementById('chat-call-button');
     const callOverlay = document.getElementById('chat-call-overlay');
     const callTitle = document.getElementById('chat-call-title');
@@ -79,9 +82,6 @@ document.addEventListener('DOMContentLoaded', function() {
     let pendingUploadNode = null;
     let renderedMessageIds = new Set();
     let messageLookup = new Map();
-    let voiceLongPressTimer = null;
-    let voicePressActive = false;
-    let ignoreNextSendClick = false;
     let activeRecorder = null;
     let activeRecorderStream = null;
     let activeRecordingMimeType = '';
@@ -896,7 +896,6 @@ document.addEventListener('DOMContentLoaded', function() {
     function hasComposerOverlay() {
         return (!!editBar && !editBar.hidden)
             || (!!replyBar && !replyBar.hidden)
-            || (!!recordBar && !recordBar.hidden)
             || (!!attachmentPreview && !attachmentPreview.hidden);
     }
 
@@ -938,12 +937,12 @@ document.addEventListener('DOMContentLoaded', function() {
         if (micIcon) {
             micIcon.setAttribute('aria-hidden', micMode ? 'false' : 'true');
         }
-        sendButton.title = micMode ? 'برای ضبط پیام صوتی نگه دارید' : 'ارسال پیام';
-        sendButton.setAttribute('aria-label', micMode ? 'برای ضبط پیام صوتی نگه دارید' : 'ارسال پیام');
+        sendButton.title = micMode ? 'شروع ضبط پیام صوتی' : 'ارسال پیام';
+        sendButton.setAttribute('aria-label', micMode ? 'شروع ضبط پیام صوتی' : 'ارسال پیام');
     }
 
     function setComposerEnabled(enabled, placeholder) {
-        const sendEnabled = enabled && !isUploadingImage && !isUploadingVoice && !isPreparingImage && !isSubmittingMessage;
+        const sendEnabled = enabled && !isUploadingImage && !isUploadingVoice && !isPreparingImage && !isSubmittingMessage && !isRecordingVoice && !isVoiceCapturePending;
         const inputEnabled = sendEnabled && !isRecordingVoice && !isVoiceCapturePending;
         msgInput.disabled = !inputEnabled;
         sendButton.disabled = !sendEnabled;
@@ -1526,23 +1525,6 @@ document.addEventListener('DOMContentLoaded', function() {
         syncComposerStateClasses();
     }
 
-    function updateRecordBar(durationMs) {
-        if (!recordBar || !recordLabel) {
-            return;
-        }
-
-        if (!isRecordingVoice) {
-            recordBar.hidden = true;
-            recordLabel.textContent = 'در حال ضبط پیام صوتی... دکمه را نگه دارید و با رها کردن آن، پیام ارسال می‌شود.';
-            syncComposerStateClasses();
-            return;
-        }
-
-        recordBar.hidden = false;
-        recordLabel.textContent = 'در حال ضبط پیام صوتی... ' + formatVoiceDuration(durationMs) + ' | دکمه را نگه دارید و با رها کردن آن، ارسال می‌شود.';
-        syncComposerStateClasses();
-    }
-
     function closeStickerPicker() {
         if (!stickerPicker || stickerPicker.hidden) {
             syncComposerStateClasses();
@@ -1679,6 +1661,35 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    function hideVoiceRecordingModal() {
+        if (!voiceModal) {
+            return;
+        }
+
+        voiceModal.hidden = true;
+        if (voiceModalStatus) {
+            voiceModalStatus.textContent = 'در حال ضبط پیام صوتی...';
+        }
+        if (voiceModalTimer) {
+            voiceModalTimer.textContent = '00:00';
+        }
+    }
+
+    function updateVoiceRecordingModal(durationMs) {
+        if (!voiceModal || !voiceModalStatus || !voiceModalTimer) {
+            return;
+        }
+
+        if (!isRecordingVoice) {
+            hideVoiceRecordingModal();
+            return;
+        }
+
+        voiceModal.hidden = false;
+        voiceModalStatus.textContent = 'در حال ضبط پیام صوتی...';
+        voiceModalTimer.textContent = formatVoiceDuration(durationMs);
+    }
+
     async function beginVoiceRecording() {
         if (!shouldShowMicMode() || isRecordingVoice || isVoiceCapturePending) {
             return;
@@ -1696,18 +1707,10 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         isVoiceCapturePending = true;
-        ignoreNextSendClick = true;
         setComposerEnabled(true, 'در حال آماده‌سازی ضبط...');
 
         try {
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-
-            if (!voicePressActive) {
-                stream.getTracks().forEach(function(track) {
-                    track.stop();
-                });
-                return;
-            }
 
             const recorder = createMediaRecorderForStream(stream);
             activeRecorder = recorder;
@@ -1724,11 +1727,14 @@ document.addEventListener('DOMContentLoaded', function() {
 
             recorder.start();
             isRecordingVoice = true;
-            updateRecordBar(0);
+            updateVoiceRecordingModal(0);
             recordingTicker = window.setInterval(function() {
                 const elapsedMs = Date.now() - recordingStartedAt;
-                updateRecordBar(elapsedMs);
+                updateVoiceRecordingModal(elapsedMs);
                 if (elapsedMs >= (Number(window.CHAT_VOICE_MAX_DURATION_SECONDS || 90) * 1000)) {
+                    if (voiceModalStatus) {
+                        voiceModalStatus.textContent = 'زمان ضبط به پایان رسید. پیام در حال ارسال است...';
+                    }
                     finishVoiceRecording();
                 }
             }, 250);
@@ -1807,16 +1813,15 @@ document.addEventListener('DOMContentLoaded', function() {
         };
     }
 
-    function finishVoiceRecording() {
+    function finishVoiceRecording(options) {
         if (!isRecordingVoice || !activeRecorder) {
             return;
         }
 
-        voicePressActive = false;
-        ignoreNextSendClick = true;
+        const shouldDiscard = !!(options && options.discard);
         isRecordingVoice = false;
         stopRecordingTicker();
-        updateRecordBar(0);
+        hideVoiceRecordingModal();
 
         const recorder = activeRecorder;
         const mimeType = activeRecordingMimeType || recorder.mimeType || 'audio/webm';
@@ -1831,6 +1836,12 @@ document.addEventListener('DOMContentLoaded', function() {
 
             const chunks = activeRecordingChunks.slice();
             activeRecordingChunks = [];
+            if (shouldDiscard) {
+                setComposerEnabled(true, chatReady ? 'پیام خود را بنویسید...' : 'در حال آماده‌سازی رمزنگاری...');
+                window.ChatCrypto.setStatus('ضبط پیام صوتی لغو شد.', false);
+                return;
+            }
+
             const voiceBlob = new Blob(chunks, { type: mimeType });
             const maxBytes = Number(window.CHAT_VOICE_MAX_BYTES || 0);
             if (voiceBlob.size <= 0) {
@@ -1899,6 +1910,15 @@ document.addEventListener('DOMContentLoaded', function() {
             setComposerEnabled(true, chatReady ? 'پیام خود را بنویسید...' : 'در حال آماده‌سازی رمزنگاری...');
             window.ChatCrypto.setStatus('پایان ضبط پیام صوتی انجام نشد.', true);
         }
+    }
+
+    function cancelVoiceRecording() {
+        if (!isRecordingVoice || !activeRecorder) {
+            hideVoiceRecordingModal();
+            return;
+        }
+
+        finishVoiceRecording({ discard: true });
     }
 
     function formatMessageTime(timestamp) {
@@ -3875,59 +3895,24 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
-    function clearVoiceLongPressTimer() {
-        if (voiceLongPressTimer) {
-            window.clearTimeout(voiceLongPressTimer);
-            voiceLongPressTimer = null;
-        }
-    }
-
-    function armVoicePress(pointerId) {
-        if (!shouldShowMicMode()) {
-            return;
-        }
-
-        ignoreNextSendClick = true;
-        voicePressActive = true;
-        clearVoiceLongPressTimer();
-        voiceLongPressTimer = window.setTimeout(function() {
-            beginVoiceRecording();
-        }, 220);
-
-        if (pointerId !== null && pointerId !== undefined && typeof sendButton.setPointerCapture === 'function') {
-            try {
-                sendButton.setPointerCapture(pointerId);
-            } catch (error) {
-            }
-        }
-    }
-
-    function releaseVoicePress(pointerId) {
-        voicePressActive = false;
-        clearVoiceLongPressTimer();
-        if (pointerId !== null && pointerId !== undefined && typeof sendButton.releasePointerCapture === 'function' && sendButton.hasPointerCapture && sendButton.hasPointerCapture(pointerId)) {
-            try {
-                sendButton.releasePointerCapture(pointerId);
-            } catch (error) {
-            }
-        }
-        if (isRecordingVoice) {
+    if (voiceModalSendButton) {
+        voiceModalSendButton.addEventListener('click', function() {
             finishVoiceRecording();
-        }
+        });
+    }
+
+    if (voiceModalCancelButton) {
+        voiceModalCancelButton.addEventListener('click', function() {
+            cancelVoiceRecording();
+        });
     }
 
     if (canUseVoiceMessages) {
         sendButton.addEventListener('click', function(event) {
-            if (ignoreNextSendClick) {
-                event.preventDefault();
-                event.stopPropagation();
-                ignoreNextSendClick = false;
-                return;
-            }
-
             if (shouldShowMicMode()) {
                 event.preventDefault();
                 event.stopPropagation();
+                beginVoiceRecording();
             }
         });
 
@@ -3936,62 +3921,11 @@ document.addEventListener('DOMContentLoaded', function() {
                 event.preventDefault();
             }
         });
-
-        sendButton.addEventListener('pointerdown', function(event) {
-            const isPrimaryPointer = event.pointerType !== 'mouse' || event.button === 0;
-            if (!shouldShowMicMode() || !isPrimaryPointer) {
-                return;
-            }
-
-            event.preventDefault();
-            armVoicePress(event.pointerId);
-        });
-
-        sendButton.addEventListener('pointerup', function(event) {
-            releaseVoicePress(event.pointerId);
-        });
-        sendButton.addEventListener('pointercancel', function(event) {
-            releaseVoicePress(event.pointerId);
-        });
-
-        if (typeof window.PointerEvent === 'undefined') {
-            sendButton.addEventListener('touchstart', function(event) {
-                if (!shouldShowMicMode()) {
-                    return;
-                }
-                event.preventDefault();
-                armVoicePress(null);
-            }, { passive: false });
-
-            sendButton.addEventListener('touchend', function(event) {
-                event.preventDefault();
-                releaseVoicePress(null);
-            });
-
-            sendButton.addEventListener('touchcancel', function() {
-                releaseVoicePress(null);
-            });
-
-            sendButton.addEventListener('mousedown', function(event) {
-                if (!shouldShowMicMode() || event.button !== 0) {
-                    return;
-                }
-                event.preventDefault();
-                armVoicePress(null);
-            });
-
-            sendButton.addEventListener('mouseup', function() {
-                releaseVoicePress(null);
-            });
-
-            sendButton.addEventListener('mouseleave', function() {
-                releaseVoicePress(null);
-            });
-        }
     }
 
     document.addEventListener('keydown', function(event) {
         if (event.key === 'Escape') {
+            cancelVoiceRecording();
             closeImageModal();
             closeProfileModal();
             imageActionSheet.close();

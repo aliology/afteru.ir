@@ -580,6 +580,21 @@ app_close_session_readonly();
             </div>
         </div>
     <?php endif; ?>
+    <?php if ($chatType === 'direct'): ?>
+        <div class="chat-voice-modal" id="chat-voice-modal" hidden>
+            <div class="chat-voice-modal-backdrop"></div>
+            <div class="chat-voice-modal-dialog" role="dialog" aria-modal="true" aria-label="ضبط پیام صوتی">
+                <div class="chat-voice-modal-eyebrow">ضبط پیام صوتی</div>
+                <div class="chat-voice-modal-status" id="chat-voice-modal-status">در حال ضبط پیام صوتی...</div>
+                <div class="chat-voice-modal-timer" id="chat-voice-modal-timer">00:00</div>
+                <div class="chat-voice-modal-note">بعد از پایان ضبط، روی «ارسال» بزنید. اگر منصرف شدید، «لغو» را انتخاب کنید.</div>
+                <div class="chat-voice-modal-actions">
+                    <button type="button" class="chat-voice-modal-button is-cancel" id="chat-voice-modal-cancel">لغو</button>
+                    <button type="button" class="chat-voice-modal-button is-send" id="chat-voice-modal-send">ارسال</button>
+                </div>
+            </div>
+        </div>
+    <?php endif; ?>
     <div class="chat-box" id="chat-box"></div>
     <form id="chat-form" autocomplete="off" class="chat-form" enctype="multipart/form-data">
         <div class="chat-edit-bar" id="chat-edit-bar" hidden>
