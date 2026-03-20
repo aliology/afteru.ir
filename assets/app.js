@@ -2047,11 +2047,11 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         const candidates = [
+            'audio/mp4',
             'audio/webm;codecs=opus',
             'audio/webm',
             'video/webm;codecs=opus',
             'video/webm',
-            'audio/mp4',
             'audio/ogg;codecs=opus',
             'audio/ogg'
         ];
@@ -3778,6 +3778,15 @@ document.addEventListener('DOMContentLoaded', function() {
         let isSeeking = false;
         let voiceBlobUrl = '';
 
+        function browserLikelySupportsVoiceMime() {
+            const voiceMime = String(message.voiceMime || '').trim();
+            if (voiceMime === '' || typeof audioNode.canPlayType !== 'function') {
+                return true;
+            }
+
+            return audioNode.canPlayType(voiceMime) !== '' || audioNode.canPlayType(voiceMime.split(';')[0]) !== '';
+        }
+
         function updateDurationLabel() {
             const totalDuration = Number.isFinite(audioNode.duration) && audioNode.duration > 0
                 ? Math.round(audioNode.duration * 1000)
@@ -3822,7 +3831,11 @@ document.addEventListener('DOMContentLoaded', function() {
                     await ensureVoiceLoaded();
                     await audioNode.play();
                 } catch (error) {
-                    window.ChatCrypto.setStatus('پخش پیام صوتی انجام نشد.', true);
+                    if (!browserLikelySupportsVoiceMime()) {
+                        window.ChatCrypto.setStatus('فرمت این پیام صوتی در مرورگر یا اپ شما پشتیبانی نمی‌شود.', true);
+                    } else {
+                        window.ChatCrypto.setStatus('پخش پیام صوتی انجام نشد.', true);
+                    }
                 }
             } else {
                 audioNode.pause();
@@ -3876,6 +3889,11 @@ document.addEventListener('DOMContentLoaded', function() {
         });
 
         audioNode.addEventListener('pause', updatePlayButton);
+        audioNode.addEventListener('error', function() {
+            if (!browserLikelySupportsVoiceMime()) {
+                window.ChatCrypto.setStatus('فرمت این پیام صوتی در مرورگر یا اپ شما پشتیبانی نمی‌شود.', true);
+            }
+        });
         audioNode.addEventListener('ended', function() {
             updatePlayButton();
             syncProgress();

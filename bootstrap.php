@@ -40,6 +40,7 @@ define('APP_VOICE_UPLOAD_MAX_BYTES', 2097152);
 define('APP_VOICE_DELETE_AFTER_PLAY_SECONDS', 21600);
 define('APP_VOICE_MAX_DURATION_SECONDS', 90);
 define('APP_VOICE_RECORDING_BITS_PER_SECOND', 24000);
+define('APP_VOICE_AUDIO_BITRATE', '64k');
 define('APP_CALL_AUDIO_MAX_BYTES', 1572864);
 define('APP_CALL_AUDIO_MAX_DURATION_SECONDS', 20);
 define('APP_CALL_AUDIO_TTL_SECONDS', 1800);
@@ -973,6 +974,55 @@ function app_optimize_uploaded_video($sourcePath, $destinationPath) {
         APP_VIDEO_AUDIO_BITRATE,
         '-ac',
         '2',
+        $destinationPath,
+    ];
+
+    $output = '';
+    $exitCode = app_run_process($command, $output);
+    if ($exitCode !== 0 || !is_file($destinationPath)) {
+        if (is_file($destinationPath)) {
+            @unlink($destinationPath);
+        }
+        return false;
+    }
+
+    @chmod($destinationPath, 0600);
+    return true;
+}
+
+function app_should_optimize_uploaded_voice($mime) {
+    $mime = strtolower(trim((string) $mime));
+    return in_array($mime, [
+        'audio/webm',
+        'video/webm',
+        'audio/ogg',
+        'application/ogg',
+    ], true);
+}
+
+function app_optimize_uploaded_voice($sourcePath, $destinationPath) {
+    $sourcePath = (string) $sourcePath;
+    $destinationPath = (string) $destinationPath;
+    if ($sourcePath === '' || $destinationPath === '') {
+        return false;
+    }
+
+    $command = [
+        app_ffmpeg_binary(),
+        '-y',
+        '-i',
+        $sourcePath,
+        '-map',
+        '0:a:0',
+        '-vn',
+        '-c:a',
+        'aac',
+        '-b:a',
+        APP_VOICE_AUDIO_BITRATE,
+        '-ac',
+        '1',
+        '-movflags',
+        '+faststart',
         $destinationPath,
     ];
 
@@ -2038,9 +2088,22 @@ function app_store_uploaded_voice($file, $readers, $recipientEmail, $durationMs)
 
     ensure_directory(APP_VOICE_DIR);
     $token = bin2hex(random_bytes(16));
-    $ext = $allowedTypes[$mime];
-    $path = APP_VOICE_DIR . '/' . $token . '.' . $ext;
-    if (!move_uploaded_file($tmpName, $path)) {
+    $storedMime = $mime;
+    $storedExt = $allowedTypes[$mime];
+    $path = APP_VOICE_DIR . '/' . $token . '.' . $storedExt;
+
+    $optimized = false;
+    if (app_should_optimize_uploaded_voice($mime)) {
+        $optimizedPath = APP_VOICE_DIR . '/' . $token . '.m4a';
+        if (app_optimize_uploaded_voice($tmpName, $optimizedPath)) {
+            $path = $optimizedPath;
+            $storedMime = 'audio/mp4';
+            $storedExt = 'm4a';
+            $optimized = true;
+        }
+    }
+
+    if (!$optimized && !move_uploaded_file($tmpName, $path)) {
         throw new RuntimeException('ذخیره پیام صوتی انجام نشد.');
     }
 
@@ -2055,8 +2118,8 @@ function app_store_uploaded_voice($file, $readers, $recipientEmail, $durationMs)
     $uploadedAt = time();
     return [
         'token' => $token,
-        'mime' => $mime,
-        'ext' => $ext,
+        'mime' => $storedMime,
+        'ext' => $storedExt,
         'size' => (int) $storedSize,
         'uploaded_at' => $uploadedAt,
         'duration_ms' => $durationMs,
