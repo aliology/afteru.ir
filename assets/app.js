@@ -41,6 +41,21 @@ document.addEventListener('DOMContentLoaded', function() {
     const voiceModalTimer = document.getElementById('chat-voice-modal-timer');
     const voiceModalSendButton = document.getElementById('chat-voice-modal-send');
     const voiceModalCancelButton = document.getElementById('chat-voice-modal-cancel');
+    const callToggleButton = document.getElementById('chat-call-toggle');
+    const callPanel = document.getElementById('chat-call-panel');
+    const videoCallButton = document.getElementById('chat-video-call-button');
+    const videoOverlay = document.getElementById('chat-video-overlay');
+    const videoTitle = document.getElementById('chat-video-title');
+    const videoStatus = document.getElementById('chat-video-status');
+    const videoNote = document.getElementById('chat-video-note');
+    const videoStage = videoOverlay ? videoOverlay.querySelector('.chat-video-stage') : null;
+    const videoRemote = document.getElementById('chat-video-remote');
+    const videoRemoteFreeze = document.getElementById('chat-video-remote-freeze');
+    const videoRemotePlaceholder = document.getElementById('chat-video-remote-placeholder');
+    const videoLocal = document.getElementById('chat-video-local');
+    const videoAnswerButton = document.getElementById('chat-video-answer');
+    const videoDeclineButton = document.getElementById('chat-video-decline');
+    const videoHangupButton = document.getElementById('chat-video-hangup');
     const callButton = document.getElementById('chat-call-button');
     const callOverlay = document.getElementById('chat-call-overlay');
     const callTitle = document.getElementById('chat-call-title');
@@ -95,14 +110,21 @@ document.addEventListener('DOMContentLoaded', function() {
     const canUploadVideo = !!window.CHAT_ENABLE_VIDEO_UPLOADS;
     const canUseVoiceMessages = !isGroupChat && !!window.CHAT_ENABLE_VOICE_MESSAGES;
     const canUseVoiceCalls = !isGroupChat && !!window.CHAT_ENABLE_VOICE_CALLS;
+    const canUseVideoCalls = !isGroupChat && !!window.CHAT_ENABLE_VIDEO_CALLS;
     const CHAT_POLL_ACTIVE_MS = lowBandwidth ? 5500 : 3200;
     const CHAT_POLL_HIDDEN_MS = lowBandwidth ? 18000 : 10000;
     const CHAT_POLL_ERROR_MS = lowBandwidth ? 22000 : 14000;
     const CALL_AUDIO_SEGMENT_MS = 1200;
+    const CALL_VIDEO_SEGMENT_MS = lowBandwidth ? 1600 : 1300;
     let chatPollTimer = null;
     let chatPollInFlight = false;
     let currentCall = null;
+    let pendingCallMediaMode = '';
     let callLocalStream = null;
+    let videoPeerConnection = null;
+    let videoLocalStream = null;
+    let videoRemoteStream = null;
+    let videoRemoteDescriptionSessionId = '';
     let isStartingCall = false;
     let isAnsweringCall = false;
     let isEndingCall = false;
@@ -127,6 +149,22 @@ document.addEventListener('DOMContentLoaded', function() {
     let isSendingCallAudio = false;
     let callOutgoingChunkQueue = [];
     let callOutgoingChunkDrainInFlight = false;
+    let callVideoPollTimer = null;
+    let callVideoPollInFlight = false;
+    let lastCallVideoSeq = 0;
+    let currentCallVideoSessionId = '';
+    let callVideoPlaybackQueue = [];
+    let playedCallVideoChunkIds = new Set();
+    let isCallVideoChunkPlaying = false;
+    let videoRecorder = null;
+    let videoRecordingChunkStartedAt = 0;
+    let isRecordingCallVideo = false;
+    let isSendingCallVideo = false;
+    let isStartingCallVideoCapture = false;
+    let callOutgoingVideoQueue = [];
+    let callOutgoingVideoDrainInFlight = false;
+    let hasFrozenRemoteFrame = false;
+    let localVideoDragState = null;
     let stickerPickerCloseTimer = null;
     const stickerPack = [
         { emoji: '😀', label: 'خنده' },
@@ -284,6 +322,7 @@ document.addEventListener('DOMContentLoaded', function() {
             initiator: String(call.initiator || '').trim(),
             recipient: String(call.recipient || '').trim(),
             status: status,
+            mediaMode: String(call.media_mode || 'voice_relay').trim() || 'voice_relay',
             offer: normalizeRtcDescription(call.offer || null),
             answer: normalizeRtcDescription(call.answer || null),
             createdAt: Number(call.created_at || 0),
@@ -363,6 +402,154 @@ document.addEventListener('DOMContentLoaded', function() {
             && typeof navigator.mediaDevices.getUserMedia === 'function'
             && typeof MediaRecorder !== 'undefined'
         );
+    }
+
+    function callUsesVideoMode(call) {
+        return !!(call && (call.mediaMode === 'video_webrtc' || call.mediaMode === 'video_relay'));
+    }
+
+    function callUsesVideoRelayMode(call) {
+        return !!(call && call.mediaMode === 'video_relay');
+    }
+
+    function currentOrPendingCallUsesVideoMode() {
+        return callUsesVideoMode(currentCall) || pendingCallMediaMode === 'video_webrtc' || pendingCallMediaMode === 'video_relay';
+    }
+
+    function shouldUseVideoRelayMode() {
+        return !webrtcHasTurnRelay();
+    }
+
+    function videoRelaySupportsRequiredFeatures() {
+        return !!(
+            canUseVideoCalls
+            && window.isSecureContext !== false
+            && navigator.mediaDevices
+            && typeof navigator.mediaDevices.getUserMedia === 'function'
+            && typeof MediaRecorder !== 'undefined'
+        );
+    }
+
+    function videoCallSupportsRequiredFeatures() {
+        if (shouldUseVideoRelayMode()) {
+            return videoRelaySupportsRequiredFeatures();
+        }
+
+        return !!(
+            canUseVideoCalls
+            && window.isSecureContext !== false
+            && navigator.mediaDevices
+            && typeof navigator.mediaDevices.getUserMedia === 'function'
+            && typeof window.RTCPeerConnection === 'function'
+        );
+    }
+
+    function webrtcIceServers() {
+        const configuredServers = Array.isArray(window.CHAT_WEBRTC_ICE_SERVERS)
+            ? window.CHAT_WEBRTC_ICE_SERVERS
+            : [];
+        if (configuredServers.length > 0) {
+            return configuredServers;
+        }
+
+        return [
+            { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }
+        ];
+    }
+
+    function webrtcHasTurnRelay() {
+        if (window.CHAT_WEBRTC_HAS_TURN === true) {
+            return true;
+        }
+
+        return webrtcIceServers().some(function(server) {
+            const urls = Array.isArray(server && server.urls)
+                ? server.urls
+                : (typeof (server && server.urls) === 'string' ? [server.urls] : []);
+
+            return urls.some(function(url) {
+                const normalizedUrl = String(url || '').trim().toLowerCase();
+                return normalizedUrl.indexOf('turn:') === 0 || normalizedUrl.indexOf('turns:') === 0;
+            });
+        });
+    }
+
+    function selectSupportedCallVideoMimeType() {
+        if (typeof MediaRecorder === 'undefined') {
+            return '';
+        }
+
+        const candidates = [
+            'video/webm;codecs=vp8,opus',
+            'video/webm;codecs=vp9,opus',
+            'video/webm',
+            'video/mp4'
+        ];
+
+        if (typeof MediaRecorder.isTypeSupported !== 'function') {
+            return candidates[0];
+        }
+
+        for (const candidate of candidates) {
+            if (MediaRecorder.isTypeSupported(candidate)) {
+                return candidate;
+            }
+        }
+
+        return '';
+    }
+
+    function createVideoRelayRecorderForStream(stream) {
+        const videoBitsPerSecond = lowBandwidth ? 280000 : 420000;
+        const audioBitsPerSecond = lowBandwidth ? 24000 : 32000;
+        const candidates = [];
+        const preferredMimeType = selectSupportedCallVideoMimeType();
+        if (preferredMimeType) {
+            candidates.push({
+                mimeType: preferredMimeType,
+                videoBitsPerSecond: videoBitsPerSecond,
+                audioBitsPerSecond: audioBitsPerSecond
+            });
+        }
+        candidates.push({
+            videoBitsPerSecond: videoBitsPerSecond,
+            audioBitsPerSecond: audioBitsPerSecond
+        });
+        candidates.push({});
+
+        let lastError = null;
+        for (const options of candidates) {
+            try {
+                return new MediaRecorder(stream, options);
+            } catch (error) {
+                lastError = error;
+            }
+        }
+
+        throw lastError || new Error('MediaRecorder unavailable');
+    }
+
+    function buildVideoRelayDescription(type) {
+        return {
+            type: String(type || 'offer'),
+            sdp: 'relay-video'
+        };
+    }
+
+    function mapVideoCaptureError(error) {
+        if (error && (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError')) {
+            return 'دسترسی دوربین یا میکروفون رد شد. برای این سایت، Camera و Microphone را در تنظیمات مرورگر روی Allow بگذارید.';
+        }
+        if (error && error.name === 'NotFoundError') {
+            return 'دوربین یا میکروفون روی این دستگاه پیدا نشد.';
+        }
+        if (error && error.name === 'NotReadableError') {
+            return 'دوربین یا میکروفون در دسترس نیست یا توسط برنامه دیگری استفاده می‌شود.';
+        }
+        if (error && error.name === 'OverconstrainedError') {
+            return 'تنظیمات انتخاب‌شده برای دوربین پشتیبانی نمی‌شود.';
+        }
+        return (error && error.message) ? error.message : 'آماده‌سازی تماس تصویری انجام نشد.';
     }
 
     function mapCallErrorMessage(code, fallbackMessage) {
@@ -450,6 +637,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (currentCall && (currentCall.status === 'ended' || currentCall.status === 'declined')) {
                 dismissedTerminalCallSessionIds.add(String(currentCall.sessionId || ''));
                 currentCall = null;
+                pendingCallMediaMode = '';
                 updateCallUi();
             }
             callOverlayTimer = null;
@@ -462,31 +650,549 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    function setVideoCallStatus(message) {
+        if (videoStatus) {
+            videoStatus.textContent = String(message || '');
+        }
+    }
+
+    function setVideoCallActionVisibility(answerVisible, declineVisible, hangupVisible) {
+        if (videoAnswerButton) {
+            videoAnswerButton.hidden = !answerVisible;
+        }
+        if (videoDeclineButton) {
+            videoDeclineButton.hidden = !declineVisible;
+        }
+        if (videoHangupButton) {
+            videoHangupButton.hidden = !hangupVisible;
+        }
+    }
+
+    function syncVideoRemotePlaceholder() {
+        if (!videoRemotePlaceholder) {
+            return;
+        }
+        videoRemotePlaceholder.hidden = true;
+    }
+
+    function clearFrozenRemoteFrame() {
+        hasFrozenRemoteFrame = false;
+        if (!videoRemoteFreeze) {
+            syncVideoRemotePlaceholder();
+            return;
+        }
+
+        videoRemoteFreeze.hidden = true;
+        const context = videoRemoteFreeze.getContext('2d');
+        if (context) {
+            context.clearRect(0, 0, videoRemoteFreeze.width || 0, videoRemoteFreeze.height || 0);
+        }
+        syncVideoRemotePlaceholder();
+    }
+
+    function captureFrozenRemoteFrame() {
+        if (!videoRemote || !videoRemoteFreeze) {
+            return false;
+        }
+
+        const width = Math.max(0, Number(videoRemote.videoWidth || 0));
+        const height = Math.max(0, Number(videoRemote.videoHeight || 0));
+        if (width <= 0 || height <= 0) {
+            return false;
+        }
+
+        const context = videoRemoteFreeze.getContext('2d');
+        if (!context) {
+            return false;
+        }
+
+        if (videoRemoteFreeze.width !== width) {
+            videoRemoteFreeze.width = width;
+        }
+        if (videoRemoteFreeze.height !== height) {
+            videoRemoteFreeze.height = height;
+        }
+
+        try {
+            context.drawImage(videoRemote, 0, 0, width, height);
+            hasFrozenRemoteFrame = true;
+            videoRemoteFreeze.hidden = false;
+            syncVideoRemotePlaceholder();
+            return true;
+        } catch (error) {
+            return false;
+        }
+    }
+
+    function hideFrozenRemoteFrameForPlayback() {
+        if (!videoRemoteFreeze) {
+            return;
+        }
+
+        videoRemoteFreeze.hidden = true;
+        syncVideoRemotePlaceholder();
+    }
+
+    function clampVideoLocalPosition(left, top) {
+        if (!videoStage || !videoLocal) {
+            return {
+                left: Math.max(0, Number(left || 0)),
+                top: Math.max(0, Number(top || 0))
+            };
+        }
+
+        const stageRect = videoStage.getBoundingClientRect();
+        const localRect = videoLocal.getBoundingClientRect();
+        const maxLeft = Math.max(0, stageRect.width - localRect.width);
+        const maxTop = Math.max(0, stageRect.height - localRect.height);
+
+        return {
+            left: Math.min(Math.max(0, Number(left || 0)), maxLeft),
+            top: Math.min(Math.max(0, Number(top || 0)), maxTop)
+        };
+    }
+
+    function applyVideoLocalPosition(left, top) {
+        if (!videoLocal) {
+            return;
+        }
+
+        const nextPosition = clampVideoLocalPosition(left, top);
+        videoLocal.style.left = String(Math.round(nextPosition.left)) + 'px';
+        videoLocal.style.top = String(Math.round(nextPosition.top)) + 'px';
+        videoLocal.style.right = 'auto';
+        videoLocal.style.bottom = 'auto';
+    }
+
+    function handleVideoLocalDragStart(event) {
+        if (!videoLocal || !videoStage) {
+            return;
+        }
+        if (event.pointerType === 'mouse' && event.button !== 0) {
+            return;
+        }
+
+        const stageRect = videoStage.getBoundingClientRect();
+        const localRect = videoLocal.getBoundingClientRect();
+        localVideoDragState = {
+            pointerId: event.pointerId,
+            offsetX: event.clientX - localRect.left,
+            offsetY: event.clientY - localRect.top,
+            stageLeft: stageRect.left,
+            stageTop: stageRect.top
+        };
+
+        videoLocal.classList.add('is-dragging');
+        if (typeof videoLocal.setPointerCapture === 'function') {
+            try {
+                videoLocal.setPointerCapture(event.pointerId);
+            } catch (error) {
+            }
+        }
+        event.preventDefault();
+    }
+
+    function handleVideoLocalDragMove(event) {
+        if (!videoLocal || !localVideoDragState || localVideoDragState.pointerId !== event.pointerId) {
+            return;
+        }
+
+        applyVideoLocalPosition(
+            event.clientX - localVideoDragState.stageLeft - localVideoDragState.offsetX,
+            event.clientY - localVideoDragState.stageTop - localVideoDragState.offsetY
+        );
+    }
+
+    function handleVideoLocalDragEnd(event) {
+        if (!videoLocal || !localVideoDragState || localVideoDragState.pointerId !== event.pointerId) {
+            return;
+        }
+
+        if (typeof videoLocal.releasePointerCapture === 'function') {
+            try {
+                videoLocal.releasePointerCapture(event.pointerId);
+            } catch (error) {
+            }
+        }
+
+        videoLocal.classList.remove('is-dragging');
+        localVideoDragState = null;
+    }
+
+    function clearVideoElementSource(videoNode) {
+        if (!videoNode) {
+            return;
+        }
+
+        try {
+            videoNode.pause();
+        } catch (error) {
+        }
+        videoNode.srcObject = null;
+        videoNode.removeAttribute('src');
+        videoNode.load();
+    }
+
+    function stopVideoLocalStream() {
+        if (!videoLocalStream) {
+            return;
+        }
+
+        videoLocalStream.getTracks().forEach(function(track) {
+            track.stop();
+        });
+        videoLocalStream = null;
+    }
+
+    function resetVideoCallPeerState() {
+        if (videoPeerConnection) {
+            try {
+                videoPeerConnection.ontrack = null;
+                videoPeerConnection.onconnectionstatechange = null;
+                videoPeerConnection.oniceconnectionstatechange = null;
+                videoPeerConnection.close();
+            } catch (error) {
+            }
+            videoPeerConnection = null;
+        }
+
+        stopVideoLocalStream();
+        videoRemoteStream = null;
+        videoRemoteDescriptionSessionId = '';
+        clearVideoElementSource(videoLocal);
+        clearVideoElementSource(videoRemote);
+        syncVideoRemotePlaceholder();
+    }
+
+    async function ensureVideoLocalStream(options) {
+        if (videoLocalStream) {
+            return videoLocalStream;
+        }
+
+        const relayMode = !!(options && options.relayMode);
+        videoLocalStream = await navigator.mediaDevices.getUserMedia({
+            audio: true,
+            video: relayMode
+                ? {
+                    facingMode: 'user',
+                    width: { ideal: lowBandwidth ? 352 : 480, max: 640 },
+                    height: { ideal: lowBandwidth ? 264 : 360, max: 480 },
+                    frameRate: { ideal: lowBandwidth ? 8 : 10, max: 12 }
+                }
+                : {
+                    facingMode: 'user',
+                    width: { ideal: 1280 },
+                    height: { ideal: 720 }
+                }
+        });
+
+        if (videoLocal) {
+            videoLocal.srcObject = videoLocalStream;
+            videoLocal.muted = true;
+            videoLocal.play().catch(function() {
+            });
+        }
+
+        return videoLocalStream;
+    }
+
+    function waitForIceGatheringComplete(peerConnection, timeoutMs) {
+        return new Promise(function(resolve) {
+            if (!peerConnection || peerConnection.iceGatheringState === 'complete') {
+                resolve();
+                return;
+            }
+
+            let timeoutId = null;
+            function finish() {
+                if (timeoutId) {
+                    window.clearTimeout(timeoutId);
+                    timeoutId = null;
+                }
+                peerConnection.removeEventListener('icegatheringstatechange', onGatheringStateChange);
+                resolve();
+            }
+
+            function onGatheringStateChange() {
+                if (peerConnection.iceGatheringState === 'complete') {
+                    finish();
+                }
+            }
+
+            peerConnection.addEventListener('icegatheringstatechange', onGatheringStateChange);
+            timeoutId = window.setTimeout(finish, Math.max(1200, Number(timeoutMs || 6000)));
+        });
+    }
+
+    function createVideoPeerConnection() {
+        const peerConnection = new window.RTCPeerConnection({
+            iceServers: webrtcIceServers(),
+            bundlePolicy: 'max-bundle',
+            rtcpMuxPolicy: 'require'
+        });
+
+        peerConnection.addEventListener('track', function(event) {
+            if (!videoRemoteStream) {
+                videoRemoteStream = new MediaStream();
+                if (videoRemote) {
+                    videoRemote.srcObject = videoRemoteStream;
+                    videoRemote.play().catch(function() {
+                    });
+                }
+            }
+
+            event.streams.forEach(function(stream) {
+                stream.getTracks().forEach(function(track) {
+                    if (!videoRemoteStream.getTracks().some(function(existingTrack) {
+                        return existingTrack.id === track.id;
+                    })) {
+                        videoRemoteStream.addTrack(track);
+                    }
+                });
+            });
+
+            if (event.track && !videoRemoteStream.getTracks().some(function(existingTrack) {
+                return existingTrack.id === event.track.id;
+            })) {
+                videoRemoteStream.addTrack(event.track);
+            }
+            syncVideoRemotePlaceholder();
+        });
+
+        peerConnection.addEventListener('connectionstatechange', function() {
+            if (!currentCall || !callUsesVideoMode(currentCall)) {
+                return;
+            }
+
+            const state = String(peerConnection.connectionState || '');
+            if (state === 'connected') {
+                setVideoCallStatus('تماس تصویری برقرار شد.');
+            } else if (state === 'connecting') {
+                setVideoCallStatus('در حال برقراری ارتباط تصویری...');
+            } else if (state === 'failed' || state === 'disconnected') {
+                setVideoCallStatus(
+                    webrtcHasTurnRelay()
+                        ? 'اتصال تماس تصویری برقرار نشد. تنظیمات شبکه یا TURN را بررسی کنید.'
+                        : 'اتصال مستقیم ویدیویی برقرار نشد. این سایت هنوز TURN ندارد و بعضی شبکه‌ها بدون آن وصل نمی‌شوند.'
+                );
+            } else if (state === 'closed') {
+                setVideoCallStatus('تماس تصویری بسته شد.');
+            }
+        });
+
+        peerConnection.addEventListener('iceconnectionstatechange', function() {
+            if (!currentCall || !callUsesVideoMode(currentCall)) {
+                return;
+            }
+
+            const state = String(peerConnection.iceConnectionState || '');
+            if (state === 'checking') {
+                setVideoCallStatus('در حال بررسی مسیر ارتباط مستقیم...');
+            } else if (state === 'failed') {
+                setVideoCallStatus(
+                    webrtcHasTurnRelay()
+                        ? 'مسیر تماس پیدا نشد. تنظیمات TURN یا محدودیت شبکه را بررسی کنید.'
+                        : 'مسیر مستقیم پیدا نشد. برای این شبکه به TURN نیاز است.'
+                );
+            }
+        });
+
+        return peerConnection;
+    }
+
     function updateCallPttButtonState() {
         if (!callPttButton) {
             return;
         }
 
         callPttButton.classList.toggle('is-recording', isRecordingCallAudio);
-        callPttButton.disabled = !currentCall || currentCall.status !== 'active';
+        callPttButton.disabled = !currentCall || currentCall.status !== 'active' || callUsesVideoMode(currentCall);
         callPttButton.textContent = isRecordingCallAudio ? 'برای پایان صحبت، دوباره لمس کنید' : 'برای شروع صحبت لمس کنید';
     }
 
     function updateCallUi() {
-        if (!canUseVoiceCalls) {
+        if (!canUseVoiceCalls && !canUseVideoCalls) {
             if (callOverlay) {
                 callOverlay.hidden = true;
             }
-            if (callButton) {
-                callButton.hidden = true;
+            if (videoOverlay) {
+                videoOverlay.hidden = true;
+            }
+            if (callToggleButton) {
+                callToggleButton.hidden = true;
+            }
+            if (callPanel) {
+                callPanel.hidden = true;
             }
             return;
         }
 
         const peerName = callPeerLabel();
         const hasLiveCall = !!(currentCall && (currentCall.status === 'ringing' || currentCall.status === 'active'));
+        if (callToggleButton) {
+            callToggleButton.hidden = false;
+            callToggleButton.disabled = isStartingCall || isAnsweringCall || isEndingCall || hasLiveCall;
+        }
         if (callButton) {
+            callButton.hidden = !canUseVoiceCalls;
             callButton.disabled = isStartingCall || isAnsweringCall || isEndingCall || hasLiveCall;
+        }
+        if (videoCallButton) {
+            videoCallButton.hidden = !canUseVideoCalls;
+            videoCallButton.disabled = isStartingCall || isAnsweringCall || isEndingCall || hasLiveCall;
+        }
+
+        if (currentOrPendingCallUsesVideoMode()) {
+            const pendingUsesVideoRelay = pendingCallMediaMode === 'video_relay';
+            const activeVideoUsesRelay = callUsesVideoRelayMode(currentCall);
+            if (callOverlay) {
+                callOverlay.hidden = true;
+            }
+
+            if (!videoOverlay) {
+                return;
+            }
+
+            if (callOverlayTimer && (!currentCall || (currentCall.status !== 'ended' && currentCall.status !== 'declined'))) {
+                window.clearTimeout(callOverlayTimer);
+                callOverlayTimer = null;
+            }
+
+            if (videoRemote) {
+                videoRemote.controls = false;
+                videoRemote.removeAttribute('controls');
+            }
+
+            if (isStartingCall && pendingCallMediaMode === 'video_webrtc') {
+                videoOverlay.hidden = false;
+                if (videoTitle) {
+                    videoTitle.textContent = peerName;
+                }
+                setVideoCallStatus('در حال آماده‌سازی تماس تصویری...');
+                if (videoNote) {
+                    videoNote.textContent = 'در حال ساخت ارتباط مستقیم ویدیویی و جمع‌آوری اطلاعات شبکه...';
+                }
+                setVideoCallActionVisibility(false, false, true);
+                syncVideoRemotePlaceholder();
+                return;
+            }
+
+            if (isStartingCall && pendingUsesVideoRelay) {
+                videoOverlay.hidden = false;
+                if (videoTitle) {
+                    videoTitle.textContent = peerName;
+                }
+                setVideoCallStatus('در حال آماده‌سازی تماس تصویری...');
+                if (videoNote) {
+                    videoNote.textContent = 'در حال آماده‌سازی دوربین و میکروفون برای تماس تصویری اشتراکی. تصویر به صورت کلیپ‌های کوتاه از سرور عبور می‌کند و کمی تاخیر طبیعی است.';
+                }
+                setVideoCallActionVisibility(false, false, true);
+                syncVideoRemotePlaceholder();
+                return;
+            }
+
+            if (!currentCall) {
+                videoOverlay.hidden = true;
+                setVideoCallActionVisibility(false, false, false);
+                syncVideoRemotePlaceholder();
+                return;
+            }
+
+            videoOverlay.hidden = false;
+            if (videoTitle) {
+                videoTitle.textContent = peerName;
+            }
+
+            if (isStartingCall) {
+                setVideoCallStatus('در حال آماده‌سازی تماس تصویری...');
+                if (videoNote) {
+                    videoNote.textContent = pendingUsesVideoRelay
+                        ? 'در حال آماده‌سازی تماس تصویری اشتراکی با کلیپ‌های کوتاه کم‌حجم...'
+                        : 'در حال ساخت ارتباط مستقیم ویدیویی و جمع‌آوری اطلاعات شبکه...';
+                }
+                setVideoCallActionVisibility(false, false, true);
+                syncVideoRemotePlaceholder();
+                return;
+            }
+
+            if (isAnsweringCall) {
+                setVideoCallStatus('در حال پاسخ به تماس تصویری...');
+                if (videoNote) {
+                    videoNote.textContent = activeVideoUsesRelay || pendingUsesVideoRelay
+                        ? 'در حال آماده‌سازی دوربین و میکروفون برای تماس تصویری اشتراکی...'
+                        : 'در حال آماده‌سازی دوربین و میکروفون و پاسخ به مخاطب...';
+                }
+                setVideoCallActionVisibility(false, false, true);
+                syncVideoRemotePlaceholder();
+                return;
+            }
+
+            if (currentCall.status === 'ringing') {
+                if (currentCall.recipient === window.MY_EMAIL) {
+                    setVideoCallStatus('تماس تصویری ورودی از ' + peerName);
+                    if (videoNote) {
+                        videoNote.textContent = activeVideoUsesRelay
+                            ? 'برای پاسخ، دوربین و میکروفون فعال می‌شود. این تماس روی هاست اشتراکی به صورت کلیپ‌های کوتاه رفت‌وبرگشتی کار می‌کند و کمی تاخیر طبیعی است.'
+                            : 'برای پاسخ، دوربین و میکروفون فعال می‌شود و تماس به صورت مستقیم بین دو مرورگر برقرار خواهد شد.';
+                    }
+                    setVideoCallActionVisibility(true, true, false);
+                } else {
+                    setVideoCallStatus('در حال تماس تصویری با ' + peerName + '...');
+                    if (videoNote) {
+                        videoNote.textContent = activeVideoUsesRelay
+                            ? 'در انتظار پاسخ مخاطب. پس از پاسخ، تصویر به صورت کلیپ‌های کوتاه از طریق سرور بین دو طرف جابه‌جا می‌شود.'
+                            : 'در انتظار پاسخ مخاطب و تکمیل ارتباط مستقیم...';
+                    }
+                    setVideoCallActionVisibility(false, false, true);
+                }
+                syncVideoRemotePlaceholder();
+                return;
+            }
+
+            if (currentCall.status === 'active') {
+                if (activeVideoUsesRelay) {
+                    if (videoNote) {
+                        videoNote.textContent = 'تماس تصویری اشتراکی فعال است. تصویر و صدا به صورت کلیپ‌های کوتاه کم‌حجم از سرور عبور می‌کند، بنابراین چند لحظه تاخیر طبیعی است.';
+                    }
+                    if (isCallVideoChunkPlaying) {
+                        setVideoCallStatus('در حال پخش تصویر مخاطب...');
+                    } else if (isRecordingCallVideo || isSendingCallVideo) {
+                        setVideoCallStatus('در حال ارسال تصویر شما...');
+                    } else {
+                        setVideoCallStatus('در انتظار تصویر مخاطب...');
+                    }
+                } else {
+                    if (videoNote) {
+                        videoNote.textContent = webrtcHasTurnRelay()
+                            ? 'اگر تصویر برقرار نشد، تنظیمات TURN یا محدودیت شبکه را بررسی کنید.'
+                            : 'این تماس فعلاً فقط با مسیر مستقیم کار می‌کند. بعضی شبکه‌ها برای وصل شدن به TURN نیاز دارند.';
+                    }
+                    if (videoPeerConnection && videoPeerConnection.connectionState === 'connected') {
+                        setVideoCallStatus('تماس تصویری برقرار شد.');
+                    } else {
+                        setVideoCallStatus('در حال برقراری ارتباط تصویری...');
+                    }
+                }
+                setVideoCallActionVisibility(false, false, true);
+                syncVideoRemotePlaceholder();
+                return;
+            }
+
+            if (currentCall.status === 'declined') {
+                setVideoCallStatus('تماس تصویری رد شد.');
+            } else if (currentCall.endReason === 'missed') {
+                setVideoCallStatus('تماس تصویری بی‌پاسخ ماند.');
+            } else {
+                setVideoCallStatus('تماس تصویری پایان یافت.');
+            }
+            setVideoCallActionVisibility(false, false, false);
+            syncVideoRemotePlaceholder();
+            scheduleCallOverlayHide(1600);
+            return;
+        }
+
+        if (videoOverlay) {
+            videoOverlay.hidden = true;
         }
 
         if (!callOverlay) {
@@ -621,6 +1327,22 @@ document.addEventListener('DOMContentLoaded', function() {
         callAudioPollTimer = window.setTimeout(runCallAudioPollCycle, Math.max(300, Number(delay || 0)));
     }
 
+    function stopCallVideoPolling() {
+        if (callVideoPollTimer) {
+            window.clearTimeout(callVideoPollTimer);
+            callVideoPollTimer = null;
+        }
+        callVideoPollInFlight = false;
+    }
+
+    function scheduleCallVideoPoll(delay) {
+        stopCallVideoPolling();
+        if (!currentCall || currentCall.status !== 'active' || !callUsesVideoRelayMode(currentCall)) {
+            return;
+        }
+        callVideoPollTimer = window.setTimeout(runCallVideoPollCycle, Math.max(300, Number(delay || 0)));
+    }
+
     function resetCallAudioPlayback() {
         stopCallAudioPolling();
         callPlaybackQueue = [];
@@ -635,8 +1357,39 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    function resetCallVideoPlayback() {
+        stopCallVideoPolling();
+        callVideoPlaybackQueue = [];
+        playedCallVideoChunkIds = new Set();
+        isCallVideoChunkPlaying = false;
+        lastCallVideoSeq = 0;
+        currentCallVideoSessionId = '';
+        clearFrozenRemoteFrame();
+        if (videoRemote) {
+            try {
+                videoRemote.pause();
+            } catch (error) {
+            }
+            videoRemote.removeAttribute('src');
+            videoRemote.load();
+        }
+        syncVideoRemotePlaceholder();
+    }
+
     function resetCallPeerState() {
         stopCallTalkTimer();
+        if (callRecorder && callRecorder.state !== 'inactive') {
+            try {
+                callRecorder.stop();
+            } catch (error) {
+            }
+        }
+        if (videoRecorder && videoRecorder.state !== 'inactive') {
+            try {
+                videoRecorder.stop();
+            } catch (error) {
+            }
+        }
         callRecorder = null;
         callRecordingChunks = [];
         callRecordingStartedAt = 0;
@@ -646,8 +1399,17 @@ document.addEventListener('DOMContentLoaded', function() {
         isSendingCallAudio = false;
         callOutgoingChunkQueue = [];
         callOutgoingChunkDrainInFlight = false;
+        videoRecorder = null;
+        videoRecordingChunkStartedAt = 0;
+        isRecordingCallVideo = false;
+        isSendingCallVideo = false;
+        isStartingCallVideoCapture = false;
+        callOutgoingVideoQueue = [];
+        callOutgoingVideoDrainInFlight = false;
         stopCallLocalStream();
         resetCallAudioPlayback();
+        resetCallVideoPlayback();
+        resetVideoCallPeerState();
         updateCallPttButtonState();
     }
 
@@ -658,6 +1420,68 @@ document.addEventListener('DOMContentLoaded', function() {
 
         callLocalStream = await navigator.mediaDevices.getUserMedia({ audio: true });
         return callLocalStream;
+    }
+
+    async function buildVideoOfferDescription() {
+        resetVideoCallPeerState();
+        const refreshedLocalStream = await ensureVideoLocalStream({ relayMode: false });
+        const peerConnection = createVideoPeerConnection();
+        videoPeerConnection = peerConnection;
+        refreshedLocalStream.getTracks().forEach(function(track) {
+            peerConnection.addTrack(track, refreshedLocalStream);
+        });
+
+        const offer = await peerConnection.createOffer({
+            offerToReceiveAudio: true,
+            offerToReceiveVideo: true
+        });
+        await peerConnection.setLocalDescription(offer);
+        await waitForIceGatheringComplete(peerConnection, 6500);
+        return normalizeRtcDescription(peerConnection.localDescription);
+    }
+
+    async function buildVideoAnswerDescription(remoteOffer) {
+        resetVideoCallPeerState();
+        const localStream = await ensureVideoLocalStream({ relayMode: false });
+        const peerConnection = createVideoPeerConnection();
+        videoPeerConnection = peerConnection;
+
+        localStream.getTracks().forEach(function(track) {
+            peerConnection.addTrack(track, localStream);
+        });
+
+        const rtcOffer = buildRtcSessionDescription(remoteOffer);
+        if (!rtcOffer) {
+            throw new Error('اطلاعات تماس تصویری معتبر نبود.');
+        }
+
+        await peerConnection.setRemoteDescription(rtcOffer);
+        const answer = await peerConnection.createAnswer();
+        await peerConnection.setLocalDescription(answer);
+        await waitForIceGatheringComplete(peerConnection, 6500);
+        return normalizeRtcDescription(peerConnection.localDescription);
+    }
+
+    async function applyVideoRemoteAnswerIfNeeded() {
+        if (
+            !currentCall
+            || !callUsesVideoMode(currentCall)
+            || currentCall.status !== 'active'
+            || currentCall.initiator !== window.MY_EMAIL
+            || !currentCall.answer
+            || !videoPeerConnection
+            || videoRemoteDescriptionSessionId === currentCall.sessionId
+        ) {
+            return;
+        }
+
+        const rtcAnswer = buildRtcSessionDescription(currentCall.answer);
+        if (!rtcAnswer) {
+            throw new Error('پاسخ تماس تصویری معتبر نبود.');
+        }
+
+        await videoPeerConnection.setRemoteDescription(rtcAnswer);
+        videoRemoteDescriptionSessionId = currentCall.sessionId;
     }
 
     async function fetchCallAudioChunks(afterSeq) {
@@ -680,6 +1504,26 @@ document.addEventListener('DOMContentLoaded', function() {
         return Array.isArray(payload.chunks) ? payload.chunks : [];
     }
 
+    async function fetchCallVideoChunks(afterSeq) {
+        if (!currentCall || !currentCall.sessionId) {
+            return [];
+        }
+
+        const params = new URLSearchParams({
+            action: 'call_video_fetch',
+            cid: window.CHAT_CID || '',
+            session_id: currentCall.sessionId,
+            after_seq: String(Math.max(0, Number(afterSeq || 0))),
+            _: String(Date.now())
+        });
+
+        const response = await fetch('api?' + params.toString(), {
+            cache: 'no-store'
+        });
+        const payload = await parseApiJsonPayload(response, 'دریافت تصویر تماس انجام نشد.');
+        return Array.isArray(payload.chunks) ? payload.chunks : [];
+    }
+
     function playNextCallChunk() {
         if (isCallChunkPlaying || !callRemoteAudio || callPlaybackQueue.length === 0) {
             return;
@@ -698,6 +1542,35 @@ document.addEventListener('DOMContentLoaded', function() {
             isCallChunkPlaying = false;
             setCallLiveStatus('پخش خودکار صدای مخاطب انجام نشد.');
             playNextCallChunk();
+        });
+    }
+
+    function playNextCallVideoChunk() {
+        if (isCallVideoChunkPlaying || !videoRemote || callVideoPlaybackQueue.length === 0) {
+            syncVideoRemotePlaceholder();
+            return;
+        }
+
+        const nextChunk = callVideoPlaybackQueue.shift();
+        if (!nextChunk || !nextChunk.stream_url) {
+            playNextCallVideoChunk();
+            return;
+        }
+
+        isCallVideoChunkPlaying = true;
+        if (videoRemote) {
+            videoRemote.controls = false;
+            videoRemote.removeAttribute('controls');
+            videoRemote.srcObject = null;
+            videoRemote.src = nextChunk.stream_url;
+            videoRemote.playsInline = true;
+        }
+        syncVideoRemotePlaceholder();
+        setVideoCallStatus('در حال پخش تصویر مخاطب...');
+        videoRemote.play().catch(function() {
+            isCallVideoChunkPlaying = false;
+            setVideoCallStatus('پخش خودکار تصویر مخاطب انجام نشد. برای ادامه، روی ویدیو بزنید.');
+            syncVideoRemotePlaceholder();
         });
     }
 
@@ -734,6 +1607,39 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    async function runCallVideoPollCycle() {
+        if (!currentCall || currentCall.status !== 'active' || !callUsesVideoRelayMode(currentCall)) {
+            stopCallVideoPolling();
+            return;
+        }
+        if (callVideoPollInFlight) {
+            scheduleCallVideoPoll(700);
+            return;
+        }
+
+        callVideoPollInFlight = true;
+        try {
+            const chunks = await fetchCallVideoChunks(lastCallVideoSeq);
+            chunks.forEach(function(chunk) {
+                const seq = Math.max(0, Number(chunk.seq || 0));
+                const chunkId = String(chunk.id || '');
+                if (!chunkId || playedCallVideoChunkIds.has(chunkId)) {
+                    return;
+                }
+                playedCallVideoChunkIds.add(chunkId);
+                lastCallVideoSeq = Math.max(lastCallVideoSeq, seq);
+                callVideoPlaybackQueue.push(chunk);
+            });
+            playNextCallVideoChunk();
+            scheduleCallVideoPoll(450);
+        } catch (error) {
+            setVideoCallStatus('دریافت تصویر مخاطب انجام نشد. دوباره تلاش می‌شود...');
+            scheduleCallVideoPoll(1200);
+        } finally {
+            callVideoPollInFlight = false;
+        }
+    }
+
     function maybeNotifyIncomingCall(call) {
         if (!call || call.status !== 'ringing' || call.recipient !== window.MY_EMAIL) {
             return;
@@ -743,9 +1649,10 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         lastIncomingCallNotificationId = call.sessionId;
-        showPageToast('تماس ورودی از ' + callPeerLabel(), 5000);
+        const callLabel = callUsesVideoMode(call) ? 'تماس تصویری' : 'تماس ورودی';
+        showPageToast(callLabel + ' از ' + callPeerLabel(), 5000);
         if (!chatWindowFocused && window.SiteNotifications && window.SiteNotifications.permission() === 'granted') {
-            window.SiteNotifications.showNotification('تماس ورودی', {
+            window.SiteNotifications.showNotification(callUsesVideoMode(call) ? 'تماس تصویری' : 'تماس ورودی', {
                 body: callPeerLabel() + ' در حال تماس است.',
                 icon: 'icon.png',
                 url: window.location.href
@@ -781,6 +1688,7 @@ document.addEventListener('DOMContentLoaded', function() {
             && dismissedTerminalCallSessionIds.has(nextSessionId)
         ) {
             currentCall = null;
+            pendingCallMediaMode = '';
             updateCallUi();
             return;
         }
@@ -791,17 +1699,43 @@ document.addEventListener('DOMContentLoaded', function() {
 
         currentCall = nextCall;
         if (!currentCall) {
+            pendingCallMediaMode = '';
             resetCallPeerState();
             updateCallUi();
             return;
         }
 
-        if (currentCall.status === 'active' && currentCallAudioSessionId !== currentCall.sessionId) {
+        pendingCallMediaMode = currentCall.mediaMode || '';
+
+        if (currentCall.mediaMode === 'voice_relay' && currentCall.status === 'active' && currentCallAudioSessionId !== currentCall.sessionId) {
             resetCallAudioPlayback();
             currentCallAudioSessionId = currentCall.sessionId;
             scheduleCallAudioPoll(250);
-        } else if (currentCall.status !== 'active') {
+        } else if (currentCall.status !== 'active' || currentCall.mediaMode !== 'voice_relay') {
             stopCallAudioPolling();
+        }
+
+        if (currentCall.mediaMode === 'video_relay' && currentCall.status === 'active') {
+            if (currentCallVideoSessionId !== currentCall.sessionId) {
+                resetCallVideoPlayback();
+                currentCallVideoSessionId = currentCall.sessionId;
+            }
+            scheduleCallVideoPoll(250);
+            try {
+                await startVideoRelayCapture();
+            } catch (error) {
+                setVideoCallStatus(error.message || 'راه‌اندازی تماس تصویری اشتراکی انجام نشد.');
+            }
+        } else {
+            stopCallVideoPolling();
+        }
+
+        if (currentCall.mediaMode === 'video_webrtc' && currentCall.status === 'active') {
+            try {
+                await applyVideoRemoteAnswerIfNeeded();
+            } catch (error) {
+                setVideoCallStatus(error.message || 'راه‌اندازی تماس تصویری انجام نشد.');
+            }
         }
 
         maybeNotifyIncomingCall(currentCall);
@@ -3332,12 +4266,14 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         isStartingCall = true;
+        pendingCallMediaMode = 'voice_relay';
         resetCallPeerState();
         currentCall = null;
         updateCallUi();
 
         try {
             const payload = await postCallAction('call_start', {
+                media_mode: 'voice_relay',
                 offer: JSON.stringify({
                     type: 'offer',
                     sdp: 'relay-call'
@@ -3349,8 +4285,65 @@ document.addEventListener('DOMContentLoaded', function() {
         } catch (error) {
             resetCallPeerState();
             currentCall = null;
+            pendingCallMediaMode = '';
             updateCallUi();
             window.ChatCrypto.setStatus(mapCallErrorMessage(error.message || '', 'شروع تماس انجام نشد.'), true);
+        } finally {
+            isStartingCall = false;
+            updateCallUi();
+        }
+    }
+
+    async function startVideoCall() {
+        if (!canUseVideoCalls || isStartingCall || isAnsweringCall || isEndingCall) {
+            return;
+        }
+        if (currentCall && (currentCall.status === 'ringing' || currentCall.status === 'active')) {
+            window.ChatCrypto.setStatus('ابتدا تماس فعلی را پایان دهید.', true);
+            return;
+        }
+        if (!videoCallSupportsRequiredFeatures()) {
+            window.ChatCrypto.setStatus(
+                shouldUseVideoRelayMode()
+                    ? 'مرورگر یا شبکه فعلی از تماس تصویری اشتراکی پشتیبانی نمی‌کند.'
+                    : 'مرورگر یا شبکه فعلی از تماس تصویری مستقیم پشتیبانی نمی‌کند.',
+                true
+            );
+            return;
+        }
+
+        const useVideoRelay = shouldUseVideoRelayMode();
+        isStartingCall = true;
+        pendingCallMediaMode = useVideoRelay ? 'video_relay' : 'video_webrtc';
+        resetCallPeerState();
+        currentCall = null;
+        updateCallUi();
+
+        try {
+            let offer = null;
+            if (useVideoRelay) {
+                await ensureVideoLocalStream({ relayMode: true });
+                offer = buildVideoRelayDescription('offer');
+            } else {
+                offer = await buildVideoOfferDescription();
+            }
+            if (!offer) {
+                throw new Error('ساخت اطلاعات تماس تصویری انجام نشد.');
+            }
+
+            const payload = await postCallAction('call_start', {
+                media_mode: useVideoRelay ? 'video_relay' : 'video_webrtc',
+                offer: JSON.stringify(offer)
+            }, 'شروع تماس تصویری انجام نشد.');
+
+            await syncCallState(payload.call || null);
+            scheduleChatPoll(700);
+        } catch (error) {
+            resetCallPeerState();
+            currentCall = null;
+            pendingCallMediaMode = '';
+            updateCallUi();
+            window.ChatCrypto.setStatus(mapVideoCaptureError(error), true);
         } finally {
             isStartingCall = false;
             updateCallUi();
@@ -3368,12 +4361,19 @@ document.addEventListener('DOMContentLoaded', function() {
         ) {
             return;
         }
+
+        if (callUsesVideoMode(currentCall)) {
+            await answerIncomingVideoCall();
+            return;
+        }
+
         if (!callSupportsRequiredFeatures()) {
             window.ChatCrypto.setStatus('مرورگر یا شبکه فعلی از تماس صوتی مستقیم پشتیبانی نمی‌کند.', true);
             return;
         }
 
         isAnsweringCall = true;
+        pendingCallMediaMode = 'voice_relay';
         resetCallPeerState();
         updateCallUi();
 
@@ -3390,7 +4390,65 @@ document.addEventListener('DOMContentLoaded', function() {
             scheduleChatPoll(700);
         } catch (error) {
             resetCallPeerState();
+            pendingCallMediaMode = '';
             window.ChatCrypto.setStatus(mapCallErrorMessage(error.message || '', 'پاسخ به تماس انجام نشد.'), true);
+        } finally {
+            isAnsweringCall = false;
+            updateCallUi();
+        }
+    }
+
+    async function answerIncomingVideoCall() {
+        if (
+            !currentCall
+            || !callUsesVideoMode(currentCall)
+            || currentCall.status !== 'ringing'
+            || currentCall.recipient !== window.MY_EMAIL
+            || !currentCall.offer
+            || isAnsweringCall
+            || isStartingCall
+        ) {
+            return;
+        }
+        if (!videoCallSupportsRequiredFeatures()) {
+            window.ChatCrypto.setStatus(
+                callUsesVideoRelayMode(currentCall)
+                    ? 'مرورگر یا شبکه فعلی از تماس تصویری اشتراکی پشتیبانی نمی‌کند.'
+                    : 'مرورگر یا شبکه فعلی از تماس تصویری مستقیم پشتیبانی نمی‌کند.',
+                true
+            );
+            return;
+        }
+
+        isAnsweringCall = true;
+        pendingCallMediaMode = currentCall.mediaMode || 'video_webrtc';
+        resetCallPeerState();
+        updateCallUi();
+
+        try {
+            let answer = null;
+            if (callUsesVideoRelayMode(currentCall)) {
+                await ensureVideoLocalStream({ relayMode: true });
+                answer = buildVideoRelayDescription('answer');
+            } else {
+                answer = await buildVideoAnswerDescription(currentCall.offer);
+            }
+            if (!answer) {
+                throw new Error('ساخت پاسخ تماس تصویری انجام نشد.');
+            }
+
+            const payload = await postCallAction('call_answer', {
+                session_id: currentCall.sessionId,
+                answer: JSON.stringify(answer)
+            }, 'پاسخ به تماس تصویری انجام نشد.');
+
+            await syncCallState(payload.call || null);
+            scheduleChatPoll(700);
+        } catch (error) {
+            resetCallPeerState();
+            pendingCallMediaMode = '';
+            setVideoCallStatus(mapVideoCaptureError(error));
+            window.ChatCrypto.setStatus(mapVideoCaptureError(error), true);
         } finally {
             isAnsweringCall = false;
             updateCallUi();
@@ -3597,6 +4655,192 @@ document.addEventListener('DOMContentLoaded', function() {
             callRecordingStartedAt = 0;
             callRecordingChunkStartedAt = 0;
             updateCallPttButtonState();
+        }
+    }
+
+    async function sendCallVideoChunk(sessionId, blob, durationMs) {
+        sessionId = String(sessionId || '');
+        if (
+            !currentCall
+            || currentCall.status !== 'active'
+            || !currentCall.sessionId
+            || currentCall.sessionId !== sessionId
+            || !callUsesVideoRelayMode(currentCall)
+        ) {
+            return;
+        }
+        if (!blob || blob.size <= 0) {
+            return;
+        }
+
+        const maxBytes = Number(window.CHAT_CALL_VIDEO_MAX_BYTES || 0);
+        if (maxBytes > 0 && blob.size > maxBytes) {
+            throw new Error('حجم ویدیوی تماس بیشتر از حد مجاز است.');
+        }
+
+        const mimeType = String(blob.type || 'video/webm');
+        const extension = mimeType.indexOf('mp4') !== -1 ? 'mp4' : (mimeType.indexOf('ogg') !== -1 ? 'ogv' : 'webm');
+        const videoFile = new File([blob], 'call-video-' + Date.now() + '.' + extension, {
+            type: mimeType,
+            lastModified: Date.now()
+        });
+
+        const body = new FormData();
+        body.set('action', 'call_video_push');
+        body.set('csrf_token', window.CSRF_TOKEN || '');
+        body.set('cid', window.CHAT_CID || '');
+        body.set('session_id', sessionId);
+        body.set('video', videoFile);
+        body.set('video_duration_ms', String(durationMs));
+
+        isSendingCallVideo = true;
+        setVideoCallStatus('در حال ارسال تصویر شما...');
+        try {
+            const response = await fetch('api', {
+                method: 'POST',
+                body: body
+            });
+            await parseApiJsonPayload(response, 'ارسال تصویر تماس انجام نشد.');
+            if (!isRecordingCallVideo && !isCallVideoChunkPlaying && currentCall && currentCall.status === 'active') {
+                setVideoCallStatus('در انتظار تصویر مخاطب...');
+            }
+        } finally {
+            isSendingCallVideo = false;
+        }
+    }
+
+    async function drainCallVideoChunkQueue() {
+        if (callOutgoingVideoDrainInFlight) {
+            return;
+        }
+
+        callOutgoingVideoDrainInFlight = true;
+        try {
+            while (callOutgoingVideoQueue.length > 0) {
+                const nextChunk = callOutgoingVideoQueue.shift();
+                if (!nextChunk || !nextChunk.blob || nextChunk.blob.size <= 0) {
+                    continue;
+                }
+                await sendCallVideoChunk(nextChunk.sessionId, nextChunk.blob, nextChunk.durationMs);
+            }
+        } finally {
+            callOutgoingVideoDrainInFlight = false;
+        }
+    }
+
+    function queueCallVideoChunk(sessionId, blob, durationMs) {
+        if (!blob || blob.size <= 0) {
+            return;
+        }
+
+        const maxQueueLength = 2;
+        if (callOutgoingVideoQueue.length >= maxQueueLength) {
+            callOutgoingVideoQueue.shift();
+        }
+
+        callOutgoingVideoQueue.push({
+            sessionId: String(sessionId || ''),
+            blob: blob,
+            durationMs: Math.max(1, Number(durationMs || 0))
+        });
+        drainCallVideoChunkQueue().catch(function(error) {
+            window.ChatCrypto.setStatus(error.message || 'ارسال تصویر تماس انجام نشد.', true);
+            setVideoCallStatus('ارسال تصویر انجام نشد.');
+        });
+    }
+
+    async function startCallVideoRelaySegment(stream) {
+        if (!currentCall || currentCall.status !== 'active' || !callUsesVideoRelayMode(currentCall)) {
+            return;
+        }
+
+        const recordingSessionId = String(currentCall.sessionId || '');
+        const recorder = createVideoRelayRecorderForStream(stream);
+        let segmentFinalized = false;
+        videoRecorder = recorder;
+        videoRecordingChunkStartedAt = Date.now();
+        isRecordingCallVideo = true;
+
+        recorder.addEventListener('dataavailable', function(event) {
+            if (segmentFinalized || !event.data || event.data.size <= 0) {
+                return;
+            }
+
+            segmentFinalized = true;
+            const durationMs = Math.max(1, Date.now() - videoRecordingChunkStartedAt);
+            queueCallVideoChunk(recordingSessionId, event.data, durationMs);
+        });
+
+        recorder.addEventListener('stop', async function() {
+            if (videoRecorder === recorder) {
+                videoRecorder = null;
+            }
+            videoRecordingChunkStartedAt = 0;
+
+            if (
+                currentCall
+                && currentCall.status === 'active'
+                && callUsesVideoRelayMode(currentCall)
+                && currentCallVideoSessionId === recordingSessionId
+                && String(currentCall.sessionId || '') === recordingSessionId
+            ) {
+                try {
+                    await startCallVideoRelaySegment(stream);
+                } catch (error) {
+                    isRecordingCallVideo = false;
+                    window.ChatCrypto.setStatus('ادامه ارسال تصویر تماس انجام نشد.', true);
+                    setVideoCallStatus('ارسال تصویر زنده متوقف شد.');
+                }
+                return;
+            }
+
+            isRecordingCallVideo = false;
+            try {
+                await drainCallVideoChunkQueue();
+            } catch (error) {
+                window.ChatCrypto.setStatus(error.message || 'ارسال تصویر تماس انجام نشد.', true);
+                setVideoCallStatus('ارسال تصویر انجام نشد.');
+            }
+        }, { once: true });
+
+        recorder.start();
+        window.setTimeout(function() {
+            if (videoRecorder !== recorder || recorder.state === 'inactive') {
+                return;
+            }
+
+            try {
+                recorder.stop();
+            } catch (error) {
+            }
+        }, Math.min(CALL_VIDEO_SEGMENT_MS, Math.max(900, Number(window.CHAT_CALL_VIDEO_MAX_DURATION_SECONDS || 4) * 1000)));
+    }
+
+    async function startVideoRelayCapture() {
+        if (
+            isStartingCallVideoCapture
+            || isRecordingCallVideo
+            || videoRecorder
+            || !currentCall
+            || currentCall.status !== 'active'
+            || !callUsesVideoRelayMode(currentCall)
+        ) {
+            return;
+        }
+        if (!videoRelaySupportsRequiredFeatures()) {
+            throw new Error('مرورگر یا شبکه فعلی از تماس تصویری اشتراکی پشتیبانی نمی‌کند.');
+        }
+
+        isStartingCallVideoCapture = true;
+        try {
+            const stream = await ensureVideoLocalStream({ relayMode: true });
+            if (!currentCall || currentCall.status !== 'active' || !callUsesVideoRelayMode(currentCall)) {
+                return;
+            }
+            setVideoCallStatus('در حال همگام‌سازی تصویر...');
+            await startCallVideoRelaySegment(stream);
+        } finally {
+            isStartingCallVideoCapture = false;
         }
     }
 
@@ -3835,7 +5079,15 @@ document.addEventListener('DOMContentLoaded', function() {
 
     if (callButton) {
         callButton.addEventListener('click', function() {
+            closeCallPanel();
             startVoiceCall();
+        });
+    }
+
+    if (videoCallButton) {
+        videoCallButton.addEventListener('click', function() {
+            closeCallPanel();
+            startVideoCall();
         });
     }
 
@@ -3855,6 +5107,78 @@ document.addEventListener('DOMContentLoaded', function() {
         callHangupButton.addEventListener('click', function() {
             endCurrentCall(false);
         });
+    }
+
+    if (videoAnswerButton) {
+        videoAnswerButton.addEventListener('click', function() {
+            answerIncomingVideoCall();
+        });
+    }
+
+    if (videoDeclineButton) {
+        videoDeclineButton.addEventListener('click', function() {
+            endCurrentCall(true);
+        });
+    }
+
+    if (videoHangupButton) {
+        videoHangupButton.addEventListener('click', function() {
+            endCurrentCall(false);
+        });
+    }
+
+    if (videoRemote) {
+        videoRemote.addEventListener('loadeddata', function() {
+            if (!currentCall || !callUsesVideoRelayMode(currentCall)) {
+                return;
+            }
+
+            captureFrozenRemoteFrame();
+        });
+        videoRemote.addEventListener('timeupdate', function() {
+            if (!currentCall || !callUsesVideoRelayMode(currentCall)) {
+                return;
+            }
+
+            captureFrozenRemoteFrame();
+        });
+        videoRemote.addEventListener('ended', function() {
+            if (!currentCall || !callUsesVideoRelayMode(currentCall)) {
+                return;
+            }
+
+            isCallVideoChunkPlaying = false;
+            captureFrozenRemoteFrame();
+            if (!isRecordingCallVideo && !isSendingCallVideo) {
+                setVideoCallStatus('در انتظار تصویر مخاطب...');
+            }
+            playNextCallVideoChunk();
+        });
+        videoRemote.addEventListener('error', function() {
+            if (!currentCall || !callUsesVideoRelayMode(currentCall)) {
+                return;
+            }
+
+            isCallVideoChunkPlaying = false;
+            setVideoCallStatus('پخش تصویر مخاطب انجام نشد.');
+            playNextCallVideoChunk();
+        });
+        videoRemote.addEventListener('playing', function() {
+            if (!currentCall || !callUsesVideoRelayMode(currentCall)) {
+                return;
+            }
+
+            isCallVideoChunkPlaying = true;
+            hideFrozenRemoteFrameForPlayback();
+            syncVideoRemotePlaceholder();
+        });
+    }
+
+    if (videoLocal && typeof window.PointerEvent === 'function') {
+        videoLocal.addEventListener('pointerdown', handleVideoLocalDragStart);
+        videoLocal.addEventListener('pointermove', handleVideoLocalDragMove);
+        videoLocal.addEventListener('pointerup', handleVideoLocalDragEnd);
+        videoLocal.addEventListener('pointercancel', handleVideoLocalDragEnd);
     }
 
     if (callRemoteAudio) {
@@ -4233,6 +5557,14 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     renderStickerPicker();
+    if (videoRemote) {
+        configureVideoPlaybackNode(videoRemote);
+        videoRemote.controls = false;
+        videoRemote.removeAttribute('controls');
+    }
+    if (videoLocal) {
+        configureVideoPlaybackNode(videoLocal);
+    }
     autoResize();
     updateSendButtonMode();
     updateCallUi();
@@ -4241,7 +5573,39 @@ document.addEventListener('DOMContentLoaded', function() {
     const chatMenuToggle = document.getElementById('chat-menu-toggle');
     const chatMenuPanel = document.getElementById('chat-menu-panel');
     const editCancelButton = document.getElementById('chat-edit-cancel');
+    let callPanelCloseTimer = null;
     let chatMenuCloseTimer = null;
+
+    function openCallPanel() {
+        if (!callPanel) {
+            return;
+        }
+        callPanel.hidden = false;
+        callPanel.classList.remove('is-closing');
+        if (callPanelCloseTimer) {
+            window.clearTimeout(callPanelCloseTimer);
+            callPanelCloseTimer = null;
+        }
+        window.requestAnimationFrame(function() {
+            callPanel.classList.add('is-open');
+        });
+    }
+
+    function closeCallPanel() {
+        if (!callPanel || callPanel.hidden) {
+            return;
+        }
+        callPanel.classList.remove('is-open');
+        callPanel.classList.add('is-closing');
+        if (callPanelCloseTimer) {
+            window.clearTimeout(callPanelCloseTimer);
+        }
+        callPanelCloseTimer = window.setTimeout(function() {
+            callPanel.hidden = true;
+            callPanel.classList.remove('is-closing');
+            callPanelCloseTimer = null;
+        }, 180);
+    }
 
     function openChatMenu() {
         if (!chatMenuPanel) {
@@ -4285,6 +5649,23 @@ document.addEventListener('DOMContentLoaded', function() {
     if (replyCancelButton) {
         replyCancelButton.addEventListener('click', function() {
             setReplyState(null);
+        });
+    }
+
+    if (callToggleButton && callPanel) {
+        callToggleButton.addEventListener('click', function(event) {
+            event.stopPropagation();
+            if (callPanel.hidden) {
+                openCallPanel();
+            } else {
+                closeCallPanel();
+            }
+        });
+
+        document.addEventListener('click', function(event) {
+            if (!callPanel.hidden && !callPanel.contains(event.target) && event.target !== callToggleButton) {
+                closeCallPanel();
+            }
         });
     }
 

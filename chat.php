@@ -359,11 +359,31 @@ app_close_session_readonly();
             &#8592; بازگشت به لیست گفتگوها
         </a>
         <?php if ($chatType === 'direct'): ?>
-            <button type="button" class="chat-call-button" id="chat-call-button" aria-label="شروع تماس صوتی" title="شروع تماس صوتی">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M6.6 10.8a15.5 15.5 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.24c1.08.36 2.24.54 3.4.54a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.73 21 3 13.27 3 3.8a1 1 0 0 1 1-1H7.5a1 1 0 0 1 1 1c0 1.16.18 2.32.54 3.4a1 1 0 0 1-.24 1z"/>
-                </svg>
-            </button>
+            <div class="chat-call-launcher">
+                <button type="button" class="chat-call-button" id="chat-call-toggle" aria-label="گزینه‌های تماس" title="گزینه‌های تماس">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M6.6 10.8a15.5 15.5 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.24c1.08.36 2.24.54 3.4.54a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.73 21 3 13.27 3 3.8a1 1 0 0 1 1-1H7.5a1 1 0 0 1 1 1c0 1.16.18 2.32.54 3.4a1 1 0 0 1-.24 1z"/>
+                    </svg>
+                </button>
+                <div class="chat-call-panel" id="chat-call-panel" hidden>
+                    <button type="button" class="chat-call-panel-item" id="chat-call-button">
+                        <span class="chat-call-panel-item-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24">
+                                <path d="M6.6 10.8a15.5 15.5 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.24c1.08.36 2.24.54 3.4.54a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.73 21 3 13.27 3 3.8a1 1 0 0 1 1-1H7.5a1 1 0 0 1 1 1c0 1.16.18 2.32.54 3.4a1 1 0 0 1-.24 1z"/>
+                            </svg>
+                        </span>
+                        <span>تماس صوتی</span>
+                    </button>
+                    <button type="button" class="chat-call-panel-item" id="chat-video-call-button">
+                        <span class="chat-call-panel-item-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24">
+                                <path d="M15 10.5V7.75A2.75 2.75 0 0 0 12.25 5h-6.5A2.75 2.75 0 0 0 3 7.75v8.5A2.75 2.75 0 0 0 5.75 19h6.5A2.75 2.75 0 0 0 15 16.25V13.5l4.2 3a1.1 1.1 0 0 0 1.73-.9V8.4a1.1 1.1 0 0 0-1.73-.9z"/>
+                            </svg>
+                        </span>
+                        <span>تماس تصویری</span>
+                    </button>
+                </div>
+            </div>
             <div class="chat-header-menu">
                 <button type="button" class="chat-header-menu-toggle" id="chat-menu-toggle" aria-label="منوی گفتگو">⋮</button>
                 <div class="chat-header-menu-panel" id="chat-menu-panel" hidden>
@@ -573,6 +593,28 @@ app_close_session_readonly();
         </div>
     <?php endif; ?>
     <?php if ($chatType === 'direct'): ?>
+        <div class="chat-video-overlay" id="chat-video-overlay" hidden>
+            <div class="chat-video-backdrop"></div>
+            <div class="chat-video-dialog" role="dialog" aria-modal="true" aria-label="تماس تصویری">
+                <div class="chat-video-eyebrow">تماس تصویری</div>
+                <div class="chat-video-title" id="chat-video-title"><?=htmlspecialchars($threadTitle)?></div>
+                <div class="chat-video-status" id="chat-video-status">در حال آماده‌سازی تماس تصویری...</div>
+                <div class="chat-video-note" id="chat-video-note">در حال آماده‌سازی تماس تصویری...</div>
+                <div class="chat-video-stage">
+                    <video class="chat-video-remote" id="chat-video-remote" autoplay playsinline></video>
+                    <canvas class="chat-video-remote-freeze" id="chat-video-remote-freeze" hidden aria-hidden="true"></canvas>
+                    <div class="chat-video-remote-placeholder" id="chat-video-remote-placeholder" hidden></div>
+                    <video class="chat-video-local" id="chat-video-local" autoplay playsinline muted></video>
+                </div>
+                <div class="chat-video-actions">
+                    <button type="button" class="chat-call-action is-answer" id="chat-video-answer" hidden>پاسخ</button>
+                    <button type="button" class="chat-call-action is-decline" id="chat-video-decline" hidden>رد تماس</button>
+                    <button type="button" class="chat-call-action is-hangup" id="chat-video-hangup" hidden>قطع تماس</button>
+                </div>
+            </div>
+        </div>
+    <?php endif; ?>
+    <?php if ($chatType === 'direct'): ?>
         <div class="chat-voice-modal" id="chat-voice-modal" hidden>
             <div class="chat-voice-modal-backdrop"></div>
             <div class="chat-voice-modal-dialog" role="dialog" aria-modal="true" aria-label="ضبط پیام صوتی">
@@ -675,8 +717,13 @@ window.CHAT_VOICE_MAX_BYTES = <?=json_encode(APP_VOICE_UPLOAD_MAX_BYTES)?>;
 window.CHAT_VOICE_MAX_DURATION_SECONDS = <?=json_encode(APP_VOICE_MAX_DURATION_SECONDS)?>;
 window.CHAT_VOICE_RECORDING_BITS_PER_SECOND = <?=json_encode(APP_VOICE_RECORDING_BITS_PER_SECOND)?>;
 window.CHAT_ENABLE_VOICE_CALLS = <?=json_encode($chatType === 'direct')?>;
+window.CHAT_ENABLE_VIDEO_CALLS = <?=json_encode($chatType === 'direct')?>;
+window.CHAT_WEBRTC_ICE_SERVERS = <?=json_encode(app_webrtc_ice_servers(), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
+window.CHAT_WEBRTC_HAS_TURN = <?=json_encode(app_webrtc_has_turn_server())?>;
 window.CHAT_CALL_AUDIO_MAX_BYTES = <?=json_encode(APP_CALL_AUDIO_MAX_BYTES)?>;
 window.CHAT_CALL_AUDIO_MAX_DURATION_SECONDS = <?=json_encode(APP_CALL_AUDIO_MAX_DURATION_SECONDS)?>;
+window.CHAT_CALL_VIDEO_MAX_BYTES = <?=json_encode(APP_CALL_VIDEO_MAX_BYTES)?>;
+window.CHAT_CALL_VIDEO_MAX_DURATION_SECONDS = <?=json_encode(APP_CALL_VIDEO_MAX_DURATION_SECONDS)?>;
 window.THREAD_LAST_READ_BEFORE_OPEN = <?=json_encode($threadLastReadBeforeOpen)?>;
 window.CHAT_AUTO_ANSWER_SESSION_ID = <?=json_encode($autoAnswerCallSessionId, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
 window.CURRENT_USER_CRYPTO = <?=json_encode([

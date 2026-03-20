@@ -8,6 +8,7 @@ $users = app_users();
 app_close_session_readonly();
 app_cleanup_expired_uploads_if_due();
 app_cleanup_expired_call_audio_if_due();
+app_cleanup_expired_call_video_if_due();
 
 function app_send_wants_json_response() {
     return (string) ($_POST['response_format'] ?? '') === 'json';
@@ -106,6 +107,15 @@ function app_validate_call_description($description, $expectedType = '') {
     ];
 }
 
+function app_normalize_call_media_mode($value) {
+    $value = strtolower(trim((string) $value));
+    if ($value === '') {
+        return 'voice_relay';
+    }
+
+    return in_array($value, ['voice_relay', 'video_webrtc', 'video_relay'], true) ? $value : '';
+}
+
 function app_normalize_call_state($state, $chatPair) {
     if (!is_array($state) || !is_array($chatPair) || count($chatPair) !== 2) {
         return null;
@@ -122,6 +132,7 @@ function app_normalize_call_state($state, $chatPair) {
     $initiator = normalize_email($state['initiator'] ?? '');
     $recipient = normalize_email($state['recipient'] ?? '');
     $status = strtolower(trim((string) ($state['status'] ?? '')));
+    $mediaMode = app_normalize_call_media_mode($state['media_mode'] ?? '');
     $offer = app_validate_call_description($state['offer'] ?? null, 'offer');
     $answer = app_validate_call_description($state['answer'] ?? null, 'answer');
     $createdAt = max(0, (int) ($state['created_at'] ?? 0));
@@ -141,6 +152,7 @@ function app_normalize_call_state($state, $chatPair) {
         !in_array($initiator, $participants, true) ||
         !in_array($recipient, $participants, true) ||
         !in_array($status, $validStatuses, true) ||
+        $mediaMode === '' ||
         $offer === null ||
         $createdAt <= 0 ||
         !in_array($endReason, $validEndReasons, true)
@@ -174,6 +186,7 @@ function app_normalize_call_state($state, $chatPair) {
         'initiator' => $initiator,
         'recipient' => $recipient,
         'status' => $status,
+        'media_mode' => $mediaMode,
         'offer' => $offer,
         'answer' => $answer,
         'created_at' => $createdAt,
@@ -217,6 +230,7 @@ function app_call_public_payload($state) {
         'initiator' => $state['initiator'],
         'recipient' => $state['recipient'],
         'status' => $state['status'],
+        'media_mode' => $state['media_mode'],
         'offer' => $state['offer'],
         'answer' => $state['answer'],
         'created_at' => $state['created_at'],
@@ -301,6 +315,20 @@ function app_call_audio_chunk_id($value) {
 
 function app_call_audio_cleanup_session($sessionId) {
     $directory = app_call_audio_directory_path($sessionId);
+    if ($directory === '' || !is_dir($directory)) {
+        return;
+    }
+
+    foreach (glob($directory . '/*') ?: [] as $path) {
+        if (is_file($path)) {
+            @unlink($path);
+        }
+    }
+    @rmdir($directory);
+}
+
+function app_call_video_cleanup_session($sessionId) {
+    $directory = app_call_video_directory_path($sessionId);
     if ($directory === '' || !is_dir($directory)) {
         return;
     }
@@ -453,7 +481,12 @@ function app_call_audio_chunks_for_reader($chatPair, $sessionId, $readerEmail, $
     }
 
     $callState = app_read_call_state($chatPair);
-    if (!is_array($callState) || $callState['session_id'] !== $sessionId || !in_array($readerEmail, $callState['participants'], true)) {
+    if (
+        !is_array($callState)
+        || $callState['session_id'] !== $sessionId
+        || !in_array($readerEmail, $callState['participants'], true)
+        || ($callState['media_mode'] ?? 'voice_relay') !== 'voice_relay'
+    ) {
         return [];
     }
 
@@ -487,6 +520,219 @@ function app_call_audio_chunks_for_reader($chatPair, $sessionId, $readerEmail, $
                 'cid' => $cidValue,
                 'session_id' => $sessionId,
                 'chunk_id' => app_call_audio_chunk_id($chunk['id'] ?? ''),
+            ]),
+        ];
+    }
+
+    usort($chunks, function ($left, $right) {
+        return ((int) ($left['seq'] ?? 0)) <=> ((int) ($right['seq'] ?? 0));
+    });
+
+    return $chunks;
+}
+
+function app_call_video_cleanup_stamp_path() {
+    return APP_STORAGE_DIR . '/.call-video-cleanup.json';
+}
+
+function app_call_video_directory_path($sessionId) {
+    $sessionId = app_normalize_call_session_id($sessionId);
+    if ($sessionId === '') {
+        return '';
+    }
+
+    ensure_directory(APP_CALL_VIDEO_DIR);
+    return APP_CALL_VIDEO_DIR . '/' . $sessionId;
+}
+
+function app_call_video_manifest_path($sessionId) {
+    $directory = app_call_video_directory_path($sessionId);
+    return $directory === '' ? '' : ($directory . '/manifest.json');
+}
+
+function app_call_video_chunk_id($value) {
+    return app_normalize_upload_token($value);
+}
+
+function app_cleanup_expired_call_video_if_due() {
+    ensure_directory(APP_CALL_VIDEO_DIR);
+
+    $stampPath = app_call_video_cleanup_stamp_path();
+    $stamp = json_read_file($stampPath, ['last_run' => 0]);
+    $lastRun = max(0, (int) ($stamp['last_run'] ?? 0));
+    $now = time();
+    if (($now - $lastRun) < APP_UPLOAD_CLEANUP_INTERVAL) {
+        return;
+    }
+
+    $ttlCutoff = $now - APP_CALL_VIDEO_TTL_SECONDS;
+    foreach (glob(APP_CALL_VIDEO_DIR . '/*') ?: [] as $path) {
+        if (!is_dir($path)) {
+            continue;
+        }
+
+        $modifiedAt = @filemtime($path);
+        if ($modifiedAt !== false && $modifiedAt <= $ttlCutoff) {
+            foreach (glob($path . '/*') ?: [] as $item) {
+                if (is_file($item)) {
+                    @unlink($item);
+                }
+            }
+            @rmdir($path);
+        }
+    }
+
+    json_write_file($stampPath, ['last_run' => $now]);
+}
+
+function app_call_video_store_chunk($file, $sessionId, $senderEmail, $durationMs) {
+    $sessionId = app_normalize_call_session_id($sessionId);
+    $senderEmail = normalize_email($senderEmail);
+    $durationMs = max(0, (int) $durationMs);
+    if (!is_array($file) || $sessionId === '' || $senderEmail === '') {
+        return null;
+    }
+
+    $error = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+    if ($error === UPLOAD_ERR_NO_FILE) {
+        return null;
+    }
+    if ($error !== UPLOAD_ERR_OK) {
+        throw new RuntimeException('آپلود ویدیوی تماس انجام نشد.');
+    }
+
+    $size = max(0, (int) ($file['size'] ?? 0));
+    if ($size <= 0 || $size > APP_CALL_VIDEO_MAX_BYTES) {
+        throw new RuntimeException('حجم ویدیوی تماس بیشتر از حد مجاز است.');
+    }
+
+    if ($durationMs <= 0 || $durationMs > (APP_CALL_VIDEO_MAX_DURATION_SECONDS * 1000)) {
+        throw new RuntimeException('مدت ویدیوی تماس معتبر نیست.');
+    }
+
+    $tmpName = (string) ($file['tmp_name'] ?? '');
+    if ($tmpName === '' || !is_uploaded_file($tmpName)) {
+        throw new RuntimeException('فایل ویدیوی تماس معتبر نیست.');
+    }
+
+    $allowedTypes = app_allowed_video_upload_types();
+    $mime = app_resolve_uploaded_mime($file, $allowedTypes);
+    if ($mime === '') {
+        throw new RuntimeException('فرمت ویدیوی تماس پشتیبانی نمی‌شود.');
+    }
+
+    $directory = app_call_video_directory_path($sessionId);
+    if ($directory === '') {
+        throw new RuntimeException('نشست تماس معتبر نیست.');
+    }
+    ensure_directory($directory);
+
+    $chunkId = bin2hex(random_bytes(16));
+    $ext = $allowedTypes[$mime];
+    $path = $directory . '/' . $chunkId . '.' . $ext;
+    if (!move_uploaded_file($tmpName, $path)) {
+        throw new RuntimeException('ذخیره ویدیوی تماس انجام نشد.');
+    }
+
+    @chmod($path, 0600);
+
+    $storedSize = @filesize($path);
+    if ($storedSize === false || $storedSize <= 0 || $storedSize > APP_CALL_VIDEO_MAX_BYTES) {
+        @unlink($path);
+        throw new RuntimeException('ذخیره ویدیوی تماس انجام نشد.');
+    }
+
+    $manifestPath = app_call_video_manifest_path($sessionId);
+    $chunkRow = null;
+    json_update_file($manifestPath, ['next_seq' => 1, 'chunks' => []], function ($manifest) use ($senderEmail, $mime, $ext, $storedSize, $durationMs, $chunkId, &$chunkRow) {
+        $manifest = is_array($manifest) ? $manifest : ['next_seq' => 1, 'chunks' => []];
+        $nextSeq = max(1, (int) ($manifest['next_seq'] ?? 1));
+        $createdAt = time();
+        $chunkRow = [
+            'id' => $chunkId,
+            'seq' => $nextSeq,
+            'from' => $senderEmail,
+            'mime' => $mime,
+            'ext' => $ext,
+            'size' => (int) $storedSize,
+            'duration_ms' => $durationMs,
+            'created_at' => $createdAt,
+        ];
+        $chunks = is_array($manifest['chunks'] ?? null) ? $manifest['chunks'] : [];
+        $chunks[] = $chunkRow;
+        $manifest['chunks'] = array_values(array_filter($chunks, function ($chunk) use ($createdAt) {
+            return max(0, (int) ($chunk['created_at'] ?? 0)) >= ($createdAt - APP_CALL_VIDEO_TTL_SECONDS);
+        }));
+        $manifest['next_seq'] = $nextSeq + 1;
+        return $manifest;
+    });
+
+    return $chunkRow;
+}
+
+function app_call_video_chunk_stream_path($sessionId, $chunk) {
+    $sessionId = app_normalize_call_session_id($sessionId);
+    if ($sessionId === '' || !is_array($chunk)) {
+        return '';
+    }
+
+    $chunkId = app_call_video_chunk_id($chunk['id'] ?? '');
+    $ext = strtolower(trim((string) ($chunk['ext'] ?? '')));
+    if ($chunkId === '' || $ext === '') {
+        return '';
+    }
+
+    return app_call_video_directory_path($sessionId) . '/' . $chunkId . '.' . $ext;
+}
+
+function app_call_video_chunks_for_reader($chatPair, $sessionId, $readerEmail, $afterSeq, $cidValue) {
+    $readerEmail = normalize_email($readerEmail);
+    $sessionId = app_normalize_call_session_id($sessionId);
+    $afterSeq = max(0, (int) $afterSeq);
+    if ($readerEmail === '' || $sessionId === '') {
+        return [];
+    }
+
+    $callState = app_read_call_state($chatPair);
+    if (
+        !is_array($callState)
+        || $callState['session_id'] !== $sessionId
+        || !in_array($readerEmail, $callState['participants'], true)
+        || ($callState['media_mode'] ?? 'voice_relay') !== 'video_relay'
+    ) {
+        return [];
+    }
+
+    $manifestPath = app_call_video_manifest_path($sessionId);
+    $manifest = json_read_file($manifestPath, ['chunks' => []]);
+    $chunks = [];
+    foreach (($manifest['chunks'] ?? []) as $chunk) {
+        if (!is_array($chunk)) {
+            continue;
+        }
+        $seq = max(0, (int) ($chunk['seq'] ?? 0));
+        $sender = normalize_email($chunk['from'] ?? '');
+        $createdAt = max(0, (int) ($chunk['created_at'] ?? 0));
+        if ($seq <= $afterSeq || $sender === '' || $sender === $readerEmail || $createdAt <= 0 || (time() - $createdAt) > APP_CALL_VIDEO_TTL_SECONDS) {
+            continue;
+        }
+
+        $path = app_call_video_chunk_stream_path($sessionId, $chunk);
+        if ($path === '' || !is_file($path)) {
+            continue;
+        }
+
+        $chunks[] = [
+            'id' => app_call_video_chunk_id($chunk['id'] ?? ''),
+            'seq' => $seq,
+            'from' => $sender,
+            'mime' => (string) ($chunk['mime'] ?? 'video/webm'),
+            'duration_ms' => max(0, (int) ($chunk['duration_ms'] ?? 0)),
+            'stream_url' => app_url('api', [
+                'action' => 'call_video_stream',
+                'cid' => $cidValue,
+                'session_id' => $sessionId,
+                'chunk_id' => app_call_video_chunk_id($chunk['id'] ?? ''),
             ]),
         ];
     }
@@ -1409,7 +1655,8 @@ if ($action === 'call_start') {
     }
 
     $offer = app_validate_call_description(app_json_decode_object($_POST['offer'] ?? ''), 'offer');
-    if ($offer === null) {
+    $mediaMode = app_normalize_call_media_mode($_POST['media_mode'] ?? '');
+    if ($offer === null || $mediaMode === '') {
         http_response_code(400);
         echo json_encode(['ok' => false, 'error' => 'OFFER']);
         exit;
@@ -1420,7 +1667,7 @@ if ($action === 'call_start') {
     $createdCall = null;
     $errorCode = '';
 
-    json_update_file($path, [], function ($storedState) use ($chatPair, $myEmail, $otherEmail, $offer, &$createdCall, &$errorCode) {
+    json_update_file($path, [], function ($storedState) use ($chatPair, $myEmail, $otherEmail, $offer, $mediaMode, &$createdCall, &$errorCode) {
         $normalizedState = app_normalize_call_state($storedState, $chatPair);
         if ($normalizedState !== null && in_array($normalizedState['status'], ['ringing', 'active'], true)) {
             $errorCode = 'BUSY';
@@ -1434,6 +1681,7 @@ if ($action === 'call_start') {
             'initiator' => $myEmail,
             'recipient' => $otherEmail,
             'status' => 'ringing',
+            'media_mode' => $mediaMode,
             'offer' => $offer,
             'answer' => null,
             'created_at' => $timestamp,
@@ -1583,6 +1831,11 @@ if ($action === 'call_decline' || $action === 'call_end') {
         exit;
     }
 
+    if (is_array($updatedCall) && in_array($updatedCall['status'] ?? '', ['declined', 'ended'], true)) {
+        app_call_audio_cleanup_session($sessionId);
+        app_call_video_cleanup_session($sessionId);
+    }
+
     echo json_encode([
         'ok' => true,
         'call' => app_call_public_payload($updatedCall),
@@ -1615,7 +1868,12 @@ if ($action === 'call_audio_push') {
     }
 
     $callState = app_read_call_state($chatPair);
-    if (!is_array($callState) || $callState['session_id'] !== $sessionId || $callState['status'] !== 'active') {
+    if (
+        !is_array($callState)
+        || $callState['session_id'] !== $sessionId
+        || $callState['status'] !== 'active'
+        || ($callState['media_mode'] ?? 'voice_relay') !== 'voice_relay'
+    ) {
         http_response_code(409);
         echo json_encode(['ok' => false, 'error' => 'STATE']);
         exit;
@@ -1708,7 +1966,12 @@ if ($action === 'call_audio_stream') {
     }
 
     $callState = app_read_call_state($chatPair);
-    if (!is_array($callState) || $callState['session_id'] !== $sessionId || !in_array($myEmail, $callState['participants'], true)) {
+    if (
+        !is_array($callState)
+        || $callState['session_id'] !== $sessionId
+        || !in_array($myEmail, $callState['participants'], true)
+        || ($callState['media_mode'] ?? 'voice_relay') !== 'voice_relay'
+    ) {
         http_response_code(403);
         exit('DENIED');
     }
@@ -1732,6 +1995,173 @@ if ($action === 'call_audio_stream') {
     if ($path === '' || !is_file($path)) {
         http_response_code(404);
         exit('VOICE');
+    }
+
+    app_send_security_headers();
+    app_send_no_cache_headers();
+    if (!headers_sent()) {
+        header('Content-Type: ' . ((string) ($targetChunk['mime'] ?? 'application/octet-stream')));
+        header('Content-Length: ' . filesize($path));
+        header('Cache-Control: private, no-store, max-age=0');
+        header('Cross-Origin-Resource-Policy: same-origin');
+        header('Content-Disposition: inline');
+    }
+    readfile($path);
+    exit;
+}
+
+if ($action === 'call_video_push') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        echo json_encode(['ok' => false]);
+        exit;
+    }
+
+    verify_csrf_or_abort($_POST['csrf_token'] ?? '');
+
+    $chatPair = normalize_chat_pair_from_cid($_POST['cid'] ?? '');
+    $sessionId = app_normalize_call_session_id($_POST['session_id'] ?? '');
+    if ($chatPair === null || !in_array($myEmail, $chatPair, true) || $sessionId === '') {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'error' => 'REQUEST']);
+        exit;
+    }
+
+    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+        http_response_code(404);
+        echo json_encode(['ok' => false, 'error' => 'CHAT']);
+        exit;
+    }
+
+    $callState = app_read_call_state($chatPair);
+    if (
+        !is_array($callState)
+        || $callState['session_id'] !== $sessionId
+        || $callState['status'] !== 'active'
+        || ($callState['media_mode'] ?? 'voice_relay') !== 'video_relay'
+    ) {
+        http_response_code(409);
+        echo json_encode(['ok' => false, 'error' => 'STATE']);
+        exit;
+    }
+
+    try {
+        $chunk = app_call_video_store_chunk(
+            $_FILES['video'] ?? null,
+            $sessionId,
+            $myEmail,
+            max(0, (int) ($_POST['video_duration_ms'] ?? 0))
+        );
+    } catch (RuntimeException $exception) {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'error' => $exception->getMessage()], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    if (!is_array($chunk)) {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'error' => 'VIDEO']);
+        exit;
+    }
+
+    echo json_encode([
+        'ok' => true,
+        'chunk' => [
+            'id' => $chunk['id'],
+            'seq' => max(0, (int) ($chunk['seq'] ?? 0)),
+        ],
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+if ($action === 'call_video_fetch') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        http_response_code(405);
+        echo json_encode(['ok' => false, 'chunks' => []]);
+        exit;
+    }
+
+    $chatPair = normalize_chat_pair_from_cid($_GET['cid'] ?? '');
+    $sessionId = app_normalize_call_session_id($_GET['session_id'] ?? '');
+    if ($chatPair === null || !in_array($myEmail, $chatPair, true) || $sessionId === '') {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'chunks' => []]);
+        exit;
+    }
+
+    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+        http_response_code(404);
+        echo json_encode(['ok' => false, 'chunks' => []]);
+        exit;
+    }
+
+    $cidValue = trim((string) ($_GET['cid'] ?? ''));
+    $chunks = app_call_video_chunks_for_reader(
+        $chatPair,
+        $sessionId,
+        $myEmail,
+        max(0, (int) ($_GET['after_seq'] ?? 0)),
+        $cidValue
+    );
+
+    echo json_encode([
+        'ok' => true,
+        'chunks' => $chunks,
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+if ($action === 'call_video_stream') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        http_response_code(405);
+        exit('METHOD');
+    }
+
+    $chatPair = normalize_chat_pair_from_cid($_GET['cid'] ?? '');
+    $sessionId = app_normalize_call_session_id($_GET['session_id'] ?? '');
+    $chunkId = app_call_video_chunk_id($_GET['chunk_id'] ?? '');
+    if ($chatPair === null || !in_array($myEmail, $chatPair, true) || $sessionId === '' || $chunkId === '') {
+        http_response_code(400);
+        exit('REQUEST');
+    }
+
+    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+        http_response_code(404);
+        exit('CHAT');
+    }
+
+    $callState = app_read_call_state($chatPair);
+    if (
+        !is_array($callState)
+        || $callState['session_id'] !== $sessionId
+        || !in_array($myEmail, $callState['participants'], true)
+        || ($callState['media_mode'] ?? 'voice_relay') !== 'video_relay'
+    ) {
+        http_response_code(403);
+        exit('DENIED');
+    }
+
+    $manifestPath = app_call_video_manifest_path($sessionId);
+    $manifest = json_read_file($manifestPath, ['chunks' => []]);
+    $targetChunk = null;
+    foreach (($manifest['chunks'] ?? []) as $chunk) {
+        if (app_call_video_chunk_id($chunk['id'] ?? '') === $chunkId) {
+            $targetChunk = is_array($chunk) ? $chunk : null;
+            break;
+        }
+    }
+
+    if (!is_array($targetChunk)) {
+        http_response_code(404);
+        exit('VIDEO');
+    }
+
+    $path = app_call_video_chunk_stream_path($sessionId, $targetChunk);
+    if ($path === '' || !is_file($path)) {
+        http_response_code(404);
+        exit('VIDEO');
     }
 
     app_send_security_headers();

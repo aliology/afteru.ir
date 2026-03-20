@@ -19,6 +19,7 @@ define('APP_GROUP_IMAGE_DIR', APP_STORAGE_DIR . '/group-profiles');
 define('APP_SITE_NOTICE_ADMIN_AVATAR_FILE', '4e2f08166937d9e2ae7afc9c34ac1174.jpg');
 define('APP_VOICE_DIR', APP_STORAGE_DIR . '/voices');
 define('APP_CALL_AUDIO_DIR', APP_STORAGE_DIR . '/call-audio');
+define('APP_CALL_VIDEO_DIR', APP_STORAGE_DIR . '/call-video');
 define('APP_IMAGE_UPLOAD_MAX_BYTES', 5242880);
 define('APP_VIDEO_UPLOAD_MAX_BYTES', 52428800);
 define('APP_ELEVATED_MEDIA_UPLOAD_MULTIPLIER', 5);
@@ -42,6 +43,9 @@ define('APP_VOICE_RECORDING_BITS_PER_SECOND', 24000);
 define('APP_CALL_AUDIO_MAX_BYTES', 1572864);
 define('APP_CALL_AUDIO_MAX_DURATION_SECONDS', 20);
 define('APP_CALL_AUDIO_TTL_SECONDS', 1800);
+define('APP_CALL_VIDEO_MAX_BYTES', 3145728);
+define('APP_CALL_VIDEO_MAX_DURATION_SECONDS', 4);
+define('APP_CALL_VIDEO_TTL_SECONDS', 1800);
 define('APP_JSON_STORAGE_FLAGS', JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
 function app_is_https() {
@@ -158,7 +162,7 @@ function app_send_security_headers() {
     header('X-Frame-Options: DENY');
     header('X-Content-Type-Options: nosniff');
     header('Referrer-Policy: same-origin');
-    header("Permissions-Policy: camera=(), microphone=(self), geolocation=()");
+    header("Permissions-Policy: camera=(self), microphone=(self), geolocation=()");
 
     header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'");
 
@@ -174,6 +178,139 @@ function app_send_no_cache_headers() {
 
     header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
     header('Pragma: no-cache');
+}
+
+function app_webrtc_default_ice_servers() {
+    return [
+        [
+            'urls' => [
+                'stun:stun.l.google.com:19302',
+                'stun:stun1.l.google.com:19302',
+            ],
+        ],
+    ];
+}
+
+function app_parse_webrtc_ice_servers($value) {
+    if (!is_string($value) || trim($value) === '') {
+        return [];
+    }
+
+    $decoded = json_decode($value, true);
+    if (!is_array($decoded)) {
+        return [];
+    }
+
+    $servers = [];
+    foreach ($decoded as $server) {
+        if (!is_array($server)) {
+            continue;
+        }
+
+        $urls = $server['urls'] ?? [];
+        if (is_string($urls)) {
+            $urls = [trim($urls)];
+        }
+        if (!is_array($urls)) {
+            continue;
+        }
+
+        $normalizedUrls = array_values(array_filter(array_map(function ($url) {
+            return trim((string) $url);
+        }, $urls), function ($url) {
+            return $url !== '';
+        }));
+
+        if (empty($normalizedUrls)) {
+            continue;
+        }
+
+        $normalizedServer = [
+            'urls' => $normalizedUrls,
+        ];
+
+        $username = trim((string) ($server['username'] ?? ''));
+        $credential = trim((string) ($server['credential'] ?? ''));
+        if ($username !== '') {
+            $normalizedServer['username'] = $username;
+        }
+        if ($credential !== '') {
+            $normalizedServer['credential'] = $credential;
+        }
+
+        $servers[] = $normalizedServer;
+    }
+
+    return $servers;
+}
+
+function app_split_ice_url_list($value) {
+    $value = trim((string) $value);
+    if ($value === '') {
+        return [];
+    }
+
+    $parts = preg_split('/[\s,]+/', $value) ?: [];
+    return array_values(array_filter(array_map('trim', $parts), function ($part) {
+        return $part !== '';
+    }));
+}
+
+function app_webrtc_ice_servers() {
+    static $servers = null;
+    if ($servers !== null) {
+        return $servers;
+    }
+
+    $configured = app_parse_webrtc_ice_servers((string) getenv('CHAT_WEBRTC_ICE_SERVERS_JSON'));
+    if (!empty($configured)) {
+        $servers = $configured;
+        return $servers;
+    }
+
+    $servers = app_webrtc_default_ice_servers();
+
+    $stunUrls = app_split_ice_url_list((string) getenv('CHAT_STUN_URLS'));
+    if (!empty($stunUrls)) {
+        $servers[0]['urls'] = $stunUrls;
+    }
+
+    $turnUrls = app_split_ice_url_list((string) getenv('CHAT_TURN_URLS'));
+    if (!empty($turnUrls)) {
+        $turnServer = [
+            'urls' => $turnUrls,
+        ];
+
+        $turnUsername = trim((string) getenv('CHAT_TURN_USERNAME'));
+        $turnCredential = trim((string) getenv('CHAT_TURN_CREDENTIAL'));
+        if ($turnUsername !== '') {
+            $turnServer['username'] = $turnUsername;
+        }
+        if ($turnCredential !== '') {
+            $turnServer['credential'] = $turnCredential;
+        }
+
+        $servers[] = $turnServer;
+    }
+
+    return $servers;
+}
+
+function app_webrtc_has_turn_server() {
+    foreach (app_webrtc_ice_servers() as $server) {
+        $urls = $server['urls'] ?? [];
+        if (is_string($urls)) {
+            $urls = [$urls];
+        }
+        foreach ((array) $urls as $url) {
+            $normalizedUrl = strtolower(trim((string) $url));
+            if (strpos($normalizedUrl, 'turn:') === 0 || strpos($normalizedUrl, 'turns:') === 0) {
+                return true;
+            }
+        }
+    }
+
+    return false;
 }
 
 function app_send_json_headers() {
