@@ -502,6 +502,19 @@ document.addEventListener('DOMContentLoaded', function() {
         statusNode.classList.add(isSuccess ? 'success-message' : 'error-message');
     }
 
+    function nextPaint() {
+        return new Promise(function(resolve) {
+            if (typeof window.requestAnimationFrame === 'function') {
+                window.requestAnimationFrame(function() {
+                    resolve();
+                });
+                return;
+            }
+
+            window.setTimeout(resolve, 0);
+        });
+    }
+
     function refreshNotificationUi() {
         if (!window.SiteNotifications || !window.SiteNotifications.isSupported()) {
             setStatus('مرورگر شما از اعلان پشتیبانی نمی‌کند.', false);
@@ -510,21 +523,23 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
 
-        if (window.SiteNotifications.permission() === 'granted') {
+        var currentPermission = window.SiteNotifications.permission();
+
+        if (currentPermission === 'granted') {
             setStatus('اعلان مرورگر فعال است.', true);
             enableButton.disabled = true;
             testButton.disabled = false;
             return;
         }
 
-        if (window.SiteNotifications.permission() === 'denied') {
-            setStatus('مجوز اعلان در مرورگر رد شده است. آن را از تنظیمات مرورگر فعال کنید.', false);
-            enableButton.disabled = true;
+        if (currentPermission === 'denied') {
+            setStatus('اعلان هنوز فعال نیست. روی دکمه فعال‌سازی بزنید تا دوباره درخواست شود یا تنظیمات اعلان باز شود.', false);
+            enableButton.disabled = false;
             testButton.disabled = true;
             return;
         }
 
-        setStatus('مجوز اعلان هنوز داده نشده است.', false);
+        setStatus('اعلان هنوز فعال نشده است. روی دکمه فعال‌سازی بزنید تا مرورگر یا برنامه از شما اجازه بگیرد.', false);
         enableButton.disabled = false;
         testButton.disabled = true;
     }
@@ -536,8 +551,66 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         try {
-            await window.SiteNotifications.requestPermission();
-            await window.SiteNotifications.ensureServiceWorkerRegistration();
+            var beforePermission = window.SiteNotifications.permission();
+
+            if (beforePermission === 'granted') {
+                await window.SiteNotifications.ensureServiceWorkerRegistration();
+                refreshNotificationUi();
+                return;
+            }
+
+            setStatus('در حال درخواست مجوز اعلان...', false);
+            enableButton.disabled = true;
+            testButton.disabled = true;
+            await nextPaint();
+
+            if (beforePermission === 'denied') {
+                var openedBlockedSettings = false;
+                if (typeof window.SiteNotifications.openPermissionSettings === 'function') {
+                    openedBlockedSettings = !!window.SiteNotifications.openPermissionSettings();
+                }
+
+                if (openedBlockedSettings) {
+                    setStatus('تنظیمات اعلان باز شد. لطفاً اعلان‌های این برنامه را فعال کنید و سپس به همین صفحه برگردید.', false);
+                } else {
+                    setStatus('مجوز اعلان قبلاً مسدود شده است. آن را از تنظیمات مرورگر یا برنامه فعال کنید.', false);
+                }
+                enableButton.disabled = false;
+                testButton.disabled = true;
+                return;
+            }
+
+            var grantedPermission = await window.SiteNotifications.requestPermission();
+            var currentPermission = window.SiteNotifications.permission();
+            if (grantedPermission === 'granted') {
+                await window.SiteNotifications.ensureServiceWorkerRegistration();
+                refreshNotificationUi();
+                return;
+            }
+
+            var openedSettings = false;
+            if (currentPermission === 'denied' && typeof window.SiteNotifications.openPermissionSettings === 'function') {
+                openedSettings = !!window.SiteNotifications.openPermissionSettings();
+            }
+
+            if (openedSettings) {
+                setStatus('تنظیمات اعلان باز شد. لطفاً اعلان‌های این برنامه را فعال کنید و سپس به همین صفحه برگردید.', false);
+                enableButton.disabled = false;
+                testButton.disabled = true;
+                return;
+            }
+
+            if (currentPermission === 'denied') {
+                setStatus('مرورگر یا برنامه اجازه اعلان را مسدود کرده است. اگر پنجره مجوز نمایش داده نشد، باید اعلان‌های این سایت یا برنامه را از تنظیمات فعال کنید.', false);
+                enableButton.disabled = false;
+                testButton.disabled = true;
+                return;
+            }
+
+            setStatus('درخواست مجوز اعلان ارسال شد. اگر پنجره مجوز باز نشد، مرورگر شما این درخواست را نمایش نداد یا قبلاً آن را مسدود کرده است.', false);
+            enableButton.disabled = false;
+            testButton.disabled = true;
+            return;
         } catch (error) {
         }
 

@@ -10,6 +10,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
@@ -17,6 +18,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.Settings;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceResponse;
 import android.view.View;
@@ -53,6 +55,8 @@ import java.util.Locale;
 public class MainActivity extends AppCompatActivity {
     private static final String NOTIFICATION_CHANNEL_ID = "messages";
     private static final String EXTRA_NOTIFICATION_URL = "notification_url";
+    private static final String APP_PREFS = "afteru_prefs";
+    private static final String PREF_NOTIFICATION_PERMISSION_REQUESTED = "notification_permission_requested";
     private WebView webView;
     private LinearLayout errorContainer;
     private Button retryButton;
@@ -124,8 +128,21 @@ public class MainActivity extends AppCompatActivity {
         }
 
         if (notificationPermissionLauncher != null) {
+            markNotificationPermissionRequested();
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
         }
+    }
+
+    private SharedPreferences appPreferences() {
+        return getSharedPreferences(APP_PREFS, Context.MODE_PRIVATE);
+    }
+
+    private boolean wasNotificationPermissionRequested() {
+        return appPreferences().getBoolean(PREF_NOTIFICATION_PERMISSION_REQUESTED, false);
+    }
+
+    private void markNotificationPermissionRequested() {
+        appPreferences().edit().putBoolean(PREF_NOTIFICATION_PERMISSION_REQUESTED, true).apply();
     }
 
     private String notificationPermissionState() {
@@ -137,11 +154,42 @@ public class MainActivity extends AppCompatActivity {
             return "granted";
         }
 
+        if (!wasNotificationPermissionRequested()) {
+            return "default";
+        }
+
         if (shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
             return "default";
         }
 
-        return "default";
+        return "denied";
+    }
+
+    private void openAppNotificationSettings() {
+        Intent intent;
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+        } else {
+            intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            intent.setData(Uri.fromParts("package", getPackageName(), null));
+        }
+
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+
+        try {
+            startActivity(intent);
+        } catch (Exception ignored) {
+            Intent fallbackIntent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            fallbackIntent.setData(Uri.fromParts("package", getPackageName(), null));
+            fallbackIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+
+            try {
+                startActivity(fallbackIntent);
+            } catch (Exception ignoredAgain) {
+            }
+        }
     }
 
     private void createNotificationChannelIfNeeded() {
@@ -256,6 +304,11 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public void requestNotificationPermission() {
             runOnUiThread(MainActivity.this::requestNotificationPermissionIfNeeded);
+        }
+
+        @JavascriptInterface
+        public void openNotificationSettings() {
+            runOnUiThread(MainActivity.this::openAppNotificationSettings);
         }
 
         @JavascriptInterface

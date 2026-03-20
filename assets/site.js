@@ -100,6 +100,8 @@ window.SitePerformance = (function() {
 
 window.SiteNotifications = (function() {
     let serviceWorkerRegistrationPromise = null;
+    const NATIVE_PERMISSION_WAIT_MS = 3200;
+    const NATIVE_PERMISSION_POLL_MS = 160;
 
     function nativeBridge() {
         if (typeof window === 'undefined') {
@@ -116,6 +118,12 @@ window.SiteNotifications = (function() {
 
     function isSupported() {
         return !!nativeBridge() || (typeof window !== 'undefined' && 'Notification' in window);
+    }
+
+    function wait(ms) {
+        return new Promise(function(resolve) {
+            window.setTimeout(resolve, ms);
+        });
     }
 
     function permission() {
@@ -162,23 +170,67 @@ window.SiteNotifications = (function() {
 
         const bridge = nativeBridge();
         if (bridge && typeof bridge.requestNotificationPermission === 'function') {
+            const initialPermission = permission();
+
+            if (initialPermission === 'granted' || initialPermission === 'denied') {
+                return initialPermission;
+            }
+
             try {
                 bridge.requestNotificationPermission();
             } catch (error) {
             }
 
+            const deadline = Date.now() + NATIVE_PERMISSION_WAIT_MS;
+            let latestPermission = initialPermission;
+
+            while (Date.now() < deadline) {
+                latestPermission = permission();
+                if (latestPermission === 'granted') {
+                    return latestPermission;
+                }
+
+                await wait(NATIVE_PERMISSION_POLL_MS);
+            }
+
             return permission();
         }
 
-        if (Notification.permission !== 'default') {
-            return Notification.permission;
+        if (typeof Notification === 'undefined' || typeof Notification.requestPermission !== 'function') {
+            return permission();
         }
 
         try {
+            if (Notification.requestPermission.length > 0) {
+                return await new Promise(function(resolve) {
+                    try {
+                        Notification.requestPermission(function(result) {
+                            resolve(String(result || Notification.permission || 'default'));
+                        });
+                    } catch (callbackError) {
+                        resolve(String(Notification.permission || 'default'));
+                    }
+                });
+            }
+
             return await Notification.requestPermission();
         } catch (error) {
             return Notification.permission || 'default';
         }
+    }
+
+    function openPermissionSettings() {
+        const bridge = nativeBridge();
+        if (bridge && typeof bridge.openNotificationSettings === 'function') {
+            try {
+                bridge.openNotificationSettings();
+                return true;
+            } catch (error) {
+                return false;
+            }
+        }
+
+        return false;
     }
 
     async function showNotification(title, options) {
@@ -240,6 +292,7 @@ window.SiteNotifications = (function() {
         isSupported: isSupported,
         permission: permission,
         requestPermission: requestPermission,
+        openPermissionSettings: openPermissionSettings,
         ensureServiceWorkerRegistration: ensureServiceWorkerRegistration,
         showNotification: showNotification,
     };
