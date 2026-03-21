@@ -473,12 +473,13 @@ function app_video_upload_allowed_emails() {
         'vakiliyanmaryam@gmail.com', /* Mahsa */
         'ssd.ghf@yahoo.com', /* Laleh */
         'zahraimanikolouri1404@gmail.com', /* Zahra */
+        'abasgholikhan@gmail.com', /* Zahra */
         'leilaimani665@gmail.com', /* Zahra */
         'saraimani@gmail.com', /* Zahra */
         'amirreza.yazdani1384@gmail.com', /* Zahra */
         'Abasgholikhan@gmail.com', /* Zahra */
-        'efarmanbar@gmail.com',
-        'n30farmanbar@gmail.com',
+        'efarmanbar@gmail.com', /* Ely */
+        'n30farmanbar@gmail.com', /* Ely */
     ];
 }
 
