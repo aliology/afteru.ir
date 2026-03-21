@@ -76,6 +76,25 @@ location ^~ /storage/ {
 |---|---|
 | `CHAT_STORAGE_DIR` | Absolute path to the storage directory (default: `<app-root>/storage`) |
 
+## Automated users backup
+
+The app can create a ZIP backup of `storage/users.json` every 3 hours. Backup archives are written into the same directory as `users.json`, for example:
+
+- `storage/users-backup-20260321-120000.zip`
+
+There are two ways to trigger it:
+
+1. Opportunistically from normal app traffic. `api.php` now checks whether a backup is due and creates it if needed.
+2. From cron, which is more reliable when the site has low traffic.
+
+Example cron entry:
+
+```cron
+0 */3 * * * /usr/bin/php /path/to/your/app/cron_users_backup.php >/dev/null 2>&1
+```
+
+The helper only backs up `users.json`, and it skips creating another ZIP until 3 hours have passed since the last successful backup.
+
 ## Security notes
 
 - There is no email verification. Anyone who knows a user's email can register before them and claim the account. Only deploy this for a closed group of known users.

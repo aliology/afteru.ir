@@ -48,6 +48,7 @@ define('APP_CALL_VIDEO_MAX_BYTES', 3145728);
 define('APP_CALL_VIDEO_MAX_DURATION_SECONDS', 4);
 define('APP_CALL_VIDEO_TTL_SECONDS', 1800);
 define('APP_JSON_STORAGE_FLAGS', JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+define('APP_USERS_ZIP_BACKUP_INTERVAL', 10800);
 
 function app_users_file_log_path() {
     return APP_STORAGE_DIR . '/logs/users-file-events.log';
@@ -89,6 +90,126 @@ function app_backup_users_file($path) {
     $backupPath = app_users_file_backup_dir() . '/users-' . date('Ymd-His') . '-' . substr(bin2hex(random_bytes(4)), 0, 8) . '.json';
     copy($path, $backupPath);
     app_log_users_file_event('backup-created', ['backup_path' => $backupPath]);
+}
+
+function app_users_zip_backup_dir() {
+    return dirname(APP_USERS_FILE);
+}
+
+function app_users_zip_backup_stamp_path() {
+    return APP_STORAGE_DIR . '/.users-zip-backup.json';
+}
+
+function app_users_zip_backup_lock_path() {
+    return APP_STORAGE_DIR . '/.users-zip-backup.lock';
+}
+
+function app_users_zip_backup_path($timestamp, $suffix = '') {
+    $timestamp = max(0, (int) $timestamp);
+    $suffix = trim((string) $suffix);
+    $filename = 'users-backup-' . date('Ymd-His', $timestamp);
+    if ($suffix !== '') {
+        $filename .= '-' . preg_replace('/[^a-z0-9_-]/i', '', $suffix);
+    }
+
+    return app_users_zip_backup_dir() . '/' . $filename . '.zip';
+}
+
+function app_write_users_zip_backup_archive($sourcePath, $zipPath) {
+    $sourcePath = (string) $sourcePath;
+    $zipPath = (string) $zipPath;
+    if ($sourcePath === '' || $zipPath === '' || !is_file($sourcePath)) {
+        return false;
+    }
+
+    if (class_exists('ZipArchive')) {
+        $zip = new ZipArchive();
+        $opened = $zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+        if ($opened === true) {
+            $added = $zip->addFile($sourcePath, basename($sourcePath));
+            $closed = $zip->close();
+            if ($added && $closed && is_file($zipPath) && filesize($zipPath) > 0) {
+                return true;
+            }
+        }
+
+        if (is_file($zipPath)) {
+            @unlink($zipPath);
+        }
+    }
+
+    $output = '';
+    $exitCode = app_run_process(['zip', '-j', '-q', $zipPath, $sourcePath], $output);
+    if ($exitCode === 0 && is_file($zipPath) && filesize($zipPath) > 0) {
+        return true;
+    }
+
+    if (is_file($zipPath)) {
+        @unlink($zipPath);
+    }
+
+    return false;
+}
+
+function app_create_users_zip_backup($force = false) {
+    $sourcePath = APP_USERS_FILE;
+    if (!is_file($sourcePath)) {
+        return '';
+    }
+
+    ensure_directory(app_users_zip_backup_dir());
+    $lockHandle = fopen(app_users_zip_backup_lock_path(), 'c+');
+    if ($lockHandle === false) {
+        throw new RuntimeException('Unable to open users ZIP backup lock.');
+    }
+
+    try {
+        if (!flock($lockHandle, LOCK_EX)) {
+            throw new RuntimeException('Unable to lock users ZIP backup.');
+        }
+
+        $stampPath = app_users_zip_backup_stamp_path();
+        $stamp = json_read_file($stampPath, ['last_run' => 0]);
+        $lastRun = max(0, (int) ($stamp['last_run'] ?? 0));
+        $now = time();
+        if (!$force && ($now - $lastRun) < APP_USERS_ZIP_BACKUP_INTERVAL) {
+            return '';
+        }
+
+        $zipPath = app_users_zip_backup_path($now);
+        $attempt = 1;
+        while (is_file($zipPath)) {
+            $zipPath = app_users_zip_backup_path($now, (string) $attempt);
+            $attempt++;
+        }
+
+        if (!app_write_users_zip_backup_archive($sourcePath, $zipPath)) {
+            throw new RuntimeException('Unable to create users ZIP backup archive.');
+        }
+
+        @chmod($zipPath, 0600);
+        $sourceSize = @filesize($sourcePath);
+        json_write_file($stampPath, [
+            'last_run' => $now,
+            'last_backup_path' => $zipPath,
+            'source_size' => $sourceSize === false ? 0 : (int) $sourceSize,
+            'source_mtime' => max(0, (int) @filemtime($sourcePath)),
+        ]);
+
+        app_log_users_file_event('zip-backup-created', [
+            'backup_path' => $zipPath,
+            'source_path' => $sourcePath,
+        ]);
+
+        return $zipPath;
+    } finally {
+        flock($lockHandle, LOCK_UN);
+        fclose($lockHandle);
+    }
+}
+
+function app_backup_users_zip_if_due() {
+    return app_create_users_zip_backup(false);
 }
 
 function app_is_https() {
@@ -842,33 +963,124 @@ function app_log_guarded_json_event($path, $event, $details = []) {
 function app_json_file_state($path) {
     $path = (string) $path;
     clearstatcache(false, $path);
+    static $stateCache = [];
 
     if (!is_file($path)) {
+        $stateCache[$path] = [
+            'mtime' => null,
+            'size' => null,
+            'state' => [
+                'state' => 'missing',
+                'data' => [],
+            ],
+        ];
         return [
             'state' => 'missing',
             'data' => [],
         ];
     }
 
+    $mtime = @filemtime($path);
+    $size = @filesize($path);
+    if (
+        isset($stateCache[$path])
+        && $stateCache[$path]['mtime'] === $mtime
+        && $stateCache[$path]['size'] === $size
+    ) {
+        return $stateCache[$path]['state'];
+    }
+
     $contents = @file_get_contents($path);
     if (!is_string($contents)) {
-        return [
+        $state = [
             'state' => 'unreadable',
             'data' => [],
         ];
+        $stateCache[$path] = [
+            'mtime' => $mtime,
+            'size' => $size,
+            'state' => $state,
+        ];
+        return $state;
     }
 
     $decoded = json_decode($contents, true);
     if (!is_array($decoded)) {
-        return [
+        $state = [
             'state' => 'invalid',
             'data' => [],
         ];
+        $stateCache[$path] = [
+            'mtime' => $mtime,
+            'size' => $size,
+            'state' => $state,
+        ];
+        return $state;
     }
 
-    return [
+    $state = [
         'state' => 'ok',
         'data' => $decoded,
+    ];
+    $stateCache[$path] = [
+        'mtime' => $mtime,
+        'size' => $size,
+        'state' => $state,
+    ];
+    return $state;
+}
+
+function app_groups_cache_path() {
+    return APP_STORAGE_DIR . '/cache/groups-index.json';
+}
+
+function app_groups_cache_signature_for_paths($paths) {
+    $paths = is_array($paths) ? $paths : [];
+    $parts = [];
+    foreach ($paths as $path) {
+        $path = (string) $path;
+        if ($path === '' || !is_file($path)) {
+            continue;
+        }
+
+        clearstatcache(false, $path);
+        $parts[] = basename($path) . ':' . max(0, (int) @filesize($path)) . ':' . max(0, (int) @filemtime($path));
+    }
+
+    sort($parts, SORT_STRING);
+    return hash('sha256', implode('|', $parts));
+}
+
+function app_groups_cache_signature() {
+    $groupsFileSignature = 'missing';
+    if (is_file(APP_GROUPS_FILE)) {
+        clearstatcache(false, APP_GROUPS_FILE);
+        $groupsFileSignature = max(0, (int) @filesize(APP_GROUPS_FILE)) . ':' . max(0, (int) @filemtime(APP_GROUPS_FILE));
+    }
+
+    $messagePaths = glob(APP_STORAGE_DIR . '/messages/group_*.json') ?: [];
+    $backupPaths = glob(app_users_file_backup_dir() . '/groups-*.json') ?: [];
+
+    return hash('sha256', implode('|', [
+        'groups:' . $groupsFileSignature,
+        'messages:' . app_groups_cache_signature_for_paths($messagePaths),
+        'backups:' . app_groups_cache_signature_for_paths($backupPaths),
+    ]));
+}
+
+function &app_groups_request_cache() {
+    static $cache = [
+        'signature' => '',
+        'groups' => null,
+    ];
+    return $cache;
+}
+
+function app_clear_groups_cache() {
+    $cache = &app_groups_request_cache();
+    $cache = [
+        'signature' => '',
+        'groups' => null,
     ];
 }
 
@@ -2675,6 +2887,11 @@ function app_group_record_from_backups($groupId) {
         return null;
     }
 
+    static $backupMapCache = [
+        'signature' => '',
+        'groups' => [],
+    ];
+
     $matches = [];
     foreach (glob($backupDir . '/groups-*.json') ?: [] as $path) {
         if (!is_file($path)) {
@@ -2688,25 +2905,41 @@ function app_group_record_from_backups($groupId) {
         ];
     }
 
-    usort($matches, function ($left, $right) {
-        return ((int) ($right['mtime'] ?? 0)) <=> ((int) ($left['mtime'] ?? 0));
-    });
-
+    $signatureParts = [];
     foreach ($matches as $match) {
-        $groups = json_read_file($match['path'], []);
-        if (!is_array($groups)) {
-            continue;
-        }
+        $signatureParts[] = basename((string) ($match['path'] ?? '')) . ':' . (int) ($match['mtime'] ?? 0);
+    }
+    sort($signatureParts, SORT_STRING);
+    $signature = hash('sha256', implode('|', $signatureParts));
 
-        foreach ($groups as $groupRow) {
-            $group = app_normalize_group_record($groupRow);
-            if (is_array($group) && $group['id'] === $groupId) {
-                return $group;
+    if ($backupMapCache['signature'] !== $signature) {
+        usort($matches, function ($left, $right) {
+            return ((int) ($right['mtime'] ?? 0)) <=> ((int) ($left['mtime'] ?? 0));
+        });
+
+        $groupMap = [];
+        foreach ($matches as $match) {
+            $groups = json_read_file($match['path'], []);
+            if (!is_array($groups)) {
+                continue;
+            }
+
+            foreach ($groups as $groupRow) {
+                $group = app_normalize_group_record($groupRow);
+                if (!is_array($group) || isset($groupMap[$group['id']])) {
+                    continue;
+                }
+                $groupMap[$group['id']] = $group;
             }
         }
+
+        $backupMapCache = [
+            'signature' => $signature,
+            'groups' => $groupMap,
+        ];
     }
 
-    return null;
+    return $backupMapCache['groups'][$groupId] ?? null;
 }
 
 function app_partial_group_record($group) {
@@ -2732,6 +2965,26 @@ function app_partial_group_record($group) {
 }
 
 function app_groups() {
+    $signature = app_groups_cache_signature();
+    $requestCache = &app_groups_request_cache();
+    if ($requestCache['signature'] === $signature && is_array($requestCache['groups'])) {
+        return $requestCache['groups'];
+    }
+
+    $cachePath = app_groups_cache_path();
+    $cachedPayload = json_read_file($cachePath, []);
+    if (
+        is_array($cachedPayload)
+        && (string) ($cachedPayload['signature'] ?? '') === $signature
+        && is_array($cachedPayload['groups'] ?? null)
+    ) {
+        $requestCache = [
+            'signature' => $signature,
+            'groups' => $cachedPayload['groups'],
+        ];
+        return $requestCache['groups'];
+    }
+
     $groups = json_read_file(APP_GROUPS_FILE, []);
     $normalizedGroups = [];
     $knownGroupIds = [];
@@ -2898,6 +3151,19 @@ function app_groups() {
         $knownGroupIds[$groupId] = true;
     }
 
+    $requestCache = [
+        'signature' => $signature,
+        'groups' => $normalizedGroups,
+    ];
+
+    $cacheDir = dirname($cachePath);
+    ensure_directory($cacheDir);
+    json_write_file($cachePath, [
+        'signature' => $signature,
+        'groups' => $normalizedGroups,
+        'cached_at' => time(),
+    ]);
+
     return $normalizedGroups;
 }
 
@@ -2915,6 +3181,28 @@ function app_group_record($groupId, $groups = null) {
     }
 
     return null;
+}
+
+function app_upsert_group_record($group) {
+    $normalizedGroup = app_normalize_group_record($group);
+    if (!is_array($normalizedGroup)) {
+        throw new RuntimeException('Invalid group record.');
+    }
+
+    return json_update_file(APP_GROUPS_FILE, [], function ($groups) use ($normalizedGroup) {
+        $groups = is_array($groups) ? $groups : [];
+        foreach ($groups as $index => $storedGroup) {
+            if (normalize_group_id($storedGroup['id'] ?? '') !== $normalizedGroup['id']) {
+                continue;
+            }
+
+            $groups[$index] = $normalizedGroup;
+            return array_values($groups);
+        }
+
+        $groups[] = $normalizedGroup;
+        return array_values($groups);
+    });
 }
 
 function app_group_storage_path($groupId) {

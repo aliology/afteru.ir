@@ -43,26 +43,14 @@ if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 $groupError = 'این کاربران در سیستم وجود ندارند: ' . implode('، ', $missingUsers);
             } else {
                 $timestamp = time();
+                $updatedGroup = $group;
+                $updatedGroup['members'] = normalize_email_list(array_merge(
+                    app_group_member_emails($group),
+                    $newMembers
+                ));
+                $updatedGroup['updated_at'] = $timestamp;
                 try {
-                    json_update_file(APP_GROUPS_FILE, [], function ($groups) use ($groupId, $newMembers, $timestamp) {
-                        $groups = is_array($groups) ? $groups : [];
-                        foreach ($groups as &$storedGroup) {
-                            if (normalize_group_id($storedGroup['id'] ?? '') !== $groupId) {
-                                continue;
-                            }
-
-                            $storedGroup['members'] = array_values(array_unique(array_merge(
-                                normalize_email_list($storedGroup['members'] ?? []),
-                                $newMembers
-                            )));
-                            sort($storedGroup['members'], SORT_STRING);
-                            $storedGroup['updated_at'] = $timestamp;
-                            return $groups;
-                        }
-                        unset($storedGroup);
-
-                        return $groups;
-                    });
+                    app_upsert_group_record($updatedGroup);
                 } catch (RuntimeException $exception) {
                     $groupError = $groupStorageErrorMessage;
                 }
@@ -82,22 +70,11 @@ if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 $groupError = 'نام جدید گروه را وارد کنید.';
             } else {
                 $timestamp = time();
+                $updatedGroup = $group;
+                $updatedGroup['name'] = $newGroupName;
+                $updatedGroup['updated_at'] = $timestamp;
                 try {
-                    json_update_file(APP_GROUPS_FILE, [], function ($groups) use ($groupId, $newGroupName, $timestamp) {
-                        $groups = is_array($groups) ? $groups : [];
-                        foreach ($groups as &$storedGroup) {
-                            if (normalize_group_id($storedGroup['id'] ?? '') !== $groupId) {
-                                continue;
-                            }
-
-                            $storedGroup['name'] = $newGroupName;
-                            $storedGroup['updated_at'] = $timestamp;
-                            return $groups;
-                        }
-                        unset($storedGroup);
-
-                        return $groups;
-                    });
+                    app_upsert_group_record($updatedGroup);
                 } catch (RuntimeException $exception) {
                     $groupError = $groupStorageErrorMessage;
                 }
@@ -113,7 +90,7 @@ if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $groupError = 'فقط مدیر گروه می‌تواند تصویر گروه را تغییر دهد.';
         } else {
             $newGroupAvatar = null;
-            $previousGroupAvatar = null;
+            $previousGroupAvatar = $group['avatar'] ?? null;
             $updated = false;
 
             try {
@@ -128,23 +105,11 @@ if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if ($groupAvatarError === '') {
                 try {
-                    json_update_file(APP_GROUPS_FILE, [], function ($groups) use ($groupId, $newGroupAvatar, &$previousGroupAvatar, &$updated) {
-                        $groups = is_array($groups) ? $groups : [];
-                        foreach ($groups as &$storedGroup) {
-                            if (normalize_group_id($storedGroup['id'] ?? '') !== $groupId) {
-                                continue;
-                            }
-
-                            $previousGroupAvatar = $storedGroup['avatar'] ?? null;
-                            $storedGroup['avatar'] = $newGroupAvatar;
-                            $storedGroup['updated_at'] = time();
-                            $updated = true;
-                            return $groups;
-                        }
-                        unset($storedGroup);
-
-                        return $groups;
-                    });
+                    $updatedGroup = $group;
+                    $updatedGroup['avatar'] = $newGroupAvatar;
+                    $updatedGroup['updated_at'] = time();
+                    app_upsert_group_record($updatedGroup);
+                    $updated = true;
                 } catch (RuntimeException $exception) {
                     $groupAvatarError = $groupStorageErrorMessage;
                 }
