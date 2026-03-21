@@ -16,6 +16,7 @@ $latestAppUpdateParts = $latestAppUpdateText !== '' ? preg_split('/\s+/', trim($
 $latestAppUpdateDate = $latestAppUpdateParts[0] ?? '';
 $latestAppUpdateTime = $latestAppUpdateParts[1] ?? '';
 $noticeAdminAvatarUrl = app_site_notice_admin_avatar_url();
+$groupStorageErrorMessage = 'فایل گروه‌ها در وضعیت امنی برای بروزرسانی نیست. لطفاً بکاپ را بررسی کنید.';
 
 $emailMap = app_email_name_map($users);
 $myUser = app_user_record($myEmail, $users);
@@ -76,21 +77,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $groupId = create_group_id();
             $timestamp = time();
-            json_update_file(APP_GROUPS_FILE, [], function ($groups) use ($groupId, $groupName, $allMembers, $myEmail, $timestamp) {
-                $groups = is_array($groups) ? $groups : [];
-                $groups[] = [
-                    'id' => $groupId,
-                    'name' => $groupName,
-                    'members' => $allMembers,
-                    'admins' => [$myEmail],
-                    'created_by' => $myEmail,
-                    'created_at' => $timestamp,
-                    'updated_at' => $timestamp,
-                ];
-                return $groups;
-            });
+            try {
+                json_update_file(APP_GROUPS_FILE, [], function ($groups) use ($groupId, $groupName, $allMembers, $myEmail, $timestamp) {
+                    $groups = is_array($groups) ? $groups : [];
+                    $groups[] = [
+                        'id' => $groupId,
+                        'name' => $groupName,
+                        'members' => $allMembers,
+                        'admins' => [$myEmail],
+                        'created_by' => $myEmail,
+                        'created_at' => $timestamp,
+                        'updated_at' => $timestamp,
+                    ];
+                    return $groups;
+                });
+            } catch (RuntimeException $exception) {
+                $groupError = $groupStorageErrorMessage;
+            }
 
-            app_redirect('chat', ['gid' => $groupId]);
+            if ($groupError === '') {
+                app_redirect('chat', ['gid' => $groupId]);
+            }
         }
     }
 }

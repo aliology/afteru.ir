@@ -1306,20 +1306,25 @@ if ($action === 'send') {
             return $messages;
         });
 
-        json_update_file(APP_GROUPS_FILE, [], function ($groups) use ($groupId, $timestamp) {
-            $groups = is_array($groups) ? $groups : [];
-            foreach ($groups as &$group) {
-                if (normalize_group_id($group['id'] ?? '') !== $groupId) {
-                    continue;
+        try {
+            json_update_file(APP_GROUPS_FILE, [], function ($groups) use ($groupId, $timestamp) {
+                $groups = is_array($groups) ? $groups : [];
+                foreach ($groups as &$group) {
+                    if (normalize_group_id($group['id'] ?? '') !== $groupId) {
+                        continue;
+                    }
+
+                    $group['updated_at'] = $timestamp;
+                    return $groups;
                 }
+                unset($group);
 
-                $group['updated_at'] = $timestamp;
                 return $groups;
-            }
-            unset($group);
-
-            return $groups;
-        });
+            });
+        } catch (RuntimeException $exception) {
+            // The message is already stored in the group thread file; keep delivery successful
+            // even if the metadata file is currently protected from unsafe rewrites.
+        }
 
         if (app_send_wants_json_response()) {
             app_send_json_headers();

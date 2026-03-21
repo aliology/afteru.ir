@@ -7,6 +7,7 @@ $users = app_users();
 $groupError = '';
 $groupNotice = '';
 $groupAvatarError = '';
+$groupStorageErrorMessage = 'فایل گروه‌ها در وضعیت امنی برای بروزرسانی نیست. لطفاً بکاپ را بررسی کنید.';
 
 $groupId = normalize_group_id($_GET['gid'] ?? '');
 $chatType = $groupId !== '' ? 'group' : 'direct';
@@ -42,28 +43,34 @@ if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 $groupError = 'این کاربران در سیستم وجود ندارند: ' . implode('، ', $missingUsers);
             } else {
                 $timestamp = time();
-                json_update_file(APP_GROUPS_FILE, [], function ($groups) use ($groupId, $newMembers, $timestamp) {
-                    $groups = is_array($groups) ? $groups : [];
-                    foreach ($groups as &$storedGroup) {
-                        if (normalize_group_id($storedGroup['id'] ?? '') !== $groupId) {
-                            continue;
+                try {
+                    json_update_file(APP_GROUPS_FILE, [], function ($groups) use ($groupId, $newMembers, $timestamp) {
+                        $groups = is_array($groups) ? $groups : [];
+                        foreach ($groups as &$storedGroup) {
+                            if (normalize_group_id($storedGroup['id'] ?? '') !== $groupId) {
+                                continue;
+                            }
+
+                            $storedGroup['members'] = array_values(array_unique(array_merge(
+                                normalize_email_list($storedGroup['members'] ?? []),
+                                $newMembers
+                            )));
+                            sort($storedGroup['members'], SORT_STRING);
+                            $storedGroup['updated_at'] = $timestamp;
+                            return $groups;
                         }
+                        unset($storedGroup);
 
-                        $storedGroup['members'] = array_values(array_unique(array_merge(
-                            normalize_email_list($storedGroup['members'] ?? []),
-                            $newMembers
-                        )));
-                        sort($storedGroup['members'], SORT_STRING);
-                        $storedGroup['updated_at'] = $timestamp;
                         return $groups;
-                    }
-                    unset($storedGroup);
+                    });
+                } catch (RuntimeException $exception) {
+                    $groupError = $groupStorageErrorMessage;
+                }
 
-                    return $groups;
-                });
-
-                app_flash_set('group_notice', 'اعضای گروه بروزرسانی شدند.');
-                app_redirect('chat', ['gid' => $groupId]);
+                if ($groupError === '') {
+                    app_flash_set('group_notice', 'اعضای گروه بروزرسانی شدند.');
+                    app_redirect('chat', ['gid' => $groupId]);
+                }
             }
         }
     } elseif ($action === 'rename_group') {
@@ -75,24 +82,30 @@ if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 $groupError = 'نام جدید گروه را وارد کنید.';
             } else {
                 $timestamp = time();
-                json_update_file(APP_GROUPS_FILE, [], function ($groups) use ($groupId, $newGroupName, $timestamp) {
-                    $groups = is_array($groups) ? $groups : [];
-                    foreach ($groups as &$storedGroup) {
-                        if (normalize_group_id($storedGroup['id'] ?? '') !== $groupId) {
-                            continue;
+                try {
+                    json_update_file(APP_GROUPS_FILE, [], function ($groups) use ($groupId, $newGroupName, $timestamp) {
+                        $groups = is_array($groups) ? $groups : [];
+                        foreach ($groups as &$storedGroup) {
+                            if (normalize_group_id($storedGroup['id'] ?? '') !== $groupId) {
+                                continue;
+                            }
+
+                            $storedGroup['name'] = $newGroupName;
+                            $storedGroup['updated_at'] = $timestamp;
+                            return $groups;
                         }
+                        unset($storedGroup);
 
-                        $storedGroup['name'] = $newGroupName;
-                        $storedGroup['updated_at'] = $timestamp;
                         return $groups;
-                    }
-                    unset($storedGroup);
+                    });
+                } catch (RuntimeException $exception) {
+                    $groupError = $groupStorageErrorMessage;
+                }
 
-                    return $groups;
-                });
-
-                app_flash_set('group_notice', 'نام گروه بروزرسانی شد.');
-                app_redirect('chat', ['gid' => $groupId]);
+                if ($groupError === '') {
+                    app_flash_set('group_notice', 'نام گروه بروزرسانی شد.');
+                    app_redirect('chat', ['gid' => $groupId]);
+                }
             }
         }
     } elseif ($action === 'update_group_avatar') {
@@ -114,23 +127,27 @@ if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             if ($groupAvatarError === '') {
-                json_update_file(APP_GROUPS_FILE, [], function ($groups) use ($groupId, $newGroupAvatar, &$previousGroupAvatar, &$updated) {
-                    $groups = is_array($groups) ? $groups : [];
-                    foreach ($groups as &$storedGroup) {
-                        if (normalize_group_id($storedGroup['id'] ?? '') !== $groupId) {
-                            continue;
+                try {
+                    json_update_file(APP_GROUPS_FILE, [], function ($groups) use ($groupId, $newGroupAvatar, &$previousGroupAvatar, &$updated) {
+                        $groups = is_array($groups) ? $groups : [];
+                        foreach ($groups as &$storedGroup) {
+                            if (normalize_group_id($storedGroup['id'] ?? '') !== $groupId) {
+                                continue;
+                            }
+
+                            $previousGroupAvatar = $storedGroup['avatar'] ?? null;
+                            $storedGroup['avatar'] = $newGroupAvatar;
+                            $storedGroup['updated_at'] = time();
+                            $updated = true;
+                            return $groups;
                         }
+                        unset($storedGroup);
 
-                        $previousGroupAvatar = $storedGroup['avatar'] ?? null;
-                        $storedGroup['avatar'] = $newGroupAvatar;
-                        $storedGroup['updated_at'] = time();
-                        $updated = true;
                         return $groups;
-                    }
-                    unset($storedGroup);
-
-                    return $groups;
-                });
+                    });
+                } catch (RuntimeException $exception) {
+                    $groupAvatarError = $groupStorageErrorMessage;
+                }
 
                 if ($newGroupAvatar !== null && !$updated) {
                     app_delete_group_avatar_file($newGroupAvatar);
@@ -154,7 +171,62 @@ if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 $groupError = 'برای خروج از گروه از دکمه ترک گروه استفاده کنید.';
             } else {
                 $timestamp = time();
-                json_update_file(APP_GROUPS_FILE, [], function ($groups) use ($groupId, $targetEmail, $timestamp) {
+                try {
+                    json_update_file(APP_GROUPS_FILE, [], function ($groups) use ($groupId, $targetEmail, $timestamp) {
+                        $groups = is_array($groups) ? $groups : [];
+                        foreach ($groups as $index => &$storedGroup) {
+                            if (normalize_group_id($storedGroup['id'] ?? '') !== $groupId) {
+                                continue;
+                            }
+
+                            $members = array_values(array_filter(
+                                normalize_email_list($storedGroup['members'] ?? []),
+                                function ($email) use ($targetEmail) {
+                                    return $email !== $targetEmail;
+                                }
+                            ));
+                            $admins = array_values(array_filter(
+                                normalize_email_list($storedGroup['admins'] ?? []),
+                                function ($email) use ($targetEmail) {
+                                    return $email !== $targetEmail;
+                                }
+                            ));
+
+                            if (empty($members)) {
+                                unset($groups[$index]);
+                                return array_values($groups);
+                            }
+
+                            if (empty($admins)) {
+                                $admins = [$members[0]];
+                            }
+
+                            $storedGroup['members'] = $members;
+                            $storedGroup['admins'] = $admins;
+                            $storedGroup['updated_at'] = $timestamp;
+                            return $groups;
+                        }
+                        unset($storedGroup);
+
+                        return $groups;
+                    });
+                } catch (RuntimeException $exception) {
+                    $groupError = $groupStorageErrorMessage;
+                }
+
+                if ($groupError === '') {
+                    app_flash_set('group_notice', 'اعضای گروه بروزرسانی شدند.');
+                    app_redirect('chat', ['gid' => $groupId]);
+                }
+            }
+        }
+    } elseif ($action === 'leave_group') {
+        if (app_group_is_admin($group, $myEmail)) {
+            $groupError = 'مدیر گروه نمی‌تواند گروه را ترک کند. در صورت نیاز، گروه را حذف کنید.';
+        } else {
+            $timestamp = time();
+            try {
+                json_update_file(APP_GROUPS_FILE, [], function ($groups) use ($groupId, $myEmail, $timestamp) {
                     $groups = is_array($groups) ? $groups : [];
                     foreach ($groups as $index => &$storedGroup) {
                         if (normalize_group_id($storedGroup['id'] ?? '') !== $groupId) {
@@ -163,14 +235,14 @@ if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
                         $members = array_values(array_filter(
                             normalize_email_list($storedGroup['members'] ?? []),
-                            function ($email) use ($targetEmail) {
-                                return $email !== $targetEmail;
+                            function ($email) use ($myEmail) {
+                                return $email !== $myEmail;
                             }
                         ));
                         $admins = array_values(array_filter(
                             normalize_email_list($storedGroup['admins'] ?? []),
-                            function ($email) use ($targetEmail) {
-                                return $email !== $targetEmail;
+                            function ($email) use ($myEmail) {
+                                return $email !== $myEmail;
                             }
                         ));
 
@@ -192,85 +264,48 @@ if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
                     return $groups;
                 });
-
-                app_flash_set('group_notice', 'اعضای گروه بروزرسانی شدند.');
-                app_redirect('chat', ['gid' => $groupId]);
+            } catch (RuntimeException $exception) {
+                $groupError = $groupStorageErrorMessage;
             }
-        }
-    } elseif ($action === 'leave_group') {
-        if (app_group_is_admin($group, $myEmail)) {
-            $groupError = 'مدیر گروه نمی‌تواند گروه را ترک کند. در صورت نیاز، گروه را حذف کنید.';
-        } else {
-            $timestamp = time();
-            json_update_file(APP_GROUPS_FILE, [], function ($groups) use ($groupId, $myEmail, $timestamp) {
-                $groups = is_array($groups) ? $groups : [];
-                foreach ($groups as $index => &$storedGroup) {
-                    if (normalize_group_id($storedGroup['id'] ?? '') !== $groupId) {
-                        continue;
-                    }
 
-                    $members = array_values(array_filter(
-                        normalize_email_list($storedGroup['members'] ?? []),
-                        function ($email) use ($myEmail) {
-                            return $email !== $myEmail;
-                        }
-                    ));
-                    $admins = array_values(array_filter(
-                        normalize_email_list($storedGroup['admins'] ?? []),
-                        function ($email) use ($myEmail) {
-                            return $email !== $myEmail;
-                        }
-                    ));
-
-                    if (empty($members)) {
-                        unset($groups[$index]);
-                        return array_values($groups);
-                    }
-
-                    if (empty($admins)) {
-                        $admins = [$members[0]];
-                    }
-
-                    $storedGroup['members'] = $members;
-                    $storedGroup['admins'] = $admins;
-                    $storedGroup['updated_at'] = $timestamp;
-                    return $groups;
-                }
-                unset($storedGroup);
-
-                return $groups;
-            });
-
-            app_redirect('home');
+            if ($groupError === '') {
+                app_redirect('home');
+            }
         }
     } elseif ($action === 'delete_group') {
         if (!app_group_is_admin($group, $myEmail)) {
             $groupError = 'فقط مدیر گروه می‌تواند گروه را حذف کند.';
         } else {
-            $groupMessages = json_read_file(app_group_storage_path($groupId), []);
-            app_delete_images_from_messages($groupMessages);
-            app_delete_videos_from_messages($groupMessages);
-            app_delete_voices_from_messages($groupMessages);
-            app_delete_group_avatar_file($group['avatar'] ?? null);
-
-            json_update_file(APP_GROUPS_FILE, [], function ($groups) use ($groupId) {
-                $groups = is_array($groups) ? $groups : [];
-                foreach ($groups as $index => $storedGroup) {
-                    if (normalize_group_id($storedGroup['id'] ?? '') === $groupId) {
-                        unset($groups[$index]);
-                        break;
+            try {
+                json_update_file(APP_GROUPS_FILE, [], function ($groups) use ($groupId) {
+                    $groups = is_array($groups) ? $groups : [];
+                    foreach ($groups as $index => $storedGroup) {
+                        if (normalize_group_id($storedGroup['id'] ?? '') === $groupId) {
+                            unset($groups[$index]);
+                            break;
+                        }
                     }
-                }
 
-                return array_values($groups);
-            });
-
-            $groupMessageFile = app_group_storage_path($groupId);
-            if (is_file($groupMessageFile)) {
-                @unlink($groupMessageFile);
+                    return array_values($groups);
+                });
+            } catch (RuntimeException $exception) {
+                $groupError = $groupStorageErrorMessage;
             }
 
-            app_redirect('home');
+            if ($groupError === '') {
+                $groupMessages = json_read_file(app_group_storage_path($groupId), []);
+                app_delete_images_from_messages($groupMessages);
+                app_delete_videos_from_messages($groupMessages);
+                app_delete_voices_from_messages($groupMessages);
+                app_delete_group_avatar_file($group['avatar'] ?? null);
+
+                $groupMessageFile = app_group_storage_path($groupId);
+                if (is_file($groupMessageFile)) {
+                    @unlink($groupMessageFile);
+                }
+
+                app_redirect('home');
+            }
         }
     }
 }

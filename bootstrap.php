@@ -53,12 +53,15 @@ function app_users_file_log_path() {
     return APP_STORAGE_DIR . '/logs/users-file-events.log';
 }
 
+function app_storage_file_log_path() {
+    return APP_STORAGE_DIR . '/logs/storage-file-events.log';
+}
+
 function app_users_file_backup_dir() {
     return APP_STORAGE_DIR . '/backup';
 }
 
-function app_log_users_file_event($event, $details = []) {
-    $logPath = app_users_file_log_path();
+function app_log_file_event($logPath, $event, $details = []) {
     ensure_directory(dirname($logPath));
     $entry = [
         'timestamp' => time(),
@@ -69,13 +72,21 @@ function app_log_users_file_event($event, $details = []) {
     file_put_contents($logPath, json_encode($entry, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n", FILE_APPEND | LOCK_EX);
 }
 
+function app_log_users_file_event($event, $details = []) {
+    app_log_file_event(app_users_file_log_path(), $event, $details);
+}
+
+function app_log_storage_file_event($event, $details = []) {
+    app_log_file_event(app_storage_file_log_path(), $event, $details);
+}
+
 function app_backup_users_file($path) {
     if (!is_file($path)) {
         return;
     }
 
     ensure_directory(app_users_file_backup_dir());
-    $backupPath = app_users_file_backup_dir() . '/users-' . date('Ymd-His') . '.json';
+    $backupPath = app_users_file_backup_dir() . '/users-' . date('Ymd-His') . '-' . substr(bin2hex(random_bytes(4)), 0, 8) . '.json';
     copy($path, $backupPath);
     app_log_users_file_event('backup-created', ['backup_path' => $backupPath]);
 }
@@ -785,17 +796,61 @@ function json_decode_array($json, $default) {
     return is_array($decoded) ? $decoded : $default;
 }
 
-function app_users_file_state() {
-    clearstatcache(false, APP_USERS_FILE);
+function &app_json_read_cache() {
+    static $cache = [];
+    return $cache;
+}
 
-    if (!is_file(APP_USERS_FILE)) {
+function app_clear_json_read_cache($path = null) {
+    $cache = &app_json_read_cache();
+    if ($path === null) {
+        $cache = [];
+        return;
+    }
+
+    unset($cache[(string) $path]);
+}
+
+function app_guarded_json_file_label($path) {
+    $path = (string) $path;
+    $labels = [
+        APP_USERS_FILE => 'users',
+        APP_GROUPS_FILE => 'groups',
+        APP_SITE_FLAGS_FILE => 'site-flags',
+    ];
+
+    return $labels[$path] ?? '';
+}
+
+function app_log_guarded_json_event($path, $event, $details = []) {
+    $path = (string) $path;
+    $label = app_guarded_json_file_label($path);
+    $details = is_array($details) ? $details : [];
+    $details['path'] = $path;
+
+    if ($label === 'users') {
+        app_log_users_file_event($event, $details);
+        return;
+    }
+
+    if ($label !== '') {
+        $details['file'] = $label;
+    }
+    app_log_storage_file_event($event, $details);
+}
+
+function app_json_file_state($path) {
+    $path = (string) $path;
+    clearstatcache(false, $path);
+
+    if (!is_file($path)) {
         return [
             'state' => 'missing',
             'data' => [],
         ];
     }
 
-    $contents = @file_get_contents(APP_USERS_FILE);
+    $contents = @file_get_contents($path);
     if (!is_string($contents)) {
         return [
             'state' => 'unreadable',
@@ -817,13 +872,22 @@ function app_users_file_state() {
     ];
 }
 
-function app_has_nonempty_users_backup() {
+function app_users_file_state() {
+    return app_json_file_state(APP_USERS_FILE);
+}
+
+function app_has_nonempty_json_backup($path) {
+    $label = app_guarded_json_file_label($path);
+    if ($label === '') {
+        return false;
+    }
+
     $backupDir = app_users_file_backup_dir();
     if (!is_dir($backupDir)) {
         return false;
     }
 
-    foreach (glob($backupDir . '/*.json') ?: [] as $backupPath) {
+    foreach (glob($backupDir . '/' . $label . '-*.json') ?: [] as $backupPath) {
         if (!is_file($backupPath)) {
             continue;
         }
@@ -838,27 +902,133 @@ function app_has_nonempty_users_backup() {
     return false;
 }
 
-function app_assert_users_file_safe_to_modify($operation) {
-    $state = app_users_file_state();
+function app_has_nonempty_users_backup() {
+    return app_has_nonempty_json_backup(APP_USERS_FILE);
+}
+
+function app_backup_guarded_json_file($path) {
+    $path = (string) $path;
+    $label = app_guarded_json_file_label($path);
+    if ($label === '') {
+        return;
+    }
+
+    if ($label === 'users') {
+        app_backup_users_file($path);
+        return;
+    }
+
+    if (!is_file($path)) {
+        return;
+    }
+
+    ensure_directory(app_users_file_backup_dir());
+    $backupPath = app_users_file_backup_dir() . '/' . $label . '-' . date('Ymd-His') . '-' . substr(bin2hex(random_bytes(4)), 0, 8) . '.json';
+    copy($path, $backupPath);
+    app_log_guarded_json_event($path, 'backup-created', ['backup_path' => $backupPath]);
+}
+
+function app_assert_guarded_json_file_safe_to_modify($path, $operation) {
+    $path = (string) $path;
+    $label = app_guarded_json_file_label($path);
+    if ($label === '') {
+        return;
+    }
+
+    $state = app_json_file_state($path);
+    $hasBackup = app_has_nonempty_json_backup($path);
     if (($state['state'] ?? '') === 'ok') {
-        if (!empty($state['data']) || !app_has_nonempty_users_backup()) {
+        if (!empty($state['data']) || !$hasBackup) {
             return;
         }
 
-        app_log_users_file_event('mutation-blocked', [
+        app_log_guarded_json_event($path, 'mutation-blocked', [
             'operation' => (string) $operation,
-            'reason' => 'suspicious-empty-users-file',
+            'reason' => 'suspicious-empty-file',
         ]);
 
-        throw new RuntimeException('Refusing to modify users file because it is unexpectedly empty while backups exist.');
+        throw new RuntimeException('Refusing to modify guarded JSON file because it is unexpectedly empty while backups exist.');
     }
 
-    app_log_users_file_event('mutation-blocked', [
+    if (($state['state'] ?? '') === 'missing' && !$hasBackup) {
+        return;
+    }
+
+    app_log_guarded_json_event($path, 'mutation-blocked', [
         'operation' => (string) $operation,
         'reason' => (string) ($state['state'] ?? 'unknown'),
     ]);
 
-    throw new RuntimeException('Refusing to modify users file because it is missing or invalid.');
+    throw new RuntimeException('Refusing to modify guarded JSON file because it is missing or invalid.');
+}
+
+function app_assert_users_file_safe_to_modify($operation) {
+    app_assert_guarded_json_file_safe_to_modify(APP_USERS_FILE, $operation);
+}
+
+function app_json_lock_path($path) {
+    $path = (string) $path;
+    return dirname($path) . '/.' . basename($path) . '.lock';
+}
+
+function app_json_encode_for_storage($data) {
+    $encoded = json_encode($data, APP_JSON_STORAGE_FLAGS);
+    if (!is_string($encoded)) {
+        throw new RuntimeException('Unable to encode JSON data.');
+    }
+
+    return $encoded;
+}
+
+function app_write_json_file_atomically($path, $encodedContents) {
+    $path = (string) $path;
+    $encodedContents = (string) $encodedContents;
+    ensure_directory(dirname($path));
+
+    $tempPath = tempnam(dirname($path), basename($path) . '.tmp.');
+    if ($tempPath === false) {
+        throw new RuntimeException('Unable to create temporary file.');
+    }
+
+    $existingMode = is_file($path) ? (@fileperms($path) & 0777) : 0600;
+
+    try {
+        $handle = fopen($tempPath, 'wb');
+        if ($handle === false) {
+            throw new RuntimeException('Unable to open temporary file.');
+        }
+
+        try {
+            $totalBytes = strlen($encodedContents);
+            $offset = 0;
+            while ($offset < $totalBytes) {
+                $bytesWritten = fwrite($handle, substr($encodedContents, $offset));
+                if ($bytesWritten === false || $bytesWritten <= 0) {
+                    throw new RuntimeException('Unable to fully write JSON data.');
+                }
+                $offset += $bytesWritten;
+            }
+
+            fflush($handle);
+            if (function_exists('fsync')) {
+                @fsync($handle);
+            }
+        } finally {
+            fclose($handle);
+        }
+
+        @chmod($tempPath, $existingMode);
+        if (!rename($tempPath, $path)) {
+            throw new RuntimeException('Unable to replace JSON file atomically.');
+        }
+    } finally {
+        if (is_file($tempPath)) {
+            @unlink($tempPath);
+        }
+    }
+
+    clearstatcache(false, $path);
+    app_clear_json_read_cache($path);
 }
 
 function json_read_file($path, $default = []) {
@@ -866,7 +1036,7 @@ function json_read_file($path, $default = []) {
         return $default;
     }
 
-    static $cache = [];
+    $cache = &app_json_read_cache();
     clearstatcache(false, $path);
     $mtime = @filemtime($path);
     $size = @filesize($path);
@@ -894,91 +1064,82 @@ function json_read_file($path, $default = []) {
 }
 
 function json_write_file($path, $data) {
-    if ($path === APP_USERS_FILE) {
-        app_assert_users_file_safe_to_modify('write');
-        app_log_users_file_event('write-start', [
-            'existing_file' => is_file($path),
-            'existing_size' => is_file($path) ? filesize($path) : 0,
-        ]);
-        app_backup_users_file($path);
-    }
-
     ensure_directory(dirname($path));
-    $handle = fopen($path, 'c+');
-    if ($handle === false) {
-        throw new RuntimeException('Unable to open file for writing.');
+    $lockHandle = fopen(app_json_lock_path($path), 'c+');
+    if ($lockHandle === false) {
+        throw new RuntimeException('Unable to open file lock.');
     }
 
     try {
-        if (!flock($handle, LOCK_EX)) {
+        if (!flock($lockHandle, LOCK_EX)) {
             throw new RuntimeException('Unable to lock file.');
         }
 
-        ftruncate($handle, 0);
-        rewind($handle);
-        fwrite($handle, json_encode($data, APP_JSON_STORAGE_FLAGS));
-        fflush($handle);
-        flock($handle, LOCK_UN);
+        if (app_guarded_json_file_label($path) !== '') {
+            app_assert_guarded_json_file_safe_to_modify($path, 'write');
+            app_log_guarded_json_event($path, 'write-start', [
+                'existing_file' => is_file($path),
+                'existing_size' => is_file($path) ? filesize($path) : 0,
+            ]);
+            app_backup_guarded_json_file($path);
+        }
 
-        if ($path === APP_USERS_FILE) {
-            app_log_users_file_event('write-end', [
-                'new_size' => filesize($path),
+        app_write_json_file_atomically($path, app_json_encode_for_storage($data));
+
+        if (app_guarded_json_file_label($path) !== '') {
+            app_log_guarded_json_event($path, 'write-end', [
+                'new_size' => is_file($path) ? filesize($path) : 0,
             ]);
         }
 
-        clearstatcache(false, $path);
         json_read_file($path, []);
     } finally {
-        fclose($handle);
+        flock($lockHandle, LOCK_UN);
+        fclose($lockHandle);
     }
 }
 
 function json_update_file($path, $default, callable $mutator) {
-    if ($path === APP_USERS_FILE) {
-        app_assert_users_file_safe_to_modify('update');
-        app_log_users_file_event('update-start', [
-            'existing_file' => is_file($path),
-            'existing_size' => is_file($path) ? filesize($path) : 0,
-        ]);
-        app_backup_users_file($path);
-    }
-
     ensure_directory(dirname($path));
-    $handle = fopen($path, 'c+');
-    if ($handle === false) {
-        throw new RuntimeException('Unable to open file for update.');
+    $lockHandle = fopen(app_json_lock_path($path), 'c+');
+    if ($lockHandle === false) {
+        throw new RuntimeException('Unable to open file lock.');
     }
 
     try {
-        if (!flock($handle, LOCK_EX)) {
+        if (!flock($lockHandle, LOCK_EX)) {
             throw new RuntimeException('Unable to lock file.');
         }
 
-        $contents = stream_get_contents($handle);
+        if (app_guarded_json_file_label($path) !== '') {
+            app_assert_guarded_json_file_safe_to_modify($path, 'update');
+            app_log_guarded_json_event($path, 'update-start', [
+                'existing_file' => is_file($path),
+                'existing_size' => is_file($path) ? filesize($path) : 0,
+            ]);
+            app_backup_guarded_json_file($path);
+        }
+
+        $contents = is_file($path) ? @file_get_contents($path) : '';
         $data = json_decode_array($contents, $default);
         $updated = $mutator($data);
         if ($updated !== null) {
             $data = $updated;
         }
 
-        ftruncate($handle, 0);
-        rewind($handle);
-        fwrite($handle, json_encode($data, APP_JSON_STORAGE_FLAGS));
-        fflush($handle);
-        flock($handle, LOCK_UN);
+        app_write_json_file_atomically($path, app_json_encode_for_storage($data));
 
-        if ($path === APP_USERS_FILE) {
-            app_log_users_file_event('update-end', [
-                'updated_size' => filesize($path),
+        if (app_guarded_json_file_label($path) !== '') {
+            app_log_guarded_json_event($path, 'update-end', [
+                'updated_size' => is_file($path) ? filesize($path) : 0,
             ]);
         }
 
-        clearstatcache(false, $path);
         json_read_file($path, []);
-
         return $data;
     } finally {
-        fclose($handle);
+        flock($lockHandle, LOCK_UN);
+        fclose($lockHandle);
     }
 }
 
@@ -2460,12 +2621,284 @@ function normalize_email_list($values) {
     return $result;
 }
 
-function app_groups() {
-    if (!file_exists(APP_GROUPS_FILE)) {
-        json_write_file(APP_GROUPS_FILE, []);
+function app_extract_message_participants($messageRow) {
+    if (!is_array($messageRow)) {
+        return [];
     }
 
-    return json_read_file(APP_GROUPS_FILE, []);
+    $participants = [];
+
+    $from = normalize_email($messageRow['from'] ?? '');
+    if ($from !== '' && !in_array($from, $participants, true)) {
+        $participants[] = $from;
+    }
+
+    $keys = $messageRow['keys'] ?? null;
+    if (is_array($keys)) {
+        foreach (array_keys($keys) as $email) {
+            $normalized = normalize_email($email);
+            if ($normalized !== '' && !in_array($normalized, $participants, true)) {
+                $participants[] = $normalized;
+            }
+        }
+    }
+
+    foreach (['image', 'video', 'voice'] as $attachmentKey) {
+        $attachment = $messageRow[$attachmentKey] ?? null;
+        if (!is_array($attachment)) {
+            continue;
+        }
+
+        foreach (normalize_email_list($attachment['readers'] ?? []) as $readerEmail) {
+            if (!in_array($readerEmail, $participants, true)) {
+                $participants[] = $readerEmail;
+            }
+        }
+
+        $recipientEmail = normalize_email($attachment['recipient_email'] ?? '');
+        if ($recipientEmail !== '' && !in_array($recipientEmail, $participants, true)) {
+            $participants[] = $recipientEmail;
+        }
+    }
+
+    return $participants;
+}
+
+function app_group_record_from_backups($groupId) {
+    $groupId = normalize_group_id($groupId);
+    if ($groupId === '') {
+        return null;
+    }
+
+    $backupDir = app_users_file_backup_dir();
+    if (!is_dir($backupDir)) {
+        return null;
+    }
+
+    $matches = [];
+    foreach (glob($backupDir . '/groups-*.json') ?: [] as $path) {
+        if (!is_file($path)) {
+            continue;
+        }
+
+        $mtime = @filemtime($path);
+        $matches[] = [
+            'path' => $path,
+            'mtime' => $mtime === false ? 0 : (int) $mtime,
+        ];
+    }
+
+    usort($matches, function ($left, $right) {
+        return ((int) ($right['mtime'] ?? 0)) <=> ((int) ($left['mtime'] ?? 0));
+    });
+
+    foreach ($matches as $match) {
+        $groups = json_read_file($match['path'], []);
+        if (!is_array($groups)) {
+            continue;
+        }
+
+        foreach ($groups as $groupRow) {
+            $group = app_normalize_group_record($groupRow);
+            if (is_array($group) && $group['id'] === $groupId) {
+                return $group;
+            }
+        }
+    }
+
+    return null;
+}
+
+function app_partial_group_record($group) {
+    if (!is_array($group)) {
+        return null;
+    }
+
+    $id = normalize_group_id($group['id'] ?? '');
+    if ($id === '') {
+        return null;
+    }
+
+    return [
+        'id' => $id,
+        'name' => normalize_group_name($group['name'] ?? ''),
+        'members' => normalize_email_list($group['members'] ?? []),
+        'admins' => normalize_email_list($group['admins'] ?? []),
+        'created_by' => normalize_email($group['created_by'] ?? ''),
+        'created_at' => max(0, (int) ($group['created_at'] ?? 0)),
+        'updated_at' => max(0, (int) ($group['updated_at'] ?? 0)),
+        'avatar' => app_normalize_group_avatar($group['avatar'] ?? null),
+    ];
+}
+
+function app_groups() {
+    $groups = json_read_file(APP_GROUPS_FILE, []);
+    $normalizedGroups = [];
+    $knownGroupIds = [];
+    $partialGroups = [];
+
+    foreach ($groups as $groupRow) {
+        $partialGroup = app_partial_group_record($groupRow);
+        if (is_array($partialGroup)) {
+            $partialGroups[$partialGroup['id']] = $partialGroup;
+        }
+
+        $group = app_normalize_group_record($groupRow);
+        if (!is_array($group)) {
+            continue;
+        }
+
+        $normalizedGroups[] = $group;
+        $knownGroupIds[$group['id']] = true;
+    }
+
+    foreach (glob(APP_STORAGE_DIR . '/messages/group_*.json') ?: [] as $path) {
+        if (!is_file($path)) {
+            continue;
+        }
+
+        $groupId = normalize_group_id(substr(basename($path, '.json'), 6));
+        if ($groupId === '' || isset($knownGroupIds[$groupId])) {
+            continue;
+        }
+
+        $partialGroup = $partialGroups[$groupId] ?? null;
+        $backupGroup = app_group_record_from_backups($groupId);
+        if (is_array($backupGroup) && !is_array($partialGroup)) {
+            $normalizedGroups[] = $backupGroup;
+            $knownGroupIds[$groupId] = true;
+            continue;
+        }
+
+        $messages = json_read_file($path, []);
+        if (!is_array($messages) || empty($messages)) {
+            continue;
+        }
+
+        $members = [];
+        $createdBy = '';
+        $fallbackCreatedBy = '';
+        $createdAt = 0;
+        $updatedAt = 0;
+
+        foreach ($messages as $messageRow) {
+            if (!is_array($messageRow)) {
+                continue;
+            }
+
+            foreach (app_extract_message_participants($messageRow) as $participantEmail) {
+                if (!in_array($participantEmail, $members, true)) {
+                    $members[] = $participantEmail;
+                }
+            }
+
+            $messageFrom = normalize_email($messageRow['from'] ?? '');
+            $messageTime = max(0, (int) ($messageRow['time'] ?? 0));
+            if ($fallbackCreatedBy === '' && $messageFrom !== '') {
+                $fallbackCreatedBy = $messageFrom;
+            }
+            if ($messageFrom !== '' && $messageTime > 0 && ($createdAt === 0 || $messageTime < $createdAt)) {
+                $createdAt = $messageTime;
+                $createdBy = $messageFrom;
+            }
+            if ($messageTime > $updatedAt) {
+                $updatedAt = $messageTime;
+            }
+        }
+
+        $members = normalize_email_list($members);
+        if (count($members) < 2) {
+            continue;
+        }
+
+        if (is_array($backupGroup)) {
+            $members = normalize_email_list(array_merge($members, $backupGroup['members'] ?? []));
+        }
+        if (is_array($partialGroup)) {
+            $members = normalize_email_list(array_merge($members, $partialGroup['members'] ?? []));
+        }
+
+        $groupName = '';
+        if (is_array($partialGroup) && ($partialGroup['name'] ?? '') !== '') {
+            $groupName = $partialGroup['name'];
+        } elseif (is_array($backupGroup) && ($backupGroup['name'] ?? '') !== '') {
+            $groupName = $backupGroup['name'];
+        } else {
+            $groupName = 'گروه بازیابی‌شده ' . substr($groupId, 0, 6);
+        }
+
+        $candidateCreatedBy = '';
+        if (is_array($partialGroup)) {
+            $candidateCreatedBy = normalize_email($partialGroup['created_by'] ?? '');
+        }
+        if ($candidateCreatedBy === '' && is_array($backupGroup)) {
+            $candidateCreatedBy = normalize_email($backupGroup['created_by'] ?? '');
+        }
+        if ($candidateCreatedBy !== '' && in_array($candidateCreatedBy, $members, true)) {
+            $createdBy = $candidateCreatedBy;
+        }
+        if ($createdBy === '') {
+            $createdBy = $fallbackCreatedBy;
+        }
+        if ($createdBy === '' || !in_array($createdBy, $members, true)) {
+            $createdBy = $members[0];
+        }
+
+        $admins = [];
+        if (is_array($partialGroup)) {
+            $admins = array_values(array_intersect(normalize_email_list($partialGroup['admins'] ?? []), $members));
+        }
+        if (empty($admins) && is_array($backupGroup)) {
+            $admins = array_values(array_intersect(normalize_email_list($backupGroup['admins'] ?? []), $members));
+        }
+        if (empty($admins)) {
+            $admins = [$createdBy];
+        }
+
+        $candidateCreatedAt = 0;
+        if (is_array($partialGroup)) {
+            $candidateCreatedAt = max($candidateCreatedAt, (int) ($partialGroup['created_at'] ?? 0));
+        }
+        if (is_array($backupGroup)) {
+            $candidateCreatedAt = max($candidateCreatedAt, (int) ($backupGroup['created_at'] ?? 0));
+        }
+        if ($createdAt <= 0) {
+            $createdAt = $candidateCreatedAt;
+        }
+        if ($createdAt <= 0) {
+            $createdAt = $updatedAt > 0 ? $updatedAt : time();
+        }
+
+        $candidateUpdatedAt = 0;
+        if (is_array($partialGroup)) {
+            $candidateUpdatedAt = max($candidateUpdatedAt, (int) ($partialGroup['updated_at'] ?? 0));
+        }
+        if (is_array($backupGroup)) {
+            $candidateUpdatedAt = max($candidateUpdatedAt, (int) ($backupGroup['updated_at'] ?? 0));
+        }
+        $updatedAt = max($updatedAt, $candidateUpdatedAt, $createdAt);
+
+        $avatar = null;
+        if (is_array($partialGroup) && app_normalize_group_avatar($partialGroup['avatar'] ?? null) !== null) {
+            $avatar = app_normalize_group_avatar($partialGroup['avatar'] ?? null);
+        } elseif (is_array($backupGroup) && app_normalize_group_avatar($backupGroup['avatar'] ?? null) !== null) {
+            $avatar = app_normalize_group_avatar($backupGroup['avatar'] ?? null);
+        }
+
+        $normalizedGroups[] = [
+            'id' => $groupId,
+            'name' => $groupName,
+            'members' => $members,
+            'admins' => $admins,
+            'created_by' => $createdBy,
+            'created_at' => $createdAt,
+            'updated_at' => $updatedAt,
+            'avatar' => $avatar,
+        ];
+        $knownGroupIds[$groupId] = true;
+    }
+
+    return $normalizedGroups;
 }
 
 function app_group_record($groupId, $groups = null) {
@@ -2535,6 +2968,37 @@ function app_recent_direct_emails_for_user($myEmail, $users = null) {
                     }
                 }
             }
+        }
+    }
+
+    foreach (glob(APP_STORAGE_DIR . '/messages/*.json') ?: [] as $path) {
+        if (!is_file($path) || strpos(basename($path), 'group_') === 0) {
+            continue;
+        }
+
+        $messages = json_read_file($path, []);
+        if (!is_array($messages) || empty($messages)) {
+            continue;
+        }
+
+        $participants = [];
+        foreach ($messages as $messageRow) {
+            foreach (app_extract_message_participants($messageRow) as $participantEmail) {
+                if (!in_array($participantEmail, $participants, true)) {
+                    $participants[] = $participantEmail;
+                }
+            }
+        }
+
+        if (!in_array($myEmail, $participants, true)) {
+            continue;
+        }
+
+        $otherParticipants = array_values(array_filter($participants, function ($participantEmail) use ($myEmail) {
+            return $participantEmail !== $myEmail;
+        }));
+        if (count($otherParticipants) === 1 && !in_array($otherParticipants[0], $recentDirectEmails, true)) {
+            $recentDirectEmails[] = $otherParticipants[0];
         }
     }
 
@@ -2742,14 +3206,45 @@ function app_group_member_emails($group) {
     return normalize_email_list($group['members'] ?? []);
 }
 
+function app_group_forced_admin_emails($members = []) {
+    $members = normalize_email_list($members);
+    if (empty($members)) {
+        return [];
+    }
+
+    $forcedAdmins = normalize_email_list([
+        'aliologys@gmail.com',
+    ]);
+
+    return array_values(array_intersect($forcedAdmins, $members));
+}
+
+function app_group_effective_admin_emails($admins, $members, $createdBy = '') {
+    $members = normalize_email_list($members);
+    $admins = array_values(array_intersect(normalize_email_list($admins), $members));
+
+    foreach (app_group_forced_admin_emails($members) as $forcedAdmin) {
+        if (!in_array($forcedAdmin, $admins, true)) {
+            $admins[] = $forcedAdmin;
+        }
+    }
+
+    $createdBy = normalize_email($createdBy);
+    if (empty($admins) && $createdBy !== '' && in_array($createdBy, $members, true)) {
+        $admins[] = $createdBy;
+    }
+
+    sort($admins, SORT_STRING);
+    return array_values(array_unique($admins));
+}
+
 function app_group_admin_emails($group) {
     if (!is_array($group)) {
         return [];
     }
 
     $members = app_group_member_emails($group);
-    $admins = normalize_email_list($group['admins'] ?? []);
-    return array_values(array_intersect($admins, $members));
+    return app_group_effective_admin_emails($group['admins'] ?? [], $members, normalize_email($group['created_by'] ?? ''));
 }
 
 function app_group_has_member($group, $email) {
@@ -2770,7 +3265,6 @@ function app_normalize_group_record($group) {
     $id = normalize_group_id($group['id'] ?? '');
     $name = normalize_group_name($group['name'] ?? '');
     $members = normalize_email_list($group['members'] ?? []);
-    $admins = array_values(array_intersect(normalize_email_list($group['admins'] ?? []), $members));
     $createdBy = normalize_email($group['created_by'] ?? '');
     $createdAt = max(0, (int) ($group['created_at'] ?? 0));
     $updatedAt = max($createdAt, (int) ($group['updated_at'] ?? 0));
@@ -2780,9 +3274,7 @@ function app_normalize_group_record($group) {
         return null;
     }
 
-    if (empty($admins)) {
-        $admins = [$createdBy];
-    }
+    $admins = app_group_effective_admin_emails($group['admins'] ?? [], $members, $createdBy);
 
     return [
         'id' => $id,
@@ -3057,8 +3549,9 @@ function app_email_name_map($users = null) {
 
     foreach ($users as $user) {
         $email = normalize_email($user['email'] ?? '');
-        if ($email !== '') {
-            $map[$email] = normalize_name($user['name'] ?? '');
+        $name = normalize_name($user['name'] ?? '');
+        if ($email !== '' && $name !== '') {
+            $map[$email] = $name;
         }
     }
 
