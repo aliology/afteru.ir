@@ -49,6 +49,37 @@ define('APP_CALL_VIDEO_MAX_DURATION_SECONDS', 4);
 define('APP_CALL_VIDEO_TTL_SECONDS', 1800);
 define('APP_JSON_STORAGE_FLAGS', JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
+function app_users_file_log_path() {
+    return APP_STORAGE_DIR . '/logs/users-file-events.log';
+}
+
+function app_users_file_backup_dir() {
+    return APP_STORAGE_DIR . '/backup';
+}
+
+function app_log_users_file_event($event, $details = []) {
+    $logPath = app_users_file_log_path();
+    ensure_directory(dirname($logPath));
+    $entry = [
+        'timestamp' => time(),
+        'event' => (string) $event,
+        'ip' => client_ip_address(),
+        'details' => is_array($details) ? $details : [],
+    ];
+    file_put_contents($logPath, json_encode($entry, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n", FILE_APPEND | LOCK_EX);
+}
+
+function app_backup_users_file($path) {
+    if (!is_file($path)) {
+        return;
+    }
+
+    ensure_directory(app_users_file_backup_dir());
+    $backupPath = app_users_file_backup_dir() . '/users-' . date('Ymd-His') . '.json';
+    copy($path, $backupPath);
+    app_log_users_file_event('backup-created', ['backup_path' => $backupPath]);
+}
+
 function app_is_https() {
     if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
         return true;
@@ -754,6 +785,82 @@ function json_decode_array($json, $default) {
     return is_array($decoded) ? $decoded : $default;
 }
 
+function app_users_file_state() {
+    clearstatcache(false, APP_USERS_FILE);
+
+    if (!is_file(APP_USERS_FILE)) {
+        return [
+            'state' => 'missing',
+            'data' => [],
+        ];
+    }
+
+    $contents = @file_get_contents(APP_USERS_FILE);
+    if (!is_string($contents)) {
+        return [
+            'state' => 'unreadable',
+            'data' => [],
+        ];
+    }
+
+    $decoded = json_decode($contents, true);
+    if (!is_array($decoded)) {
+        return [
+            'state' => 'invalid',
+            'data' => [],
+        ];
+    }
+
+    return [
+        'state' => 'ok',
+        'data' => $decoded,
+    ];
+}
+
+function app_has_nonempty_users_backup() {
+    $backupDir = app_users_file_backup_dir();
+    if (!is_dir($backupDir)) {
+        return false;
+    }
+
+    foreach (glob($backupDir . '/*.json') ?: [] as $backupPath) {
+        if (!is_file($backupPath)) {
+            continue;
+        }
+
+        $contents = @file_get_contents($backupPath);
+        $decoded = is_string($contents) ? json_decode($contents, true) : null;
+        if (is_array($decoded) && !empty($decoded)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+function app_assert_users_file_safe_to_modify($operation) {
+    $state = app_users_file_state();
+    if (($state['state'] ?? '') === 'ok') {
+        if (!empty($state['data']) || !app_has_nonempty_users_backup()) {
+            return;
+        }
+
+        app_log_users_file_event('mutation-blocked', [
+            'operation' => (string) $operation,
+            'reason' => 'suspicious-empty-users-file',
+        ]);
+
+        throw new RuntimeException('Refusing to modify users file because it is unexpectedly empty while backups exist.');
+    }
+
+    app_log_users_file_event('mutation-blocked', [
+        'operation' => (string) $operation,
+        'reason' => (string) ($state['state'] ?? 'unknown'),
+    ]);
+
+    throw new RuntimeException('Refusing to modify users file because it is missing or invalid.');
+}
+
 function json_read_file($path, $default = []) {
     if (!file_exists($path)) {
         return $default;
@@ -787,6 +894,15 @@ function json_read_file($path, $default = []) {
 }
 
 function json_write_file($path, $data) {
+    if ($path === APP_USERS_FILE) {
+        app_assert_users_file_safe_to_modify('write');
+        app_log_users_file_event('write-start', [
+            'existing_file' => is_file($path),
+            'existing_size' => is_file($path) ? filesize($path) : 0,
+        ]);
+        app_backup_users_file($path);
+    }
+
     ensure_directory(dirname($path));
     $handle = fopen($path, 'c+');
     if ($handle === false) {
@@ -804,6 +920,12 @@ function json_write_file($path, $data) {
         fflush($handle);
         flock($handle, LOCK_UN);
 
+        if ($path === APP_USERS_FILE) {
+            app_log_users_file_event('write-end', [
+                'new_size' => filesize($path),
+            ]);
+        }
+
         clearstatcache(false, $path);
         json_read_file($path, []);
     } finally {
@@ -812,6 +934,15 @@ function json_write_file($path, $data) {
 }
 
 function json_update_file($path, $default, callable $mutator) {
+    if ($path === APP_USERS_FILE) {
+        app_assert_users_file_safe_to_modify('update');
+        app_log_users_file_event('update-start', [
+            'existing_file' => is_file($path),
+            'existing_size' => is_file($path) ? filesize($path) : 0,
+        ]);
+        app_backup_users_file($path);
+    }
+
     ensure_directory(dirname($path));
     $handle = fopen($path, 'c+');
     if ($handle === false) {
@@ -835,6 +966,12 @@ function json_update_file($path, $default, callable $mutator) {
         fwrite($handle, json_encode($data, APP_JSON_STORAGE_FLAGS));
         fflush($handle);
         flock($handle, LOCK_UN);
+
+        if ($path === APP_USERS_FILE) {
+            app_log_users_file_event('update-end', [
+                'updated_size' => filesize($path),
+            ]);
+        }
 
         clearstatcache(false, $path);
         json_read_file($path, []);
@@ -2462,7 +2599,7 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
     $threadItems = [];
 
     foreach ($recentDirectEmails as $recent) {
-        $label = $emailMap[$recent] ?: $recent;
+        $label = $emailMap[$recent] ?? $recent;
         $userRecord = app_user_record($recent, $users);
         $messages = json_read_file(conversation_storage_path($myEmail, $recent), []);
         $readKey = direct_thread_read_key($myEmail, $recent);
@@ -2552,7 +2689,7 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
             'unread' => $unreadCount,
             'updated_at' => $lastMessageTime,
             'latest_unread_at' => $latestUnreadTime,
-            'notification_sender_label' => $latestUnreadSender !== '' ? ($emailMap[$latestUnreadSender] ?: $latestUnreadSender) : '',
+            'notification_sender_label' => $latestUnreadSender !== '' ? ($emailMap[$latestUnreadSender] ?? $latestUnreadSender) : '',
             'notification_preview' => $latestUnreadPreview !== '' ? $latestUnreadPreview : 'پیام جدید',
         ];
     }
@@ -2670,11 +2807,23 @@ function app_group_public_key_map($group, $users = null) {
 }
 
 function app_users() {
-    if (!file_exists(APP_USERS_FILE)) {
-        json_write_file(APP_USERS_FILE, []);
+    $state = app_users_file_state();
+    if (($state['state'] ?? '') === 'missing') {
+        app_log_users_file_event('missing', [
+            'message' => 'APP_USERS_FILE not found',
+        ]);
+        return [];
     }
 
-    return json_read_file(APP_USERS_FILE, []);
+    if (($state['state'] ?? '') !== 'ok') {
+        app_log_users_file_event('invalid', [
+            'message' => 'APP_USERS_FILE is unreadable or invalid JSON',
+            'state' => (string) ($state['state'] ?? 'unknown'),
+        ]);
+        return [];
+    }
+
+    return $state['data'];
 }
 
 function app_user_message_paths($email, $users = null) {

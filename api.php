@@ -760,36 +760,41 @@ if ($action === 'store_keys') {
     }
 
     $status = 'missing';
-    json_update_file(APP_USERS_FILE, [], function ($storedUsers) use ($myEmail, $publicKey, $privateKeyBox, &$status) {
-        $storedUsers = is_array($storedUsers) ? $storedUsers : [];
-        foreach ($storedUsers as &$user) {
-            if (normalize_email($user['email'] ?? '') !== $myEmail) {
-                continue;
-            }
+    try {
+        json_update_file(APP_USERS_FILE, [], function ($storedUsers) use ($myEmail, $publicKey, $privateKeyBox, &$status) {
+            $storedUsers = is_array($storedUsers) ? $storedUsers : [];
+            foreach ($storedUsers as &$user) {
+                if (normalize_email($user['email'] ?? '') !== $myEmail) {
+                    continue;
+                }
 
-            $status = 'found';
-            $existingPublic = app_validate_public_key_jwk($user['public_key'] ?? null);
-            $existingBox = app_validate_private_key_box($user['private_key_box'] ?? null);
-            if ($existingPublic !== null || $existingBox !== null) {
-                if ($existingPublic === $publicKey && $existingBox === $privateKeyBox) {
-                    $status = 'ok';
+                $status = 'found';
+                $existingPublic = app_validate_public_key_jwk($user['public_key'] ?? null);
+                $existingBox = app_validate_private_key_box($user['private_key_box'] ?? null);
+                if ($existingPublic !== null || $existingBox !== null) {
+                    if ($existingPublic === $publicKey && $existingBox === $privateKeyBox) {
+                        $status = 'ok';
+                        return $storedUsers;
+                    }
+
+                    $status = 'exists';
                     return $storedUsers;
                 }
 
-                $status = 'exists';
+                $user['crypto_version'] = 'e2ee-rsa-oaep-aes-gcm-v1';
+                $user['public_key'] = $publicKey;
+                $user['private_key_box'] = $privateKeyBox;
+                $status = 'ok';
                 return $storedUsers;
             }
+            unset($user);
 
-            $user['crypto_version'] = 'e2ee-rsa-oaep-aes-gcm-v1';
-            $user['public_key'] = $publicKey;
-            $user['private_key_box'] = $privateKeyBox;
-            $status = 'ok';
             return $storedUsers;
-        }
-        unset($user);
-
-        return $storedUsers;
-    });
+        });
+    } catch (RuntimeException $exception) {
+        http_response_code(503);
+        exit('USERS_FILE');
+    }
 
     if ($status === 'missing') {
         http_response_code(404);
@@ -820,23 +825,28 @@ if ($action === 'replace_keys') {
     }
 
     $updated = false;
-    json_update_file(APP_USERS_FILE, [], function ($storedUsers) use ($myEmail, $publicKey, $privateKeyBox, &$updated) {
-        $storedUsers = is_array($storedUsers) ? $storedUsers : [];
-        foreach ($storedUsers as &$user) {
-            if (normalize_email($user['email'] ?? '') !== $myEmail) {
-                continue;
+    try {
+        json_update_file(APP_USERS_FILE, [], function ($storedUsers) use ($myEmail, $publicKey, $privateKeyBox, &$updated) {
+            $storedUsers = is_array($storedUsers) ? $storedUsers : [];
+            foreach ($storedUsers as &$user) {
+                if (normalize_email($user['email'] ?? '') !== $myEmail) {
+                    continue;
+                }
+
+                $user['crypto_version'] = 'e2ee-rsa-oaep-aes-gcm-v1';
+                $user['public_key'] = $publicKey;
+                $user['private_key_box'] = $privateKeyBox;
+                $updated = true;
+                return $storedUsers;
             }
+            unset($user);
 
-            $user['crypto_version'] = 'e2ee-rsa-oaep-aes-gcm-v1';
-            $user['public_key'] = $publicKey;
-            $user['private_key_box'] = $privateKeyBox;
-            $updated = true;
             return $storedUsers;
-        }
-        unset($user);
-
-        return $storedUsers;
-    });
+        });
+    } catch (RuntimeException $exception) {
+        http_response_code(503);
+        exit('USERS_FILE');
+    }
 
     if (!$updated) {
         http_response_code(404);

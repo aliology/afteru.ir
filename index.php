@@ -48,11 +48,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                     unset($storedUser);
                 }
+                $writeOk = true;
                 if ($needsWrite) {
-                    json_write_file(APP_USERS_FILE, $users);
+                    try {
+                        json_write_file(APP_USERS_FILE, $users);
+                    } catch (RuntimeException $exception) {
+                        $error = 'فایل کاربران در وضعیت امنی برای بروزرسانی نیست. لطفاً بکاپ را بررسی کنید.';
+                        $writeOk = false;
+                    }
                 }
+                if (!$writeOk) {
+                    // Keep the user on the page rather than risking a partial login flow.
+                } else {
                 rate_limit_clear('login', $loginBucket);
                 app_redirect('home');
+                }
             } else {
                 rate_limit_record_failure('login', $loginBucket, APP_LOGIN_ATTEMPT_WINDOW);
                 $error = 'رمز عبور اشتباه است.';
@@ -61,11 +71,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $newUser = ['email' => $email, 'password' => password_hash($password, PASSWORD_DEFAULT)];
             if ($name !== '') $newUser['name'] = $name;
             $users[] = $newUser;
-            json_write_file(APP_USERS_FILE, $users);
-            rate_limit_clear('login', $loginBucket);
-            session_regenerate_id(true);
-            $_SESSION['user'] = $email;
-            app_redirect('home');
+            try {
+                json_write_file(APP_USERS_FILE, $users);
+            } catch (RuntimeException $exception) {
+                $error = 'فایل کاربران در وضعیت امنی برای ثبت‌نام نیست. لطفاً بکاپ را بررسی کنید.';
+                app_log_users_file_event('register-blocked', [
+                    'email' => $email,
+                    'reason' => $exception->getMessage(),
+                ]);
+            }
+            if ($error === '') {
+                rate_limit_clear('login', $loginBucket);
+                session_regenerate_id(true);
+                $_SESSION['user'] = $email;
+                app_redirect('home');
+            }
         }
     }
 } elseif (isset($_SESSION['user'])) {

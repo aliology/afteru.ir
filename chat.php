@@ -311,7 +311,7 @@ if ($chatType === 'group') {
     $myUser = app_user_record($myEmail, $users);
     $otherUserRecord = app_user_record($otherUser, $users);
     $emailMap = array_intersect_key(app_email_name_map($users), array_flip([$user1, $user2]));
-    $threadTitle = $emailMap[$otherUser] ?: $otherUser;
+    $threadTitle = $emailMap[$otherUser] ?? $otherUser;
     $threadSubtitle = 'چت خصوصی';
     $threadReadKey = direct_thread_read_key($user1, $user2);
     $messageFile = conversation_storage_path($myEmail, $otherUser);
@@ -485,7 +485,7 @@ app_close_session_readonly();
                     <div class="group-member-list">
                         <?php foreach ($memberEmails as $memberEmail): ?>
                             <?php
-                            $label = $emailMap[$memberEmail] ?: $memberEmail;
+                            $label = $emailMap[$memberEmail] ?? $memberEmail;
                             $isAdmin = app_group_is_admin($group, $memberEmail);
                             $isSelf = $memberEmail === $myEmail;
                             ?>

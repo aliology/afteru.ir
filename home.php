@@ -19,7 +19,7 @@ $noticeAdminAvatarUrl = app_site_notice_admin_avatar_url();
 
 $emailMap = app_email_name_map($users);
 $myUser = app_user_record($myEmail, $users);
-$myDisplayLabel = $emailMap[$myEmail] ?: $myEmail;
+$myDisplayLabel = $emailMap[$myEmail] ?? $myEmail;
 $myProfileImageUrl = app_user_profile_image_url($myUser);
 $myProfileInitial = app_avatar_initial($myDisplayLabel);
 
