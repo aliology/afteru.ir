@@ -7,7 +7,6 @@ $action = $_POST['action'] ?? $_GET['action'] ?? '';
 $users = app_users();
 app_close_session_readonly();
 app_cleanup_expired_uploads_if_due();
-app_backup_users_zip_if_due();
 app_cleanup_expired_call_audio_if_due();
 app_cleanup_expired_call_video_if_due();
 
@@ -2341,6 +2340,7 @@ if ($action === 'fetch') {
                 $readMap[$readKey] = $latestSeenTime;
                 return $readMap;
             });
+            app_clear_recent_thread_items_cache($myEmail);
         }
 
         if ($includeMeta) {
@@ -2477,6 +2477,7 @@ if ($action === 'fetch') {
             $readMap[$cidValue] = $latestSeenTime;
             return $readMap;
         });
+        app_clear_recent_thread_items_cache($myEmail);
     }
 
     if ($includeMeta) {

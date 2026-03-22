@@ -327,13 +327,22 @@ $threadLastReadBeforeOpen = max(0, (int) ($readMap[$threadReadKey] ?? 0));
 $messages = json_read_file($messageFile, []);
 $readMap[$threadReadKey] = !empty($messages) ? (int) (end($messages)['time'] ?? 0) : 0;
 json_write_file($readFile, $readMap);
+app_clear_recent_thread_items_cache($myEmail);
 $autoAnswerCallSessionId = strtolower(trim((string) ($_GET['auto_answer_call'] ?? '')));
 if ($autoAnswerCallSessionId !== '' && preg_match('/^[a-f0-9]{32}$/', $autoAnswerCallSessionId) !== 1) {
     $autoAnswerCallSessionId = '';
 }
 
 $groupNotice = app_flash_pull('group_notice', $groupNotice);
-$latestAppUpdateText = app_format_persian_datetime(app_latest_app_update_timestamp());
+$noticeUpdatedText = app_format_persian_datetime(time());
+$noticeUpdatedParts = $noticeUpdatedText !== '' ? preg_split('/\s+/', trim($noticeUpdatedText), 2) : [];
+$noticeUpdatedDate = $noticeUpdatedParts[0] ?? '';
+$noticeUpdatedTime = $noticeUpdatedParts[1] ?? '';
+$latestAppUpdateTimestamp = app_latest_app_update_timestamp();
+if ($latestAppUpdateTimestamp <= 0) {
+    $latestAppUpdateTimestamp = time();
+}
+$latestAppUpdateText = app_format_persian_datetime($latestAppUpdateTimestamp);
 $latestAppUpdateParts = $latestAppUpdateText !== '' ? preg_split('/\s+/', trim($latestAppUpdateText), 2) : [];
 $latestAppUpdateDate = $latestAppUpdateParts[0] ?? '';
 $latestAppUpdateTime = $latestAppUpdateParts[1] ?? '';
@@ -417,7 +426,12 @@ app_close_session_readonly();
         <?php endif; ?>
         <span class="chat-top-status" id="crypto-status">در حال آماده‌سازی رمزنگاری...</span>
         <details class="site-notice">
-            <summary class="site-notice-summary">اطلاعیه (آخرین آپدیت: ۱۴۰۴/۱۲/۲۸ ساعت ۱۰:۰۰)</summary>
+            <summary class="site-notice-summary">
+                اطلاعیه
+                <?php if ($noticeUpdatedDate !== ''): ?>
+                    (آخرین آپدیت: <?=htmlspecialchars($noticeUpdatedDate)?><?php if ($noticeUpdatedTime !== ''): ?> ساعت <?=htmlspecialchars($noticeUpdatedTime)?><?php endif; ?>)
+                <?php endif; ?>
+            </summary>
             <div class="site-notice-panel">
                 <div class="site-notice-action-row">
                     <a href="<?=htmlspecialchars(app_url('chat', ['cid' => build_cid($myEmail, 'admin@afteru.ir')]))?>" class="site-notice-download-button site-notice-admin-button">

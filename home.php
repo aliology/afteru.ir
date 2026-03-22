@@ -11,7 +11,15 @@ $searchValue = '';
 $searchError = app_flash_pull('home_search_error', '');
 $isEmbeddedApp = app_is_embedded_app_request();
 $showAppDownload = !$isEmbeddedApp;
-$latestAppUpdateText = app_format_persian_datetime(app_latest_app_update_timestamp());
+$noticeUpdatedText = app_format_persian_datetime(time());
+$noticeUpdatedParts = $noticeUpdatedText !== '' ? preg_split('/\s+/', trim($noticeUpdatedText), 2) : [];
+$noticeUpdatedDate = $noticeUpdatedParts[0] ?? '';
+$noticeUpdatedTime = $noticeUpdatedParts[1] ?? '';
+$latestAppUpdateTimestamp = app_latest_app_update_timestamp();
+if ($latestAppUpdateTimestamp <= 0) {
+    $latestAppUpdateTimestamp = time();
+}
+$latestAppUpdateText = app_format_persian_datetime($latestAppUpdateTimestamp);
 $latestAppUpdateParts = $latestAppUpdateText !== '' ? preg_split('/\s+/', trim($latestAppUpdateText), 2) : [];
 $latestAppUpdateDate = $latestAppUpdateParts[0] ?? '';
 $latestAppUpdateTime = $latestAppUpdateParts[1] ?? '';
@@ -146,7 +154,12 @@ app_close_session_readonly();
         </span>
     </div>
     <details class="site-notice">
-        <summary class="site-notice-summary">اطلاعیه (آخرین آپدیت: ۱۴۰۴/۱۲/۲۸ ساعت ۱۰:۰۰)</summary>
+        <summary class="site-notice-summary">
+            اطلاعیه
+            <?php if ($noticeUpdatedDate !== ''): ?>
+                (آخرین آپدیت: <?=htmlspecialchars($noticeUpdatedDate)?><?php if ($noticeUpdatedTime !== ''): ?> ساعت <?=htmlspecialchars($noticeUpdatedTime)?><?php endif; ?>)
+            <?php endif; ?>
+        </summary>
         <div class="site-notice-panel">
             <div class="site-notice-action-row">
                 <a href="<?=htmlspecialchars(app_url('chat', ['cid' => build_cid($myEmail, 'admin@afteru.ir')]))?>" class="site-notice-download-button site-notice-admin-button">
@@ -384,9 +397,9 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     const lowBandwidth = !!(window.SitePerformance && window.SitePerformance.isLowBandwidthConnection());
-    const RECENT_CHATS_ACTIVE_MS = lowBandwidth ? 25000 : 12000;
-    const RECENT_CHATS_HIDDEN_MS = lowBandwidth ? 60000 : 45000;
-    const RECENT_CHATS_ERROR_MS = lowBandwidth ? 90000 : 60000;
+    const RECENT_CHATS_ACTIVE_MS = lowBandwidth ? 90000 : 60000;
+    const RECENT_CHATS_HIDDEN_MS = lowBandwidth ? 180000 : 120000;
+    const RECENT_CHATS_ERROR_MS = lowBandwidth ? 240000 : 180000;
     let recentChatsTimer = null;
     let recentChatsInFlight = false;
 
@@ -440,6 +453,10 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!document.hidden) {
             scheduleRecentChatsRefresh(800);
         }
+    });
+
+    window.addEventListener('pageshow', function() {
+        scheduleRecentChatsRefresh(150);
     });
 
     window.addEventListener('beforeunload', function() {

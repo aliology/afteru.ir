@@ -19,7 +19,8 @@ $threadItems = app_recent_thread_items_for_user($myEmail);
         <ul class="user-list">
             <?php foreach ($threadItems as $thread): ?>
             <li style="position:relative;">
-                <a href="<?=htmlspecialchars($thread['url'])?>" class="start-chat-btn recent-chat-thread">
+                <?php $isGroupThread = (($thread['type'] ?? '') === 'group'); ?>
+                <a href="<?=htmlspecialchars($thread['url'])?>" class="start-chat-btn recent-chat-thread<?= $isGroupThread ? ' recent-chat-thread-group' : '' ?>">
                     <span class="recent-chat-thread-content">
                         <?php if (($thread['avatar_url'] ?? '') !== ''): ?>
                             <span class="app-avatar recent-chat-thread-avatar" aria-hidden="true">
@@ -30,6 +31,9 @@ $threadItems = app_recent_thread_items_for_user($myEmail);
                         <?php endif; ?>
                         <span class="recent-chat-thread-label"><?=htmlspecialchars($thread['label'])?></span>
                     </span>
+                    <?php if ($isGroupThread): ?>
+                        <span class="recent-chat-thread-kind">گروه</span>
+                    <?php endif; ?>
                     <?php if (($thread['unread'] ?? 0) > 0): ?>
                         <span class="unread-badge"><?= (int) $thread['unread'] ?></span>
                     <?php endif; ?>

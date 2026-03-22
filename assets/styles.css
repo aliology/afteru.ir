@@ -1819,6 +1819,12 @@ form {
     padding: 12px 16px;
 }
 
+.recent-chat-thread-group {
+    background-color: rgba(232, 193, 112, 0.1);
+    border-color: rgba(232, 193, 112, 0.34);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.25), inset 0 0 0 1px rgba(232, 193, 112, 0.08);
+}
+
 .recent-chat-thread-content {
     display: flex;
     align-items: center;
@@ -1843,6 +1849,19 @@ form {
     text-overflow: ellipsis;
     padding-right: 6px;
 }
+
+.recent-chat-thread-kind {
+    flex: 0 0 auto;
+    margin-right: 10px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(232, 193, 112, 0.18);
+    border: 1px solid rgba(232, 193, 112, 0.3);
+    color: #f6e6bf;
+    font-size: 0.78rem;
+    line-height: 1;
+}
+
 .start-chat-btn:active,
 .start-chat-btn:focus {
     background: #0077bb;

@@ -20,7 +20,15 @@ $deleteError = '';
 $switchAccountError = '';
 $globalVideoUploadError = '';
 $successMessage = app_flash_pull('settings_notice', '');
-$latestAppUpdateText = app_format_persian_datetime(app_latest_app_update_timestamp());
+$noticeUpdatedText = app_format_persian_datetime(time());
+$noticeUpdatedParts = $noticeUpdatedText !== '' ? preg_split('/\s+/', trim($noticeUpdatedText), 2) : [];
+$noticeUpdatedDate = $noticeUpdatedParts[0] ?? '';
+$noticeUpdatedTime = $noticeUpdatedParts[1] ?? '';
+$latestAppUpdateTimestamp = app_latest_app_update_timestamp();
+if ($latestAppUpdateTimestamp <= 0) {
+    $latestAppUpdateTimestamp = time();
+}
+$latestAppUpdateText = app_format_persian_datetime($latestAppUpdateTimestamp);
 $latestAppUpdateParts = $latestAppUpdateText !== '' ? preg_split('/\s+/', trim($latestAppUpdateText), 2) : [];
 $latestAppUpdateDate = $latestAppUpdateParts[0] ?? '';
 $latestAppUpdateTime = $latestAppUpdateParts[1] ?? '';
@@ -244,7 +252,12 @@ if ($canViewWebsiteStats) {
     </div>
     <span id="crypto-status" style="font-size:0.9rem; opacity:0.95;">برای تغییر رمز عبور، در صورت نیاز کلیدها اینجا آماده می‌شوند.</span>
     <details class="site-notice">
-        <summary class="site-notice-summary">اطلاعیه (آخرین آپدیت: ۱۴۰۴/۱۲/۲۸  ساعت ۱۰:۰۰)</summary>
+        <summary class="site-notice-summary">
+            اطلاعیه
+            <?php if ($noticeUpdatedDate !== ''): ?>
+                (آخرین آپدیت: <?=htmlspecialchars($noticeUpdatedDate)?><?php if ($noticeUpdatedTime !== ''): ?> ساعت <?=htmlspecialchars($noticeUpdatedTime)?><?php endif; ?>)
+            <?php endif; ?>
+        </summary>
         <div class="site-notice-panel">
             <div class="site-notice-action-row">
                 <a href="<?=htmlspecialchars(app_url('chat', ['cid' => build_cid($myEmail, 'admin@afteru.ir')]))?>" class="site-notice-download-button site-notice-admin-button">

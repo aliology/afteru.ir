@@ -164,7 +164,11 @@ function app_create_users_zip_backup($force = false) {
     }
 
     try {
-        if (!flock($lockHandle, LOCK_EX)) {
+        $lockMode = $force ? LOCK_EX : (LOCK_EX | LOCK_NB);
+        if (!flock($lockHandle, $lockMode)) {
+            if (!$force) {
+                return '';
+            }
             throw new RuntimeException('Unable to lock users ZIP backup.');
         }
 
@@ -1059,12 +1063,10 @@ function app_groups_cache_signature() {
     }
 
     $messagePaths = glob(APP_STORAGE_DIR . '/messages/group_*.json') ?: [];
-    $backupPaths = glob(app_users_file_backup_dir() . '/groups-*.json') ?: [];
 
     return hash('sha256', implode('|', [
         'groups:' . $groupsFileSignature,
         'messages:' . app_groups_cache_signature_for_paths($messagePaths),
-        'backups:' . app_groups_cache_signature_for_paths($backupPaths),
     ]));
 }
 
@@ -1089,28 +1091,6 @@ function app_users_file_state() {
 }
 
 function app_has_nonempty_json_backup($path) {
-    $label = app_guarded_json_file_label($path);
-    if ($label === '') {
-        return false;
-    }
-
-    $backupDir = app_users_file_backup_dir();
-    if (!is_dir($backupDir)) {
-        return false;
-    }
-
-    foreach (glob($backupDir . '/' . $label . '-*.json') ?: [] as $backupPath) {
-        if (!is_file($backupPath)) {
-            continue;
-        }
-
-        $contents = @file_get_contents($backupPath);
-        $decoded = is_string($contents) ? json_decode($contents, true) : null;
-        if (is_array($decoded) && !empty($decoded)) {
-            return true;
-        }
-    }
-
     return false;
 }
 
@@ -1119,25 +1099,7 @@ function app_has_nonempty_users_backup() {
 }
 
 function app_backup_guarded_json_file($path) {
-    $path = (string) $path;
-    $label = app_guarded_json_file_label($path);
-    if ($label === '') {
-        return;
-    }
-
-    if ($label === 'users') {
-        app_backup_users_file($path);
-        return;
-    }
-
-    if (!is_file($path)) {
-        return;
-    }
-
-    ensure_directory(app_users_file_backup_dir());
-    $backupPath = app_users_file_backup_dir() . '/' . $label . '-' . date('Ymd-His') . '-' . substr(bin2hex(random_bytes(4)), 0, 8) . '.json';
-    copy($path, $backupPath);
-    app_log_guarded_json_event($path, 'backup-created', ['backup_path' => $backupPath]);
+    return;
 }
 
 function app_assert_guarded_json_file_safe_to_modify($path, $operation) {
@@ -2877,69 +2839,7 @@ function app_extract_message_participants($messageRow) {
 }
 
 function app_group_record_from_backups($groupId) {
-    $groupId = normalize_group_id($groupId);
-    if ($groupId === '') {
-        return null;
-    }
-
-    $backupDir = app_users_file_backup_dir();
-    if (!is_dir($backupDir)) {
-        return null;
-    }
-
-    static $backupMapCache = [
-        'signature' => '',
-        'groups' => [],
-    ];
-
-    $matches = [];
-    foreach (glob($backupDir . '/groups-*.json') ?: [] as $path) {
-        if (!is_file($path)) {
-            continue;
-        }
-
-        $mtime = @filemtime($path);
-        $matches[] = [
-            'path' => $path,
-            'mtime' => $mtime === false ? 0 : (int) $mtime,
-        ];
-    }
-
-    $signatureParts = [];
-    foreach ($matches as $match) {
-        $signatureParts[] = basename((string) ($match['path'] ?? '')) . ':' . (int) ($match['mtime'] ?? 0);
-    }
-    sort($signatureParts, SORT_STRING);
-    $signature = hash('sha256', implode('|', $signatureParts));
-
-    if ($backupMapCache['signature'] !== $signature) {
-        usort($matches, function ($left, $right) {
-            return ((int) ($right['mtime'] ?? 0)) <=> ((int) ($left['mtime'] ?? 0));
-        });
-
-        $groupMap = [];
-        foreach ($matches as $match) {
-            $groups = json_read_file($match['path'], []);
-            if (!is_array($groups)) {
-                continue;
-            }
-
-            foreach ($groups as $groupRow) {
-                $group = app_normalize_group_record($groupRow);
-                if (!is_array($group) || isset($groupMap[$group['id']])) {
-                    continue;
-                }
-                $groupMap[$group['id']] = $group;
-            }
-        }
-
-        $backupMapCache = [
-            'signature' => $signature,
-            'groups' => $groupMap,
-        ];
-    }
-
-    return $backupMapCache['groups'][$groupId] ?? null;
+    return null;
 }
 
 function app_partial_group_record($group) {
@@ -3334,6 +3234,18 @@ function app_recent_thread_items_cache_path($myEmail) {
     return APP_STORAGE_DIR . '/cache/recent-threads-' . md5($myEmail) . '.json';
 }
 
+function app_clear_recent_thread_items_cache($myEmail) {
+    $cachePath = app_recent_thread_items_cache_path($myEmail);
+    if ($cachePath === '') {
+        return;
+    }
+
+    app_clear_json_read_cache($cachePath);
+    if (is_file($cachePath)) {
+        @unlink($cachePath);
+    }
+}
+
 function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups = null) {
     $myEmail = normalize_email($myEmail);
     if ($myEmail === '') {
@@ -3434,7 +3346,7 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
         $threadItems[] = [
             'thread_id' => 'group:' . $group['id'],
             'type' => 'group',
-            'label' => 'گروه ' . $group['name'],
+            'label' => $group['name'],
             'url' => app_url('chat', ['gid' => $group['id']]),
             'avatar_url' => app_group_avatar_url($group),
             'avatar_initial' => app_avatar_initial($group['name'], 'گ'),
@@ -3465,7 +3377,7 @@ function app_recent_thread_items_for_user($myEmail, $users = null, $groups = nul
     }
 
     $cachePath = app_recent_thread_items_cache_path($myEmail);
-    $cacheTtlSeconds = 6;
+    $cacheTtlSeconds = 45;
     if ($cachePath !== '' && is_file($cachePath)) {
         $cachedPayload = json_read_file($cachePath, []);
         $cachedFetchedAt = max(0, (int) ($cachedPayload['fetched_at'] ?? 0));

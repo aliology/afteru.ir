@@ -53,6 +53,7 @@ import androidx.webkit.WebViewFeature;
 import java.util.Locale;
 
 public class MainActivity extends AppCompatActivity {
+    private static final String WEBVIEW_APP_VERSION = "1.1.0";
     private static final String NOTIFICATION_CHANNEL_ID = "messages";
     private static final String EXTRA_NOTIFICATION_URL = "notification_url";
     private static final String APP_PREFS = "afteru_prefs";
@@ -572,7 +573,7 @@ public class MainActivity extends AppCompatActivity {
         settings.setSupportMultipleWindows(false);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
-        settings.setUserAgentString(settings.getUserAgentString() + " AfteruAppWebView/1.0");
+        settings.setUserAgentString(settings.getUserAgentString() + " AfteruAppWebView/" + WEBVIEW_APP_VERSION);
         webView.addJavascriptInterface(new NativeAppBridge(), "AfteruAndroid");
 
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
