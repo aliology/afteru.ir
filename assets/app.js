@@ -1809,7 +1809,7 @@ document.addEventListener('DOMContentLoaded', function() {
             parts.push('حداکثر ویدیو: ' + formatUploadLimit(window.CHAT_VIDEO_MAX_BYTES || 0));
         }
 
-        parts.push('فایل پس از ۱۲ ساعت از سرور حذف می‌شود.');
+        parts.push('فایل شما پس از ' + String(window.CHAT_MEDIA_RETENTION_HOURS || 24) + ' ساعت از سرور حذف می‌شود.');
         return parts.join(' | ');
     }
 
@@ -5353,13 +5353,6 @@ document.addEventListener('DOMContentLoaded', function() {
         resetCallPeerState();
         stopActiveRecorderStream();
         stopRecordingTicker();
-    });
-
-    msgInput.addEventListener('keydown', function(e) {
-        if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault();
-            form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
-        }
     });
 
     form.onsubmit = async function(e) {

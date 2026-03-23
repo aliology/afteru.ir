@@ -304,7 +304,7 @@ if ($chatType === 'group') {
     $otherUser = ($myEmail === $user1) ? $user2 : (($myEmail === $user2) ? $user1 : '');
     if ($otherUser === '') die('چت نامعتبر است.');
 
-    if (!app_user_exists($user1, $users) || !app_user_exists($user2, $users)) {
+    if (!app_direct_chat_is_accessible($chatPair, $users)) {
         die('کاربر مورد نظر یافت نشد.');
     }
 
@@ -465,7 +465,7 @@ app_close_session_readonly();
         
                 <ul class="site-notice-list">
                     <li>همه پیام‌ها شامل متن، تصویر و پیام صوتی برای امنیت بیشتر شما در ۳ مرحله رمزنگاری می‌شوند.</li>
-                    <li>تمام تصاویر و پیام‌های صوتی پس از ۱۲ ساعت به‌صورت خودکار حذف می‌شوند. این کار برای آزادسازی منابع سرور و حفظ پایداری و رایگان ماندن سرویس انجام می‌شود.</li>
+                    <li>تمام تصاویر، ویدیوها و پیام‌های صوتی به طور معمول پس از ۲۴ ساعت به‌صورت خودکار حذف می‌شوند. این کار برای آزادسازی منابع سرور و حفظ پایداری و رایگان ماندن سرویس انجام می‌شود.</li>
                 </ul>
             </div>
         </details>
@@ -669,7 +669,7 @@ app_close_session_readonly();
                     <?php if ($canUploadVideo): ?>
                         | حداکثر ویدیو: <?=htmlspecialchars(app_format_upload_limit_label(app_effective_video_upload_max_bytes($myEmail)))?>
                     <?php endif; ?>
-                    | فایل پس از ۱۲ ساعت از سرور حذف می‌شود.
+                    | فایل شما پس از <?=htmlspecialchars((string) app_effective_media_retention_hours($myEmail))?> ساعت از سرور حذف می‌شود.
                 </span>
             </div>
             <button type="button" class="chat-attachment-remove" id="chat-attachment-remove" aria-label="حذف فایل">×</button>
@@ -729,14 +729,15 @@ window.CHAT_ENABLE_VOICE_MESSAGES = <?=json_encode($chatType === 'direct')?>;
 window.CHAT_VOICE_MAX_BYTES = <?=json_encode(APP_VOICE_UPLOAD_MAX_BYTES)?>;
 window.CHAT_VOICE_MAX_DURATION_SECONDS = <?=json_encode(APP_VOICE_MAX_DURATION_SECONDS)?>;
 window.CHAT_VOICE_RECORDING_BITS_PER_SECOND = <?=json_encode(APP_VOICE_RECORDING_BITS_PER_SECOND)?>;
-window.CHAT_ENABLE_VOICE_CALLS = <?=json_encode($chatType === 'direct')?>;
-window.CHAT_ENABLE_VIDEO_CALLS = <?=json_encode($chatType === 'direct')?>;
+window.CHAT_ENABLE_VOICE_CALLS = <?=json_encode($chatType === 'direct' && isset($otherUser) && app_user_exists($otherUser, $users))?>;
+window.CHAT_ENABLE_VIDEO_CALLS = <?=json_encode($chatType === 'direct' && isset($otherUser) && app_user_exists($otherUser, $users))?>;
 window.CHAT_WEBRTC_ICE_SERVERS = <?=json_encode(app_webrtc_ice_servers(), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
 window.CHAT_WEBRTC_HAS_TURN = <?=json_encode(app_webrtc_has_turn_server())?>;
 window.CHAT_CALL_AUDIO_MAX_BYTES = <?=json_encode(APP_CALL_AUDIO_MAX_BYTES)?>;
 window.CHAT_CALL_AUDIO_MAX_DURATION_SECONDS = <?=json_encode(APP_CALL_AUDIO_MAX_DURATION_SECONDS)?>;
 window.CHAT_CALL_VIDEO_MAX_BYTES = <?=json_encode(APP_CALL_VIDEO_MAX_BYTES)?>;
 window.CHAT_CALL_VIDEO_MAX_DURATION_SECONDS = <?=json_encode(APP_CALL_VIDEO_MAX_DURATION_SECONDS)?>;
+window.CHAT_MEDIA_RETENTION_HOURS = <?=json_encode(app_effective_media_retention_hours($myEmail))?>;
 window.THREAD_LAST_READ_BEFORE_OPEN = <?=json_encode($threadLastReadBeforeOpen)?>;
 window.CHAT_AUTO_ANSWER_SESSION_ID = <?=json_encode($autoAnswerCallSessionId, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
 window.CURRENT_USER_CRYPTO = <?=json_encode([

@@ -24,8 +24,8 @@ define('APP_IMAGE_UPLOAD_MAX_BYTES', 5242880);
 define('APP_VIDEO_UPLOAD_MAX_BYTES', 52428800);
 define('APP_ELEVATED_MEDIA_UPLOAD_MULTIPLIER', 5);
 define('APP_PROFILE_IMAGE_MAX_BYTES', 3145728);
-define('APP_IMAGE_TTL_SECONDS', 43200);
-define('APP_VIDEO_TTL_SECONDS', 43200);
+define('APP_IMAGE_TTL_SECONDS', 86400);
+define('APP_VIDEO_TTL_SECONDS', 86400);
 define('APP_UPLOAD_CLEANUP_INTERVAL', 300);
 define('APP_IMAGE_MAX_DIMENSION', 1920);
 define('APP_VIDEO_MAX_DIMENSION', 1280);
@@ -38,6 +38,7 @@ define('APP_IMAGE_WEBP_QUALITY', 80);
 define('APP_IMAGE_PNG_COMPRESSION', 6);
 define('APP_VOICE_UPLOAD_MAX_BYTES', 2097152);
 define('APP_VOICE_DELETE_AFTER_PLAY_SECONDS', 21600);
+define('APP_VOICE_TTL_SECONDS', 86400);
 define('APP_VOICE_MAX_DURATION_SECONDS', 90);
 define('APP_VOICE_RECORDING_BITS_PER_SECOND', 24000);
 define('APP_VOICE_AUDIO_BITRATE', '64k');
@@ -47,6 +48,8 @@ define('APP_CALL_AUDIO_TTL_SECONDS', 1800);
 define('APP_CALL_VIDEO_MAX_BYTES', 3145728);
 define('APP_CALL_VIDEO_MAX_DURATION_SECONDS', 4);
 define('APP_CALL_VIDEO_TTL_SECONDS', 1800);
+define('APP_EXTENDED_MEDIA_TTL_SECONDS', 259200);
+define('APP_MEDIA_EXPIRY_MARKER_OFFSET', 315360000);
 define('APP_JSON_STORAGE_FLAGS', JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 define('APP_USERS_ZIP_BACKUP_INTERVAL', 10800);
 
@@ -647,6 +650,7 @@ function app_video_upload_allowed_emails() {
         'Abasgholikhan@gmail.com', /* Zahra */
         'efarmanbar@gmail.com', /* Ely */
         'n30farmanbar@gmail.com', /* Ely */
+        'vahdatian.raziyeh@yahoo.com', /* Raziyeh */
     ];
 }
 
@@ -676,6 +680,10 @@ function app_elevated_media_upload_allowed_emails() {
     ];
 }
 
+function app_extended_media_retention_allowed_emails() {
+    return app_video_upload_allowed_emails();
+}
+
 function app_can_user_upload_video($email) {
     $email = normalize_email($email);
     if ($email === '') {
@@ -692,6 +700,74 @@ function app_can_user_upload_video($email) {
 function app_has_elevated_media_upload_limits($email) {
     $email = normalize_email($email);
     return $email !== '' && in_array($email, normalize_email_list(app_elevated_media_upload_allowed_emails()), true);
+}
+
+function app_has_extended_media_retention($email) {
+    $email = normalize_email($email);
+    return $email !== '' && in_array($email, normalize_email_list(app_extended_media_retention_allowed_emails()), true);
+}
+
+function app_effective_media_ttl_seconds($email = '') {
+    return app_has_extended_media_retention($email) ? APP_EXTENDED_MEDIA_TTL_SECONDS : APP_IMAGE_TTL_SECONDS;
+}
+
+function app_effective_voice_ttl_seconds($email = '') {
+    return app_has_extended_media_retention($email) ? APP_EXTENDED_MEDIA_TTL_SECONDS : APP_VOICE_TTL_SECONDS;
+}
+
+function app_effective_media_retention_hours($email = '') {
+    return (int) round(app_effective_media_ttl_seconds($email) / 3600);
+}
+
+function app_media_file_explicit_expiration_timestamp($path, $now = null) {
+    $path = (string) $path;
+    if ($path === '' || !is_file($path)) {
+        return 0;
+    }
+
+    $now = $now === null ? time() : max(0, (int) $now);
+    $modifiedAt = @filemtime($path);
+    if ($modifiedAt === false) {
+        return 0;
+    }
+
+    $threshold = $now + 31536000;
+    if ($modifiedAt > $threshold) {
+        return max(0, (int) $modifiedAt - APP_MEDIA_EXPIRY_MARKER_OFFSET);
+    }
+
+    return 0;
+}
+
+function app_mark_media_file_expiration($path, $expiresAt) {
+    $path = (string) $path;
+    $expiresAt = max(0, (int) $expiresAt);
+    if ($path === '' || !is_file($path) || $expiresAt <= 0) {
+        return;
+    }
+
+    @touch($path, $expiresAt + APP_MEDIA_EXPIRY_MARKER_OFFSET);
+}
+
+function app_media_file_should_be_deleted_by_cleanup($path, $defaultTtlSeconds, $now = null) {
+    $path = (string) $path;
+    $defaultTtlSeconds = max(1, (int) $defaultTtlSeconds);
+    $now = $now === null ? time() : max(0, (int) $now);
+    if ($path === '' || !is_file($path)) {
+        return false;
+    }
+
+    $explicitExpiresAt = app_media_file_explicit_expiration_timestamp($path, $now);
+    if ($explicitExpiresAt > 0) {
+        return $explicitExpiresAt <= $now;
+    }
+
+    $modifiedAt = @filemtime($path);
+    if ($modifiedAt === false) {
+        return false;
+    }
+
+    return $modifiedAt <= ($now - $defaultTtlSeconds);
 }
 
 function app_effective_image_upload_max_bytes($email = '') {
@@ -1568,26 +1644,32 @@ function app_cleanup_expired_uploads_if_due() {
         return;
     }
 
-    $ttlCutoff = $now - APP_IMAGE_TTL_SECONDS;
     foreach (glob(APP_UPLOAD_DIR . '/*.*') ?: [] as $path) {
         if (!is_file($path)) {
             continue;
         }
 
-        $modifiedAt = @filemtime($path);
-        if ($modifiedAt !== false && $modifiedAt <= $ttlCutoff) {
+        if (app_media_file_should_be_deleted_by_cleanup($path, APP_IMAGE_TTL_SECONDS, $now)) {
             @unlink($path);
         }
     }
 
-    $videoTtlCutoff = $now - APP_VIDEO_TTL_SECONDS;
     foreach (glob(APP_VIDEO_DIR . '/*.*') ?: [] as $path) {
         if (!is_file($path)) {
             continue;
         }
 
-        $modifiedAt = @filemtime($path);
-        if ($modifiedAt !== false && $modifiedAt <= $videoTtlCutoff) {
+        if (app_media_file_should_be_deleted_by_cleanup($path, APP_VIDEO_TTL_SECONDS, $now)) {
+            @unlink($path);
+        }
+    }
+
+    foreach (glob(APP_VOICE_DIR . '/*.*') ?: [] as $path) {
+        if (!is_file($path)) {
+            continue;
+        }
+
+        if (app_media_file_should_be_deleted_by_cleanup($path, APP_VOICE_TTL_SECONDS, $now)) {
             @unlink($path);
         }
     }
@@ -2279,13 +2361,15 @@ function app_store_uploaded_image($file, $readers, $uploaderEmail = '') {
     }
 
     $uploadedAt = time();
+    $expiresAt = $uploadedAt + app_effective_media_ttl_seconds($uploaderEmail);
+    app_mark_media_file_expiration($path, $expiresAt);
     return [
         'token' => $token,
         'mime' => $mime,
         'ext' => $ext,
         'size' => (int) $storedSize,
         'uploaded_at' => $uploadedAt,
-        'expires_at' => $uploadedAt + APP_IMAGE_TTL_SECONDS,
+        'expires_at' => $expiresAt,
         'readers' => $readers,
     ];
 }
@@ -2349,13 +2433,15 @@ function app_store_uploaded_video($file, $readers, $uploaderEmail = '') {
     }
 
     $uploadedAt = time();
+    $expiresAt = $uploadedAt + app_effective_media_ttl_seconds($uploaderEmail);
+    app_mark_media_file_expiration($path, $expiresAt);
     return [
         'token' => $token,
         'mime' => $mime,
         'ext' => $ext,
         'size' => (int) $storedSize,
         'uploaded_at' => $uploadedAt,
-        'expires_at' => $uploadedAt + APP_VIDEO_TTL_SECONDS,
+        'expires_at' => $expiresAt,
         'readers' => $readers,
     ];
 }
@@ -2413,6 +2499,7 @@ function app_normalize_message_voice($voice) {
     $recipientSeenAt = max(0, (int) ($voice['recipient_seen_at'] ?? 0));
     $recipientPlayedAt = max(0, (int) ($voice['recipient_played_at'] ?? 0));
     $deleteAfter = max(0, (int) ($voice['delete_after'] ?? 0));
+    $expiresAt = max(0, (int) ($voice['expires_at'] ?? 0));
 
     if (
         $token === '' ||
@@ -2434,6 +2521,10 @@ function app_normalize_message_voice($voice) {
         $recipientSeenAt = $uploadedAt;
     }
 
+    if ($expiresAt > 0 && $expiresAt <= $uploadedAt) {
+        return null;
+    }
+
     if ($deleteAfter > 0 && $recipientPlayedAt === 0) {
         $deleteAfter = 0;
     }
@@ -2450,6 +2541,7 @@ function app_normalize_message_voice($voice) {
         'recipient_seen_at' => $recipientSeenAt,
         'recipient_played_at' => $recipientPlayedAt,
         'delete_after' => $deleteAfter,
+        'expires_at' => $expiresAt,
     ];
 }
 
@@ -2499,6 +2591,11 @@ function app_message_voice_is_available($voice, $readerEmail = '') {
         return false;
     }
 
+    if ($voice['expires_at'] > 0 && $voice['expires_at'] <= time()) {
+        app_delete_message_voice_file($voice);
+        return false;
+    }
+
     if ($voice['delete_after'] > 0 && $voice['delete_after'] <= time()) {
         app_delete_message_voice_file($voice);
         return false;
@@ -2531,13 +2628,15 @@ function app_message_voice_mark_played($voice, $readerEmail) {
     }
     if ($voice['recipient_played_at'] === 0) {
         $voice['recipient_played_at'] = $now;
-        $voice['delete_after'] = $now + APP_VOICE_DELETE_AFTER_PLAY_SECONDS;
+        if ($voice['expires_at'] <= 0) {
+            $voice['delete_after'] = $now + APP_VOICE_DELETE_AFTER_PLAY_SECONDS;
+        }
     }
 
     return $voice;
 }
 
-function app_store_uploaded_voice($file, $readers, $recipientEmail, $durationMs) {
+function app_store_uploaded_voice($file, $readers, $recipientEmail, $durationMs, $uploaderEmail = '') {
     $readers = normalize_email_list($readers);
     $recipientEmail = normalize_email($recipientEmail);
     $durationMs = max(0, (int) $durationMs);
@@ -2604,6 +2703,8 @@ function app_store_uploaded_voice($file, $readers, $recipientEmail, $durationMs)
     }
 
     $uploadedAt = time();
+    $expiresAt = $uploadedAt + app_effective_voice_ttl_seconds($uploaderEmail);
+    app_mark_media_file_expiration($path, $expiresAt);
     return [
         'token' => $token,
         'mime' => $storedMime,
@@ -2616,6 +2717,7 @@ function app_store_uploaded_voice($file, $readers, $recipientEmail, $durationMs)
         'recipient_seen_at' => 0,
         'recipient_played_at' => 0,
         'delete_after' => 0,
+        'expires_at' => $expiresAt,
     ];
 }
 
@@ -2655,6 +2757,27 @@ function conversation_storage_key($user1, $user2) {
 
 function conversation_storage_path($user1, $user2) {
     return APP_STORAGE_DIR . '/messages/' . conversation_storage_key($user1, $user2) . '.json';
+}
+
+function app_direct_chat_has_storage($chatPair) {
+    if (!is_array($chatPair) || count($chatPair) !== 2) {
+        return false;
+    }
+
+    return is_file(conversation_storage_path($chatPair[0], $chatPair[1]));
+}
+
+function app_direct_chat_is_accessible($chatPair, $users = null) {
+    if (!is_array($chatPair) || count($chatPair) !== 2) {
+        return false;
+    }
+
+    $users = is_array($users) ? $users : app_users();
+    if (app_user_exists($chatPair[0], $users) && app_user_exists($chatPair[1], $users)) {
+        return true;
+    }
+
+    return app_direct_chat_has_storage($chatPair);
 }
 
 function direct_thread_read_key($user1, $user2) {

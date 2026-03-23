@@ -313,32 +313,34 @@ function app_call_audio_chunk_id($value) {
     return app_normalize_upload_token($value);
 }
 
-function app_call_audio_cleanup_session($sessionId) {
-    $directory = app_call_audio_directory_path($sessionId);
+function app_cleanup_call_media_directory($directory) {
+    $directory = (string) $directory;
     if ($directory === '' || !is_dir($directory)) {
         return;
     }
 
-    foreach (glob($directory . '/*') ?: [] as $path) {
+    foreach (glob($directory . '/{.[!.]*,..?*,*}', GLOB_BRACE) ?: [] as $path) {
+        $basename = basename($path);
+        if ($basename === '.' || $basename === '..') {
+            continue;
+        }
+
         if (is_file($path)) {
             @unlink($path);
         }
     }
+
     @rmdir($directory);
+}
+
+function app_call_audio_cleanup_session($sessionId) {
+    $directory = app_call_audio_directory_path($sessionId);
+    app_cleanup_call_media_directory($directory);
 }
 
 function app_call_video_cleanup_session($sessionId) {
     $directory = app_call_video_directory_path($sessionId);
-    if ($directory === '' || !is_dir($directory)) {
-        return;
-    }
-
-    foreach (glob($directory . '/*') ?: [] as $path) {
-        if (is_file($path)) {
-            @unlink($path);
-        }
-    }
-    @rmdir($directory);
+    app_cleanup_call_media_directory($directory);
 }
 
 function app_cleanup_expired_call_audio_if_due() {
@@ -360,12 +362,7 @@ function app_cleanup_expired_call_audio_if_due() {
 
         $modifiedAt = @filemtime($path);
         if ($modifiedAt !== false && $modifiedAt <= $ttlCutoff) {
-            foreach (glob($path . '/*') ?: [] as $item) {
-                if (is_file($item)) {
-                    @unlink($item);
-                }
-            }
-            @rmdir($path);
+            app_cleanup_call_media_directory($path);
         }
     }
 
@@ -573,12 +570,7 @@ function app_cleanup_expired_call_video_if_due() {
 
         $modifiedAt = @filemtime($path);
         if ($modifiedAt !== false && $modifiedAt <= $ttlCutoff) {
-            foreach (glob($path . '/*') ?: [] as $item) {
-                if (is_file($item)) {
-                    @unlink($item);
-                }
-            }
-            @rmdir($path);
+            app_cleanup_call_media_directory($path);
         }
     }
 
@@ -1022,7 +1014,7 @@ if ($action === 'image') {
             exit('DENIED');
         }
 
-        if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+        if (!app_direct_chat_is_accessible($chatPair, $users)) {
             http_response_code(404);
             exit('CHAT');
         }
@@ -1097,7 +1089,7 @@ if ($action === 'video') {
             exit('DENIED');
         }
 
-        if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+        if (!app_direct_chat_is_accessible($chatPair, $users)) {
             http_response_code(404);
             exit('CHAT');
         }
@@ -1168,7 +1160,7 @@ if ($action === 'voice') {
             exit('DENIED');
         }
 
-        if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+        if (!app_direct_chat_is_accessible($chatPair, $users)) {
             http_response_code(404);
             exit('CHAT');
         }
@@ -1344,7 +1336,7 @@ if ($action === 'send') {
         exit('DENIED');
     }
 
-    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+    if (!app_direct_chat_is_accessible($chatPair, $users)) {
         http_response_code(404);
         exit('CHAT');
     }
@@ -1392,7 +1384,8 @@ if ($action === 'send') {
                 $_FILES['voice'],
                 $chatPair,
                 $myEmail === $chatPair[0] ? $chatPair[1] : $chatPair[0],
-                max(0, (int) ($_POST['voice_duration_ms'] ?? 0))
+                max(0, (int) ($_POST['voice_duration_ms'] ?? 0)),
+                $myEmail
             );
         } catch (RuntimeException $exception) {
             http_response_code(400);
@@ -1495,7 +1488,7 @@ if ($action === 'delete_own_message' || $action === 'delete_message_for_me') {
         exit('REQUEST');
     }
 
-    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+    if (!app_direct_chat_is_accessible($chatPair, $users)) {
         http_response_code(404);
         exit('CHAT');
     }
@@ -1545,7 +1538,7 @@ if ($action === 'edit_own_message') {
         exit('REQUEST');
     }
 
-    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+    if (!app_direct_chat_is_accessible($chatPair, $users)) {
         http_response_code(404);
         exit('CHAT');
     }
@@ -1631,7 +1624,7 @@ if ($action === 'clear_chat_for_me') {
         exit('REQUEST');
     }
 
-    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+    if (!app_direct_chat_is_accessible($chatPair, $users)) {
         http_response_code(404);
         exit('CHAT');
     }
@@ -1663,7 +1656,7 @@ if ($action === 'call_start') {
         exit;
     }
 
-    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+    if (!app_direct_chat_is_accessible($chatPair, $users)) {
         http_response_code(404);
         echo json_encode(['ok' => false, 'error' => 'CHAT']);
         exit;
@@ -1742,7 +1735,7 @@ if ($action === 'call_answer') {
         exit;
     }
 
-    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+    if (!app_direct_chat_is_accessible($chatPair, $users)) {
         http_response_code(404);
         echo json_encode(['ok' => false, 'error' => 'CHAT']);
         exit;
@@ -1803,7 +1796,7 @@ if ($action === 'call_decline' || $action === 'call_end') {
         exit;
     }
 
-    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+    if (!app_direct_chat_is_accessible($chatPair, $users)) {
         http_response_code(404);
         echo json_encode(['ok' => false, 'error' => 'CHAT']);
         exit;
@@ -1876,7 +1869,7 @@ if ($action === 'call_audio_push') {
         exit;
     }
 
-    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+    if (!app_direct_chat_is_accessible($chatPair, $users)) {
         http_response_code(404);
         echo json_encode(['ok' => false, 'error' => 'CHAT']);
         exit;
@@ -1939,7 +1932,7 @@ if ($action === 'call_audio_fetch') {
         exit;
     }
 
-    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+    if (!app_direct_chat_is_accessible($chatPair, $users)) {
         http_response_code(404);
         echo json_encode(['ok' => false, 'chunks' => []]);
         exit;
@@ -1975,7 +1968,7 @@ if ($action === 'call_audio_stream') {
         exit('REQUEST');
     }
 
-    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+    if (!app_direct_chat_is_accessible($chatPair, $users)) {
         http_response_code(404);
         exit('CHAT');
     }
@@ -2043,7 +2036,7 @@ if ($action === 'call_video_push') {
         exit;
     }
 
-    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+    if (!app_direct_chat_is_accessible($chatPair, $users)) {
         http_response_code(404);
         echo json_encode(['ok' => false, 'error' => 'CHAT']);
         exit;
@@ -2106,7 +2099,7 @@ if ($action === 'call_video_fetch') {
         exit;
     }
 
-    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+    if (!app_direct_chat_is_accessible($chatPair, $users)) {
         http_response_code(404);
         echo json_encode(['ok' => false, 'chunks' => []]);
         exit;
@@ -2142,7 +2135,7 @@ if ($action === 'call_video_stream') {
         exit('REQUEST');
     }
 
-    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+    if (!app_direct_chat_is_accessible($chatPair, $users)) {
         http_response_code(404);
         exit('CHAT');
     }
@@ -2207,7 +2200,7 @@ if ($action === 'mark_voice_played') {
         exit('REQUEST');
     }
 
-    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+    if (!app_direct_chat_is_accessible($chatPair, $users)) {
         http_response_code(404);
         exit('CHAT');
     }
@@ -2362,7 +2355,7 @@ if ($action === 'fetch') {
         exit;
     }
 
-    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+    if (!app_direct_chat_is_accessible($chatPair, $users)) {
         http_response_code(404);
         echo json_encode([]);
         exit;
@@ -2509,7 +2502,7 @@ if ($action === 'read_state') {
         exit;
     }
 
-    if (!app_user_exists($chatPair[0], $users) || !app_user_exists($chatPair[1], $users)) {
+    if (!app_direct_chat_is_accessible($chatPair, $users)) {
         http_response_code(404);
         echo json_encode([]);
         exit;
