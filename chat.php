@@ -480,79 +480,114 @@ app_close_session_readonly();
             <?php endif; ?>
             <details class="group-info-disclosure" <?= ($groupNotice !== '' || $groupError !== '') ? 'open' : '' ?>>
                 <summary class="group-info-summary">اطلاعات گروه</summary>
-                <div class="group-info-body">
-                    <button type="button" class="group-info-close" id="group-info-close" aria-label="بستن">×</button>
-                    <form method="POST" class="group-inline-form group-leave-form">
-                        <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
-                        <input type="hidden" name="action" value="<?=app_group_is_admin($group, $myEmail) ? 'delete_group' : 'leave_group'?>">
-                        <button type="submit" class="group-danger-button"><?=app_group_is_admin($group, $myEmail) ? 'حذف گروه' : 'ترک گروه'?></button>
-                    </form>
-                    <div class="group-avatar-preview">
-                        <?php if ($headerAvatarUrl !== ''): ?>
-                            <span class="app-avatar group-avatar-preview-image" aria-hidden="true">
-                                <img src="<?=htmlspecialchars($headerAvatarUrl)?>" alt="" class="app-avatar-image">
-                            </span>
-                        <?php else: ?>
-                            <span class="app-avatar app-avatar-placeholder group-avatar-preview-image" aria-hidden="true"><?=htmlspecialchars($headerAvatarInitial)?></span>
-                        <?php endif; ?>
-                    </div>
-                    <div class="group-member-list">
-                        <?php foreach ($memberEmails as $memberEmail): ?>
-                            <?php
-                            $label = $emailMap[$memberEmail] ?? $memberEmail;
-                            $isAdmin = app_group_is_admin($group, $memberEmail);
-                            $isSelf = $memberEmail === $myEmail;
-                            ?>
-                            <div class="group-member-chip">
-                                <?php if ($isSelf): ?>
-                                    <span class="group-member-link">من</span>
+                <div class="group-info-overlay">
+                    <button type="button" class="group-info-backdrop" id="group-info-backdrop" aria-label="بستن"></button>
+                    <div class="group-info-body">
+                        <button type="button" class="group-info-close" id="group-info-close" aria-label="بستن">×</button>
+                        <div class="group-info-header">
+                            <div class="group-info-meta">
+                                <div class="group-info-title"><?=htmlspecialchars($threadTitle)?></div>
+                                <div class="group-info-subtitle"><?=htmlspecialchars((string) count($memberEmails))?> عضو</div>
+                            </div>
+                            <div class="group-avatar-preview">
+                                <?php if ($headerAvatarUrl !== ''): ?>
+                                    <span class="app-avatar group-avatar-preview-image" aria-hidden="true">
+                                        <img src="<?=htmlspecialchars($headerAvatarUrl)?>" alt="" class="app-avatar-image">
+                                    </span>
                                 <?php else: ?>
-                                    <a class="group-member-link" href="<?=htmlspecialchars(app_url('chat', ['cid' => build_cid($myEmail, $memberEmail)]))?>"><?=htmlspecialchars($label)?></a>
-                                <?php endif; ?>
-                                <?php if ($isAdmin): ?>
-                                    <span class="group-role-badge">مدیر</span>
+                                    <span class="app-avatar app-avatar-placeholder group-avatar-preview-image" aria-hidden="true"><?=htmlspecialchars($headerAvatarInitial)?></span>
                                 <?php endif; ?>
                             </div>
-                        <?php endforeach; ?>
-                    </div>
-                    <?php if (app_group_is_admin($group, $myEmail)): ?>
-                        <div class="group-admin-section">
-                            <details class="group-rename-disclosure">
-                                <summary class="group-rename-toggle">تغییر نام گروه</summary>
-                                <form method="POST" class="group-manage-form group-rename-form">
-                                    <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
-                                    <input type="hidden" name="action" value="rename_group">
-                                    <div class="group-member-row">
-                                        <input type="text" id="manage-group-name" name="group_name" value="<?=htmlspecialchars($threadTitle)?>" placeholder="نام گروه را وارد کنید">
-                                        <button type="submit" class="group-manage-submit">ذخیره نام</button>
-                                    </div>
-                                </form>
-                            </details>
-                            <details class="group-rename-disclosure">
-                                <summary class="group-rename-toggle">تصویر گروه</summary>
-                                <form method="POST" class="group-manage-form group-avatar-form" enctype="multipart/form-data">
-                                    <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
-                                    <input type="hidden" name="action" value="update_group_avatar">
-                                    <input type="file" name="group_avatar" accept="image/jpeg,image/png,image/webp,image/gif">
-                                    <div class="settings-muted group-avatar-note">حداکثر حجم تصویر گروه <?=htmlspecialchars(app_format_upload_limit_label(APP_PROFILE_IMAGE_MAX_BYTES))?> است.</div>
-                                    <?php if ($groupAvatarError !== ''): ?>
-                                        <div class="settings-message error-message"><?=htmlspecialchars($groupAvatarError)?></div>
-                                    <?php endif; ?>
-                                    <button type="submit" class="group-manage-submit">ذخیره تصویر گروه</button>
-                                </form>
-                            </details>
-                            <form method="POST" class="group-manage-form" id="group-manage-form">
-                                <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
-                                <input type="hidden" name="action" value="add_group_members">
-                                <div class="group-member-row">
-                                    <input type="email" id="manage-member-email" placeholder="ایمیل عضو را وارد کنید">
-                                    <button type="button" id="manage-member-add" class="group-member-add-button">افزودن عضو</button>
-                                </div>
-                                <div id="manage-group-feedback" class="group-create-feedback" style="display:none;"></div>
-                                <div id="manage-hidden-members" class="group-hidden-members"></div>
-                            </form>
                         </div>
-                    <?php endif; ?>
+
+                        <details class="group-modal-section">
+                            <summary class="group-modal-section-summary">فهرست اعضای گروه</summary>
+                            <div class="group-modal-section-content">
+                                <div class="group-modal-section-inner">
+                                    <div class="group-member-list">
+                                        <?php foreach ($memberEmails as $memberEmail): ?>
+                                            <?php
+                                            $label = $emailMap[$memberEmail] ?? $memberEmail;
+                                            $isAdmin = app_group_is_admin($group, $memberEmail);
+                                            $isSelf = $memberEmail === $myEmail;
+                                            ?>
+                                            <div class="group-member-item">
+                                                <div class="group-member-item-main">
+                                                    <div class="group-member-heading">
+                                                        <?php if ($isSelf): ?>
+                                                            <span class="group-member-link">من</span>
+                                                        <?php else: ?>
+                                                            <a class="group-member-link" href="<?=htmlspecialchars(app_url('chat', ['cid' => build_cid($myEmail, $memberEmail)]))?>"><?=htmlspecialchars($label)?></a>
+                                                        <?php endif; ?>
+                                                        <?php if ($isAdmin): ?>
+                                                            <span class="group-role-badge">مدیر</span>
+                                                        <?php endif; ?>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        <?php endforeach; ?>
+                                    </div>
+                                </div>
+                            </div>
+                        </details>
+
+                        <?php if (app_group_is_admin($group, $myEmail)): ?>
+                            <details class="group-modal-section" <?= ($groupError !== '' || $groupAvatarError !== '') ? 'open' : '' ?>>
+                                <summary class="group-modal-section-summary">تنظیمات گروه</summary>
+                                <div class="group-modal-section-content">
+                                    <div class="group-modal-section-inner">
+                                        <form method="POST" class="group-manage-form group-rename-form">
+                                            <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
+                                            <input type="hidden" name="action" value="rename_group">
+                                            <label for="manage-group-name">نام گروه</label>
+                                            <input type="text" id="manage-group-name" name="group_name" value="<?=htmlspecialchars($threadTitle)?>" placeholder="نام گروه را وارد کنید">
+                                            <button type="submit" class="group-manage-submit">ذخیره نام گروه</button>
+                                        </form>
+                                        <form method="POST" class="group-manage-form group-avatar-form" enctype="multipart/form-data">
+                                            <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
+                                            <input type="hidden" name="action" value="update_group_avatar">
+                                            <label for="manage-group-avatar">تصویر گروه</label>
+                                            <input id="manage-group-avatar" type="file" name="group_avatar" accept="image/jpeg,image/png,image/webp,image/gif">
+                                            <div class="settings-muted group-avatar-note">حداکثر حجم تصویر گروه <?=htmlspecialchars(app_format_upload_limit_label(APP_PROFILE_IMAGE_MAX_BYTES))?> است.</div>
+                                            <?php if ($groupAvatarError !== ''): ?>
+                                                <div class="settings-message error-message"><?=htmlspecialchars($groupAvatarError)?></div>
+                                            <?php endif; ?>
+                                            <button type="submit" class="group-manage-submit">ذخیره تصویر گروه</button>
+                                        </form>
+                                        <form method="POST" class="group-inline-form group-delete-form">
+                                            <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
+                                            <input type="hidden" name="action" value="delete_group">
+                                            <button type="submit" class="group-danger-button group-settings-danger">حذف گروه</button>
+                                        </form>
+                                    </div>
+                                </div>
+                            </details>
+
+                            <details class="group-modal-section">
+                                <summary class="group-modal-section-summary">افزودن عضو</summary>
+                                <div class="group-modal-section-content">
+                                    <div class="group-modal-section-inner">
+                                        <form method="POST" class="group-manage-form" id="group-manage-form">
+                                            <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
+                                            <input type="hidden" name="action" value="add_group_members">
+                                            <div class="group-member-row">
+                                                <input type="email" id="manage-member-email" placeholder="ایمیل عضو را وارد کنید">
+                                                <button type="button" id="manage-member-add" class="group-member-add-button">افزودن عضو</button>
+                                            </div>
+                                            <div id="manage-group-feedback" class="group-create-feedback" style="display:none;"></div>
+                                            <div id="manage-hidden-members" class="group-hidden-members"></div>
+                                        </form>
+                                    </div>
+                                </div>
+                            </details>
+                        <?php else: ?>
+                            <form method="POST" class="group-inline-form group-leave-form">
+                                <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
+                                <input type="hidden" name="action" value="leave_group">
+                                <button type="submit" class="group-danger-button group-settings-danger">ترک گروه</button>
+                            </form>
+                        <?php endif; ?>
+                    </div>
                 </div>
             </details>
         </div>
@@ -768,12 +803,225 @@ window.CHAT_HEADER_TITLE = <?=json_encode($threadTitle, JSON_UNESCAPED_UNICODE |
 document.addEventListener('DOMContentLoaded', function() {
     const disclosure = document.querySelector('.group-info-disclosure');
     const closeButton = document.getElementById('group-info-close');
+    const backdrop = document.getElementById('group-info-backdrop');
+    const groupInfoBody = disclosure ? disclosure.querySelector('.group-info-body') : null;
+    const accordionSections = disclosure ? Array.from(disclosure.querySelectorAll('.group-modal-section')) : [];
 
-    if (closeButton && disclosure) {
-        closeButton.addEventListener('click', function() {
-            disclosure.open = false;
+    if (!disclosure) {
+        return;
+    }
+
+    function syncDisclosureState() {
+        document.body.classList.toggle('group-info-open', disclosure.open);
+    }
+
+    function closeDisclosure() {
+        disclosure.open = false;
+        syncDisclosureState();
+    }
+
+    if (closeButton) {
+        closeButton.addEventListener('click', closeDisclosure);
+    }
+
+    if (backdrop) {
+        backdrop.addEventListener('click', closeDisclosure);
+    }
+
+    disclosure.addEventListener('toggle', syncDisclosureState);
+    document.addEventListener('keydown', function(event) {
+        if (event.key === 'Escape' && disclosure.open) {
+            closeDisclosure();
+        }
+    });
+
+    function accordionContent(section) {
+        return section ? section.querySelector('.group-modal-section-content') : null;
+    }
+
+    function visibleBodyChildren() {
+        if (!groupInfoBody) {
+            return [];
+        }
+
+        return Array.from(groupInfoBody.children).filter(function(child) {
+            if (child.classList.contains('group-info-close')) {
+                return false;
+            }
+
+            const styles = window.getComputedStyle(child);
+            return styles.display !== 'none' && styles.position !== 'absolute';
         });
     }
+
+    function accordionOpenHeight(section) {
+        const content = accordionContent(section);
+        const summary = section ? section.querySelector('.group-modal-section-summary') : null;
+        if (!section || !content || !summary) {
+            return 0;
+        }
+
+        let limit = Math.round(window.innerHeight * (window.innerWidth <= 600 ? 0.4 : 0.46));
+
+        if (groupInfoBody) {
+            const bodyStyles = window.getComputedStyle(groupInfoBody);
+            const gap = parseFloat(bodyStyles.rowGap || bodyStyles.gap || '0') || 0;
+            const bodyChildren = visibleBodyChildren();
+            const visibleCount = bodyChildren.length;
+            const siblingHeights = bodyChildren.reduce(function(total, child) {
+                if (child === section) {
+                    return total;
+                }
+                return total + child.getBoundingClientRect().height;
+            }, 0);
+            const summaryHeight = summary.getBoundingClientRect().height;
+            const totalGap = Math.max(0, (visibleCount - 1) * gap);
+            const available = groupInfoBody.clientHeight - siblingHeights - summaryHeight - totalGap - 12;
+
+            if (available > 0) {
+                limit = Math.min(limit, available);
+            }
+        }
+
+        return Math.max(120, Math.min(content.scrollHeight, limit));
+    }
+
+    function syncOpenAccordionHeights() {
+        accordionSections.forEach(function(section) {
+            if (!section.classList.contains('is-open')) {
+                return;
+            }
+
+            const content = accordionContent(section);
+            if (!content) {
+                return;
+            }
+
+            content.style.height = accordionOpenHeight(section) + 'px';
+        });
+    }
+
+    function finalizeAccordionState(section, open) {
+        const content = accordionContent(section);
+        if (!section || !content) {
+            return;
+        }
+
+        section.classList.remove('is-opening', 'is-closing');
+        if (open) {
+            section.classList.add('is-open');
+            section.open = true;
+            content.style.height = accordionOpenHeight(section) + 'px';
+            return;
+        }
+
+        section.classList.remove('is-open');
+        section.open = false;
+        content.style.height = '0px';
+    }
+
+    function animateAccordion(section, open) {
+        const content = accordionContent(section);
+        if (!section || !content) {
+            return;
+        }
+
+        const isOpen = section.classList.contains('is-open') || section.classList.contains('is-opening');
+        if (open === isOpen && !section.classList.contains('is-closing')) {
+            return;
+        }
+
+        content.style.transition = 'none';
+        const currentHeight = open ? 0 : content.getBoundingClientRect().height;
+        content.style.height = currentHeight + 'px';
+        content.offsetHeight;
+        content.style.transition = '';
+
+        section.classList.remove('is-open', 'is-opening', 'is-closing');
+        if (open) {
+            section.open = true;
+            section.classList.add('is-opening');
+        } else {
+            section.classList.add('is-closing');
+        }
+
+        const targetHeight = open ? accordionOpenHeight(section) : 0;
+        requestAnimationFrame(function() {
+            content.style.height = targetHeight + 'px';
+        });
+
+        let finished = false;
+        const done = function() {
+            if (finished) {
+                return;
+            }
+            finished = true;
+            content.removeEventListener('transitionend', onEnd);
+            finalizeAccordionState(section, open);
+        };
+        const onEnd = function(event) {
+            if (event.target === content && event.propertyName === 'height') {
+                done();
+            }
+        };
+
+        content.addEventListener('transitionend', onEnd);
+        window.setTimeout(done, 420);
+    }
+
+    function closeOtherAccordions(activeSection) {
+        accordionSections.forEach(function(section) {
+            if (section !== activeSection) {
+                animateAccordion(section, false);
+            }
+        });
+    }
+
+    accordionSections.forEach(function(section) {
+        const summary = section.querySelector('.group-modal-section-summary');
+        const content = accordionContent(section);
+        if (!summary || !content) {
+            return;
+        }
+
+        const startsOpen = section.hasAttribute('open');
+        section.classList.remove('is-open', 'is-opening', 'is-closing');
+        if (startsOpen) {
+            section.classList.add('is-open');
+            content.style.height = accordionOpenHeight(section) + 'px';
+        } else {
+            section.open = false;
+            content.style.height = '0px';
+        }
+
+        summary.addEventListener('click', function(event) {
+            event.preventDefault();
+            const shouldOpen = !section.classList.contains('is-open') && !section.classList.contains('is-opening');
+            if (shouldOpen) {
+                closeOtherAccordions(section);
+            }
+            animateAccordion(section, shouldOpen);
+        });
+    });
+
+    const initiallyOpenSections = accordionSections.filter(function(section) {
+        return section.classList.contains('is-open');
+    });
+    if (initiallyOpenSections.length > 1) {
+        initiallyOpenSections.slice(1).forEach(function(section) {
+            finalizeAccordionState(section, false);
+        });
+    }
+
+    window.addEventListener('resize', syncOpenAccordionHeights);
+    disclosure.addEventListener('toggle', function() {
+        if (disclosure.open) {
+            window.requestAnimationFrame(syncOpenAccordionHeights);
+        }
+    });
+
+    syncDisclosureState();
+    syncOpenAccordionHeights();
 });
 </script>
 <?php endif; ?>
