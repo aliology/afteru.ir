@@ -744,6 +744,21 @@ function app_download_meta_cache_path() {
     return APP_STORAGE_DIR . '/.app-download-meta.json';
 }
 
+function app_site_notice_updated_timestamp() {
+    static $timestamp = null;
+    if ($timestamp !== null) {
+        return $timestamp;
+    }
+
+    $updatedAt = new DateTimeImmutable('2026-03-22 21:00:00', new DateTimeZone('Asia/Tehran'));
+    $timestamp = $updatedAt->getTimestamp();
+    return $timestamp;
+}
+
+function app_site_notice_primary_text() {
+    return 'این پلتفرم هیچ تیمی ندارد و از ابتدا تا امروز به صورت کاملاً شخصی توسط من توسعه داده و نگهداری شده است. این سرویس هرگز پریمیوم نخواهد شد و برای آن هیچ جذب کمک مالی یا کمپین حمایتی انجام نخواهم داد، چون هر دو برخلاف باور من هستند. این پلتفرم برای همه و برای همیشه رایگان می ماند و تمام امکانات فعلی و همه به روزرسانی های آینده نیز بدون هزینه در دسترس خواهند بود.';
+}
+
 function app_site_notice_admin_avatar_path() {
     $filename = trim((string) APP_SITE_NOTICE_ADMIN_AVATAR_FILE);
     if ($filename === '' || preg_match('/^[a-z0-9._-]+$/i', $filename) !== 1) {

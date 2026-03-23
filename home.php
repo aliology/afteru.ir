@@ -11,7 +11,7 @@ $searchValue = '';
 $searchError = app_flash_pull('home_search_error', '');
 $isEmbeddedApp = app_is_embedded_app_request();
 $showAppDownload = !$isEmbeddedApp;
-$noticeUpdatedText = app_format_persian_datetime(time());
+$noticeUpdatedText = app_format_persian_datetime(app_site_notice_updated_timestamp());
 $noticeUpdatedParts = $noticeUpdatedText !== '' ? preg_split('/\s+/', trim($noticeUpdatedText), 2) : [];
 $noticeUpdatedDate = $noticeUpdatedParts[0] ?? '';
 $noticeUpdatedTime = $noticeUpdatedParts[1] ?? '';
@@ -172,7 +172,7 @@ app_close_session_readonly();
                 </a>
             </div>
             <p class="site-notice-text">
-                 پیام‌های محبت‌آمیز زیادی، به‌ویژه در مورد حمایت مالی دریافت کرده‌ام. از لطف و توجه شما بسیار سپاسگزارم. با این حال، این پلتفرم به‌صورت کاملاً شخصی و غیرانتفاعی توسعه داده شده و در حال حاضر برنامه‌ای برای جذب کمک مالی ندارم. با افتخار همچنان به‌تنهایی و رایگان به توسعه و نگهداری آن ادامه خواهم داد. به‌زودی به‌روزرسانی‌های جدیدی از جمله نسخه iOS منتشر خواهد شد.
+                <?=htmlspecialchars(app_site_notice_primary_text())?>
             </p>
             <p class="site-notice-text">
                 نسخه اپلیکیشن را به‌روز نگه دارید تا از آخرین امکانات سایت استفاده کنید
