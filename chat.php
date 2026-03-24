@@ -1019,12 +1019,18 @@ document.addEventListener('DOMContentLoaded', function() {
                 section.classList.add('is-sibling-hidden');
             }
         });
+        if (groupInfoBody) {
+            groupInfoBody.classList.add('has-open-section');
+        }
     }
 
     function showAllAccordionSummaries() {
         accordionSections.forEach(function(section) {
             section.classList.remove('is-sibling-hidden');
         });
+        if (groupInfoBody) {
+            groupInfoBody.classList.remove('has-open-section');
+        }
     }
 
     accordionSections.forEach(function(section) {
@@ -1071,6 +1077,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 section.classList.add('is-sibling-hidden');
             }
         });
+        if (groupInfoBody) {
+            groupInfoBody.classList.add('has-open-section');
+        }
     }
 
     window.addEventListener('resize', syncOpenAccordionHeights);
