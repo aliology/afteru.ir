@@ -3153,7 +3153,7 @@ body.chat-page::before {
     flex-direction: column;
     gap: 14px;
     width: min(780px, calc(100vw - 24px));
-    max-height: min(96dvh, 1440px);
+    max-height: 96vh;
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
