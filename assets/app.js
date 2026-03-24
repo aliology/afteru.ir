@@ -108,7 +108,7 @@ document.addEventListener('DOMContentLoaded', function() {
     let markedVoicePlaybackIds = new Set();
     const lowBandwidth = !!(window.SitePerformance && window.SitePerformance.isLowBandwidthConnection());
     const canUploadVideo = !!window.CHAT_ENABLE_VIDEO_UPLOADS;
-    const canUseVoiceMessages = !isGroupChat && !!window.CHAT_ENABLE_VOICE_MESSAGES;
+    const canUseVoiceMessages = !!window.CHAT_ENABLE_VOICE_MESSAGES;
     const canUseVoiceCalls = !isGroupChat && !!window.CHAT_ENABLE_VOICE_CALLS;
     const canUseVideoCalls = !isGroupChat && !!window.CHAT_ENABLE_VIDEO_CALLS;
     const CHAT_POLL_ACTIVE_MS = lowBandwidth ? 5500 : 3200;
@@ -1754,6 +1754,129 @@ document.addEventListener('DOMContentLoaded', function() {
         return keys;
     }
 
+    function groupMessageAvatarInfo(email) {
+        const avatarMap = (window.EMAIL_AVATAR_MAP && typeof window.EMAIL_AVATAR_MAP === 'object')
+            ? window.EMAIL_AVATAR_MAP
+            : {};
+        const avatarInfo = avatarMap[email];
+        if (avatarInfo && typeof avatarInfo === 'object') {
+            return {
+                url: String(avatarInfo.url || ''),
+                initial: String(avatarInfo.initial || '')
+            };
+        }
+
+        const label = (window.EMAIL_NAME_MAP && Object.prototype.hasOwnProperty.call(window.EMAIL_NAME_MAP, email))
+            ? window.EMAIL_NAME_MAP[email]
+            : email;
+        const normalizedLabel = String(label || '').trim();
+
+        return {
+            url: '',
+            initial: normalizedLabel !== '' ? Array.from(normalizedLabel)[0] : '؟'
+        };
+    }
+
+    function createGroupMessageAvatarNode(email) {
+        if (!isGroupChat) {
+            return null;
+        }
+
+        const avatarInfo = groupMessageAvatarInfo(String(email || ''));
+        const avatarNode = document.createElement('span');
+        avatarNode.className = 'app-avatar chat-message-avatar';
+        avatarNode.setAttribute('aria-hidden', 'true');
+
+        if (avatarInfo.url !== '') {
+            const imageNode = document.createElement('img');
+            imageNode.className = 'app-avatar-image chat-message-avatar-image';
+            imageNode.src = avatarInfo.url;
+            imageNode.alt = '';
+            avatarNode.appendChild(imageNode);
+            return avatarNode;
+        }
+
+        const placeholderNode = document.createElement('span');
+        placeholderNode.className = 'app-avatar-placeholder chat-message-avatar-placeholder';
+        placeholderNode.textContent = avatarInfo.initial || '؟';
+        avatarNode.appendChild(placeholderNode);
+        return avatarNode;
+    }
+
+    function groupMessageTone(email) {
+        const palette = [
+            { background: 'rgba(224, 235, 249, 0.96)', border: 'rgba(128, 153, 190, 0.44)', label: '#4f6687' },
+            { background: 'rgba(227, 240, 233, 0.96)', border: 'rgba(126, 161, 143, 0.44)', label: '#4f6957' },
+            { background: 'rgba(244, 236, 226, 0.96)', border: 'rgba(185, 154, 122, 0.44)', label: '#77604d' },
+            { background: 'rgba(233, 240, 228, 0.96)', border: 'rgba(149, 171, 127, 0.44)', label: '#5f6f52' },
+            { background: 'rgba(227, 238, 241, 0.96)', border: 'rgba(120, 161, 168, 0.44)', label: '#4f6d73' },
+            { background: 'rgba(239, 236, 230, 0.96)', border: 'rgba(166, 156, 139, 0.44)', label: '#6d6459' },
+            { background: 'rgba(231, 234, 245, 0.96)', border: 'rgba(136, 148, 183, 0.44)', label: '#586280' },
+            { background: 'rgba(241, 240, 231, 0.96)', border: 'rgba(176, 168, 136, 0.44)', label: '#70674d' },
+            { background: 'rgba(228, 239, 236, 0.96)', border: 'rgba(122, 164, 153, 0.44)', label: '#4f6b64' },
+            { background: 'rgba(235, 238, 232, 0.96)', border: 'rgba(156, 166, 141, 0.44)', label: '#626c55' }
+        ];
+        const normalizedEmail = String(email || '').trim().toLowerCase();
+        if (normalizedEmail === '') {
+            return palette[0];
+        }
+
+        let hash = 0;
+        for (let index = 0; index < normalizedEmail.length; index += 1) {
+            hash = ((hash * 31) + normalizedEmail.charCodeAt(index)) >>> 0;
+        }
+
+        return palette[hash % palette.length];
+    }
+
+    function applyGroupMessageTone(bubble, email, mine) {
+        if (!bubble) {
+            return;
+        }
+
+        bubble.style.removeProperty('--group-bubble-bg');
+        bubble.style.removeProperty('--group-bubble-border');
+        bubble.style.removeProperty('--group-message-label-color');
+        bubble.style.removeProperty('background-color');
+        bubble.style.removeProperty('border-color');
+
+        if (!isGroupChat || mine) {
+            return;
+        }
+
+        const tone = groupMessageTone(email);
+        bubble.style.setProperty('--group-bubble-bg', tone.background);
+        bubble.style.setProperty('--group-bubble-border', tone.border);
+        bubble.style.setProperty('--group-message-label-color', tone.label);
+        bubble.style.backgroundColor = tone.background;
+        bubble.style.borderColor = tone.border;
+    }
+
+    function appendMessageRowContent(wrapper, bubble, senderEmail, mine) {
+        if (!wrapper || !bubble) {
+            return;
+        }
+
+        if (!isGroupChat) {
+            wrapper.appendChild(bubble);
+            return;
+        }
+
+        const avatarNode = createGroupMessageAvatarNode(senderEmail);
+        if (mine) {
+            wrapper.appendChild(bubble);
+            if (avatarNode) {
+                wrapper.appendChild(avatarNode);
+            }
+            return;
+        }
+
+        if (avatarNode) {
+            wrapper.appendChild(avatarNode);
+        }
+        wrapper.appendChild(bubble);
+    }
+
     window.addEventListener('focus', function() {
         chatWindowFocused = true;
     });
@@ -2726,7 +2849,9 @@ document.addEventListener('DOMContentLoaded', function() {
 
         const metaNode = document.createElement('div');
         metaNode.className = 'chat-message-meta';
-        metaNode.appendChild(createReadReceiptNode(false));
+        if (!isGroupChat) {
+            metaNode.appendChild(createReadReceiptNode(false));
+        }
 
         const timeNode = document.createElement('div');
         timeNode.className = 'chat-message-time';
@@ -2734,7 +2859,7 @@ document.addEventListener('DOMContentLoaded', function() {
         metaNode.appendChild(timeNode);
 
         bubble.appendChild(metaNode);
-        wrapper.appendChild(bubble);
+        appendMessageRowContent(wrapper, bubble, window.MY_EMAIL, true);
         chatBox.appendChild(wrapper);
         chatBox.scrollTop = chatBox.scrollHeight;
         pendingUploadNode = wrapper;
@@ -2806,7 +2931,11 @@ document.addEventListener('DOMContentLoaded', function() {
                 body.set('action', 'send');
                 body.set('csrf_token', window.CSRF_TOKEN || '');
                 body.set('response_format', 'json');
-                body.set('cid', window.CHAT_CID || '');
+                if (isGroupChat) {
+                    body.set('gid', window.GROUP_ID || '');
+                } else {
+                    body.set('cid', window.CHAT_CID || '');
+                }
                 body.set('voice', voiceFile);
                 body.set('voice_duration_ms', String(durationMs));
                 if (replyingToMessage && replyingToMessage.id) {
@@ -2911,40 +3040,57 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     async function deleteMessageForMe(messageId) {
-        if (!messageId || isGroupChat) {
+        if (!messageId) {
             return;
+        }
+
+        const body = new URLSearchParams({
+            action: 'delete_message_for_me',
+            csrf_token: window.CSRF_TOKEN || '',
+            message_id: String(messageId)
+        });
+        if (isGroupChat) {
+            body.set('gid', window.GROUP_ID || '');
+        } else {
+            body.set('cid', window.CHAT_CID || '');
         }
 
         const response = await fetch('api', {
             method: 'POST',
-            body: new URLSearchParams({
-                action: 'delete_message_for_me',
-                csrf_token: window.CSRF_TOKEN || '',
-                cid: window.CHAT_CID || '',
-                message_id: String(messageId)
-            })
+            body: body
         });
 
         await throwIfNotOk(response, 'حذف پیام انجام نشد.');
     }
 
     async function editOwnMessage(messageId, text) {
-        if (!messageId || isGroupChat) {
+        if (!messageId) {
             return;
         }
 
         const body = new URLSearchParams({
             action: 'edit_own_message',
             csrf_token: window.CSRF_TOKEN || '',
-            cid: window.CHAT_CID || '',
             message_id: String(messageId)
         });
 
-        if (window.ChatCrypto.hasPeerPublicKey(window.OTHER_PUBLIC_KEY)) {
-            const payload = await window.ChatCrypto.encryptMessageFor(window.OTHER_EMAIL, window.OTHER_PUBLIC_KEY, text);
-            body.set('payload', JSON.stringify(payload));
+        if (isGroupChat) {
+            body.set('gid', window.GROUP_ID || '');
+            const peerKeys = groupPeerKeys();
+            if (window.ChatCrypto.hasAllPeerPublicKeys(peerKeys)) {
+                const payload = await window.ChatCrypto.encryptMessageForMany(peerKeys, text);
+                body.set('payload', JSON.stringify(payload));
+            } else {
+                body.set('msg', text);
+            }
         } else {
-            body.set('msg', text);
+            body.set('cid', window.CHAT_CID || '');
+            if (window.ChatCrypto.hasPeerPublicKey(window.OTHER_PUBLIC_KEY)) {
+                const payload = await window.ChatCrypto.encryptMessageFor(window.OTHER_EMAIL, window.OTHER_PUBLIC_KEY, text);
+                body.set('payload', JSON.stringify(payload));
+            } else {
+                body.set('msg', text);
+            }
         }
 
         const response = await fetch('api', {
@@ -3152,7 +3298,9 @@ document.addEventListener('DOMContentLoaded', function() {
 
         const metaNode = document.createElement('div');
         metaNode.className = 'chat-message-meta';
-        metaNode.appendChild(createReadReceiptNode(false));
+        if (!isGroupChat) {
+            metaNode.appendChild(createReadReceiptNode(false));
+        }
 
         const timeNode = document.createElement('div');
         timeNode.className = 'chat-message-time';
@@ -3160,7 +3308,7 @@ document.addEventListener('DOMContentLoaded', function() {
         metaNode.appendChild(timeNode);
 
         bubble.appendChild(metaNode);
-        wrapper.appendChild(bubble);
+        appendMessageRowContent(wrapper, bubble, window.MY_EMAIL, true);
         chatBox.appendChild(wrapper);
         chatBox.scrollTop = chatBox.scrollHeight;
         pendingUploadNode = wrapper;
@@ -3987,6 +4135,8 @@ document.addEventListener('DOMContentLoaded', function() {
                     bubble.appendChild(nameNode);
                 }
 
+                applyGroupMessageTone(bubble, m.from, mine);
+
                 if (m.replyToId) {
                     const replyReferenceNode = document.createElement('div');
                     replyReferenceNode.className = 'chat-reply-reference';
@@ -4088,7 +4238,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     canEdit: !!m.canEdit
                 });
 
-                wrapper.appendChild(bubble);
+                appendMessageRowContent(wrapper, bubble, m.from, mine);
 
                 chatBox.appendChild(wrapper);
                 if (messageId !== '') {
@@ -5375,26 +5525,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         try {
             if (editingMessageId) {
-                const body = new URLSearchParams({
-                    action: 'edit_own_message',
-                    csrf_token: window.CSRF_TOKEN || '',
-                    cid: window.CHAT_CID || '',
-                    message_id: editingMessageId
-                });
-
-                if (window.ChatCrypto.hasPeerPublicKey(window.OTHER_PUBLIC_KEY)) {
-                    const payload = await window.ChatCrypto.encryptMessageFor(window.OTHER_EMAIL, window.OTHER_PUBLIC_KEY, messageText);
-                    body.set('payload', JSON.stringify(payload));
-                } else {
-                    body.set('msg', messageText);
-                }
-
-                const response = await fetch('api', {
-                    method: 'POST',
-                    body: body
-                });
-                await throwIfNotOk(response, 'ارسال پیام انجام نشد.');
-
+                await editOwnMessage(editingMessageId, messageText);
                 setEditingState(null);
                 autoResize();
                 await loadAllMessages(true);

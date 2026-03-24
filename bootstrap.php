@@ -2510,10 +2510,12 @@ function app_normalize_message_voice($voice) {
         $uploadedAt <= 0 ||
         $durationMs <= 0 ||
         $durationMs > (APP_VOICE_MAX_DURATION_SECONDS * 1000) ||
-        count($readers) !== 2 ||
-        $recipientEmail === '' ||
-        !in_array($recipientEmail, $readers, true)
+        count($readers) < 2
     ) {
+        return null;
+    }
+
+    if ($recipientEmail !== '' && !in_array($recipientEmail, $readers, true)) {
         return null;
     }
 
@@ -2571,7 +2573,7 @@ function app_message_voice_is_recipient($voice, $readerEmail) {
         return false;
     }
 
-    return $voice['recipient_email'] === $readerEmail;
+    return $voice['recipient_email'] !== '' && $voice['recipient_email'] === $readerEmail;
 }
 
 function app_delete_message_voice_file($voice) {
@@ -2640,7 +2642,11 @@ function app_store_uploaded_voice($file, $readers, $recipientEmail, $durationMs,
     $readers = normalize_email_list($readers);
     $recipientEmail = normalize_email($recipientEmail);
     $durationMs = max(0, (int) $durationMs);
-    if (!is_array($file) || count($readers) !== 2 || $recipientEmail === '' || !in_array($recipientEmail, $readers, true)) {
+    if (!is_array($file) || count($readers) < 2) {
+        return null;
+    }
+
+    if ($recipientEmail !== '' && !in_array($recipientEmail, $readers, true)) {
         return null;
     }
 

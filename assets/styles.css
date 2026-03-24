@@ -1825,6 +1825,17 @@ form {
     box-shadow: 0 8px 28px rgba(0, 0, 0, 0.25), inset 0 0 0 1px rgba(232, 193, 112, 0.08);
 }
 
+.recent-chat-thread-unread {
+    background: linear-gradient(135deg, rgba(127, 29, 29, 0.38), rgba(220, 38, 38, 0.28));
+    border-color: rgba(254, 202, 202, 0.56);
+    box-shadow: 0 10px 30px rgba(127, 29, 29, 0.28), inset 0 0 0 1px rgba(254, 202, 202, 0.12);
+}
+
+.recent-chat-thread-unread:hover {
+    background: linear-gradient(135deg, rgba(127, 29, 29, 0.46), rgba(220, 38, 38, 0.34));
+    box-shadow: 0 12px 32px rgba(127, 29, 29, 0.32), inset 0 0 0 1px rgba(254, 202, 202, 0.16);
+}
+
 .recent-chat-thread-content {
     display: flex;
     align-items: center;
@@ -3206,6 +3217,15 @@ body.chat-page::before {
     justify-content: center;
 }
 
+.chat-page.chat-group .chat-message {
+    align-items: flex-start;
+    gap: 10px;
+}
+
+.chat-page.chat-group .chat-message.system {
+    gap: 0;
+}
+
 .chat-page .chat-bubble {
     position: relative;
     display: inline-flex;
@@ -3227,11 +3247,39 @@ body.chat-page::before {
     -webkit-touch-callout: none;
 }
 
+.chat-page.chat-group .chat-message .chat-bubble {
+    max-width: min(calc(100% - 3.5rem), 34rem);
+}
+
+.chat-page.chat-group .chat-message-avatar {
+    width: 2.35rem;
+    height: 2.35rem;
+    margin-top: 4px;
+    align-self: flex-start;
+    border-color: rgba(141, 156, 183, 0.26);
+    background: linear-gradient(135deg, #3b5b85 0%, #7f99be 100%);
+    box-shadow: 0 10px 22px rgba(25, 41, 70, 0.2);
+}
+
+.chat-page.chat-group .chat-message-avatar-placeholder {
+    width: 100%;
+    height: 100%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #f8fbff;
+    font-size: 0.84rem;
+}
+
 .chat-page .chat-message-label {
     align-self: flex-end;
     font-size: 0.74rem;
     line-height: 1.2;
     opacity: 0.88;
+}
+
+.chat-page.chat-group .chat-message.theirs .chat-message-label {
+    align-self: flex-start;
 }
 
 .chat-page .chat-message.mine .chat-bubble {
@@ -3248,6 +3296,11 @@ body.chat-page::before {
     border-bottom-left-radius: 7px;
 }
 
+.chat-page.chat-group .chat-message.theirs .chat-bubble {
+    background: var(--group-bubble-bg, rgba(233, 237, 244, 0.78));
+    border-color: var(--group-bubble-border, rgba(255, 255, 255, 0.55));
+}
+
 .chat-page .chat-message.system .chat-bubble {
     color: #31445f;
     background: rgba(255, 255, 255, 0.52);
@@ -3262,6 +3315,10 @@ body.chat-page::before {
 
 .chat-page .chat-message.theirs .chat-message-label {
     color: #53657f;
+}
+
+.chat-page.chat-group .chat-message.theirs .chat-message-label {
+    color: var(--group-message-label-color, #53657f);
 }
 
 .chat-page .chat-message-text {

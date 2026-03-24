@@ -18,9 +18,9 @@ function app_build_sent_message_response_row($messageRow, $messageId, $readerEma
     $payload = app_extract_message_for_reader($messageRow, $readerEmail);
     if ($payload !== null) {
         $payload['id'] = $messageId;
+        $payload['can_delete'] = true;
+        $payload['can_edit'] = normalize_email($messageRow['from'] ?? '') === $readerEmail && !app_message_has_media_attachment($messageRow);
         if ($includeDirectMeta) {
-            $payload['can_delete'] = true;
-            $payload['can_edit'] = normalize_email($messageRow['from'] ?? '') === $readerEmail && !app_message_has_media_attachment($messageRow);
             $payload['seen_by_peer'] = false;
         }
         return app_append_attachment_fields_to_row($payload, $messageRow, $messageId, $queryParams, $readerEmail);
@@ -38,11 +38,11 @@ function app_build_sent_message_response_row($messageRow, $messageId, $readerEma
         'time' => isset($messageRow['time']) ? (int) $messageRow['time'] : 0,
         'version' => 'server-v1',
         'text' => $text,
+        'can_delete' => true,
+        'can_edit' => normalize_email($messageRow['from'] ?? '') === $readerEmail && !app_message_has_media_attachment($messageRow),
     ];
 
     if ($includeDirectMeta) {
-        $row['can_delete'] = true;
-        $row['can_edit'] = normalize_email($messageRow['from'] ?? '') === $readerEmail && !app_message_has_media_attachment($messageRow);
         $row['seen_by_peer'] = false;
     }
 
@@ -1247,12 +1247,28 @@ if ($action === 'send') {
             }
         }
 
+        $voice = null;
         if (isset($_FILES['voice']) && (int) ($_FILES['voice']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
-            http_response_code(400);
-            exit('ارسال پیام صوتی فعلاً فقط در چت خصوصی فعال است.');
+            try {
+                $voice = app_store_uploaded_voice(
+                    $_FILES['voice'],
+                    $participants,
+                    '',
+                    max(0, (int) ($_POST['voice_duration_ms'] ?? 0)),
+                    $myEmail
+                );
+            } catch (RuntimeException $exception) {
+                http_response_code(400);
+                exit($exception->getMessage());
+            }
         }
 
-        if ($payload === null && $legacyMessage === null && $image === null && $video === null) {
+        if ($voice !== null && ($payload !== null || $legacyMessage !== null || $image !== null || $video !== null)) {
+            http_response_code(400);
+            exit('پیام صوتی باید بدون متن، تصویر یا ویدیو ارسال شود.');
+        }
+
+        if ($payload === null && $legacyMessage === null && $image === null && $video === null && $voice === null) {
             http_response_code(400);
             exit('PAYLOAD');
         }
@@ -1263,7 +1279,7 @@ if ($action === 'send') {
         $filename = app_group_storage_path($groupId);
         $existingMessages = json_read_file($filename, []);
         $replyToId = app_resolve_reply_to_message_id($existingMessages, $_POST['reply_to_id'] ?? '');
-        json_update_file($filename, [], function ($messages) use ($myEmail, $payload, $legacyMessage, $image, $video, $timestamp, $messageId, $replyToId, &$storedMessage) {
+        json_update_file($filename, [], function ($messages) use ($myEmail, $payload, $legacyMessage, $image, $video, $voice, $timestamp, $messageId, $replyToId, &$storedMessage) {
             $messages = is_array($messages) ? $messages : [];
             if ($payload !== null) {
                 $storedMessage = [
@@ -1277,7 +1293,7 @@ if ($action === 'send') {
                     'reply_to_id' => $replyToId,
                     'image' => $image,
                     'video' => $video,
-                    'voice' => null,
+                    'voice' => $voice,
                 ];
             } else {
                 $storedMessage = [
@@ -1289,7 +1305,7 @@ if ($action === 'send') {
                     'reply_to_id' => $replyToId,
                     'image' => $image,
                     'video' => $video,
-                    'voice' => null,
+                    'voice' => $voice,
                 ];
             }
 
@@ -1481,19 +1497,32 @@ if ($action === 'delete_own_message' || $action === 'delete_message_for_me') {
 
     verify_csrf_or_abort($_POST['csrf_token'] ?? '');
 
+    $groupId = normalize_group_id($_POST['gid'] ?? '');
     $chatPair = normalize_chat_pair_from_cid($_POST['cid'] ?? '');
     $messageId = normalize_message_id($_POST['message_id'] ?? '');
-    if ($chatPair === null || !in_array($myEmail, $chatPair, true) || $messageId === '') {
+    if (($groupId === '' && ($chatPair === null || !in_array($myEmail, $chatPair, true))) || $messageId === '') {
         http_response_code(400);
         exit('REQUEST');
     }
 
-    if (!app_direct_chat_is_accessible($chatPair, $users)) {
-        http_response_code(404);
-        exit('CHAT');
+    $threadKey = '';
+    if ($groupId !== '') {
+        $group = app_group_record($groupId);
+        if (!is_array($group) || !app_group_has_member($group, $myEmail)) {
+            http_response_code(404);
+            exit('CHAT');
+        }
+        $messages = json_read_file(app_group_storage_path($groupId), []);
+        $threadKey = group_thread_read_key($groupId);
+    } else {
+        if (!app_direct_chat_is_accessible($chatPair, $users)) {
+            http_response_code(404);
+            exit('CHAT');
+        }
+        $messages = json_read_file(conversation_storage_path($chatPair[0], $chatPair[1]), []);
+        $threadKey = direct_thread_read_key($chatPair[0], $chatPair[1]);
     }
 
-    $messages = json_read_file(conversation_storage_path($chatPair[0], $chatPair[1]), []);
     $messageFound = false;
     foreach ($messages as $index => $msg) {
         if (app_message_id($msg, $index) !== $messageId) {
@@ -1509,7 +1538,6 @@ if ($action === 'delete_own_message' || $action === 'delete_message_for_me') {
         exit('MESSAGE');
     }
 
-    $threadKey = direct_thread_read_key($chatPair[0], $chatPair[1]);
     app_update_chat_visibility($myEmail, $threadKey, function ($state) use ($messageId) {
         $hiddenIds = is_array($state['hidden_ids'] ?? null) ? $state['hidden_ids'] : [];
         if (!in_array($messageId, $hiddenIds, true)) {
@@ -1531,19 +1559,32 @@ if ($action === 'edit_own_message') {
 
     verify_csrf_or_abort($_POST['csrf_token'] ?? '');
 
+    $groupId = normalize_group_id($_POST['gid'] ?? '');
     $chatPair = normalize_chat_pair_from_cid($_POST['cid'] ?? '');
     $messageId = normalize_message_id($_POST['message_id'] ?? '');
-    if ($chatPair === null || !in_array($myEmail, $chatPair, true) || $messageId === '') {
+    if (($groupId === '' && ($chatPair === null || !in_array($myEmail, $chatPair, true))) || $messageId === '') {
         http_response_code(400);
         exit('REQUEST');
     }
 
-    if (!app_direct_chat_is_accessible($chatPair, $users)) {
-        http_response_code(404);
-        exit('CHAT');
+    if ($groupId !== '') {
+        $group = app_group_record($groupId);
+        if (!is_array($group) || !app_group_has_member($group, $myEmail)) {
+            http_response_code(404);
+            exit('CHAT');
+        }
+        $participants = app_group_member_emails($group);
+        $filename = app_group_storage_path($groupId);
+    } else {
+        if (!app_direct_chat_is_accessible($chatPair, $users)) {
+            http_response_code(404);
+            exit('CHAT');
+        }
+        $participants = $chatPair;
+        $filename = conversation_storage_path($chatPair[0], $chatPair[1]);
     }
 
-    $payload = app_validate_message_payload(app_json_decode_object($_POST['payload'] ?? ''), $chatPair);
+    $payload = app_validate_message_payload(app_json_decode_object($_POST['payload'] ?? ''), $participants);
     $legacyMessage = null;
     if ($payload === null) {
         $plaintext = normalize_message($_POST['msg'] ?? '');
@@ -1562,7 +1603,6 @@ if ($action === 'edit_own_message') {
     }
 
     $updated = false;
-    $filename = conversation_storage_path($chatPair[0], $chatPair[1]);
     json_update_file($filename, [], function ($messages) use ($myEmail, $messageId, $payload, $legacyMessage, &$updated) {
         $messages = is_array($messages) ? $messages : [];
         foreach ($messages as $index => &$msg) {
@@ -2279,6 +2319,8 @@ if ($action === 'fetch') {
 
         $result = [];
         $serverKey = null;
+        $threadKey = group_thread_read_key($groupId);
+        $visibility = app_chat_visibility_for_thread($myEmail, $threadKey);
 
         foreach ($messages as $index => $msg) {
             $messageTime = isset($msg['time']) ? (int) $msg['time'] : 0;
@@ -2287,10 +2329,15 @@ if ($action === 'fetch') {
             }
 
             $messageId = app_message_id($msg, $index);
+            if (!app_is_message_visible_for_thread($visibility, $messageId, $messageTime)) {
+                continue;
+            }
 
             $payload = app_extract_message_for_reader($msg, $myEmail);
             if ($payload !== null) {
                 $payload['id'] = $messageId;
+                $payload['can_delete'] = true;
+                $payload['can_edit'] = normalize_email($msg['from'] ?? '') === $myEmail && !app_message_has_media_attachment($msg);
                 $result[] = app_append_attachment_fields_to_row($payload, $msg, $messageId, ['gid' => $groupId], $myEmail);
                 continue;
             }
@@ -2315,6 +2362,8 @@ if ($action === 'fetch') {
                 'time' => $messageTime,
                 'version' => 'server-v1',
                 'text' => $text,
+                'can_delete' => true,
+                'can_edit' => normalize_email($msg['from'] ?? '') === $myEmail && !app_message_has_media_attachment($msg),
             ];
             $result[] = app_append_attachment_fields_to_row($row, $msg, $messageId, ['gid' => $groupId], $myEmail);
         }

@@ -8,6 +8,7 @@ $groupError = '';
 $groupNotice = '';
 $groupAvatarError = '';
 $groupStorageErrorMessage = 'فایل گروه‌ها در وضعیت امنی برای بروزرسانی نیست. لطفاً بکاپ را بررسی کنید.';
+$emailAvatarMap = [];
 
 $groupId = normalize_group_id($_GET['gid'] ?? '');
 $chatType = $groupId !== '' ? 'group' : 'direct';
@@ -290,6 +291,14 @@ if ($chatType === 'group') {
 
     $myUser = app_user_record($myEmail, $users);
     $emailMap = array_intersect_key(app_email_name_map($users), array_flip($memberEmails));
+    foreach ($memberEmails as $memberEmail) {
+        $memberUser = app_user_record($memberEmail, $users);
+        $memberLabel = $emailMap[$memberEmail] ?? $memberEmail;
+        $emailAvatarMap[$memberEmail] = [
+            'url' => app_user_profile_image_url($memberUser),
+            'initial' => app_avatar_initial($memberLabel),
+        ];
+    }
     $groupPublicKeys = app_group_public_key_map($group, $users);
     $threadTitle = $group['name'];
     $threadSubtitle = 'گروه';
@@ -311,6 +320,13 @@ if ($chatType === 'group') {
     $myUser = app_user_record($myEmail, $users);
     $otherUserRecord = app_user_record($otherUser, $users);
     $emailMap = array_intersect_key(app_email_name_map($users), array_flip([$user1, $user2]));
+    foreach ([$user1, $user2] as $participantEmail) {
+        $participantLabel = $emailMap[$participantEmail] ?? $participantEmail;
+        $emailAvatarMap[$participantEmail] = [
+            'url' => app_user_profile_image_url($participantEmail, $users),
+            'initial' => app_avatar_initial($participantLabel),
+        ];
+    }
     $threadTitle = $emailMap[$otherUser] ?? $otherUser;
     $threadSubtitle = 'چت خصوصی';
     $threadReadKey = direct_thread_read_key($user1, $user2);
@@ -662,21 +678,19 @@ app_close_session_readonly();
             </div>
         </div>
     <?php endif; ?>
-    <?php if ($chatType === 'direct'): ?>
-        <div class="chat-voice-modal" id="chat-voice-modal" hidden>
-            <div class="chat-voice-modal-backdrop"></div>
-            <div class="chat-voice-modal-dialog" role="dialog" aria-modal="true" aria-label="ضبط پیام صوتی">
-                <div class="chat-voice-modal-eyebrow">ضبط پیام صوتی</div>
-                <div class="chat-voice-modal-status" id="chat-voice-modal-status">در حال ضبط پیام صوتی...</div>
-                <div class="chat-voice-modal-timer" id="chat-voice-modal-timer">00:00</div>
-                <div class="chat-voice-modal-note">بعد از پایان ضبط، روی «ارسال» بزنید. اگر منصرف شدید، «لغو» را انتخاب کنید.</div>
-                <div class="chat-voice-modal-actions">
-                    <button type="button" class="chat-voice-modal-button is-cancel" id="chat-voice-modal-cancel">لغو</button>
-                    <button type="button" class="chat-voice-modal-button is-send" id="chat-voice-modal-send">ارسال</button>
-                </div>
+    <div class="chat-voice-modal" id="chat-voice-modal" hidden>
+        <div class="chat-voice-modal-backdrop"></div>
+        <div class="chat-voice-modal-dialog" role="dialog" aria-modal="true" aria-label="ضبط پیام صوتی">
+            <div class="chat-voice-modal-eyebrow">ضبط پیام صوتی</div>
+            <div class="chat-voice-modal-status" id="chat-voice-modal-status">در حال ضبط پیام صوتی...</div>
+            <div class="chat-voice-modal-timer" id="chat-voice-modal-timer">00:00</div>
+            <div class="chat-voice-modal-note">بعد از پایان ضبط، روی «ارسال» بزنید. اگر منصرف شدید، «لغو» را انتخاب کنید.</div>
+            <div class="chat-voice-modal-actions">
+                <button type="button" class="chat-voice-modal-button is-cancel" id="chat-voice-modal-cancel">لغو</button>
+                <button type="button" class="chat-voice-modal-button is-send" id="chat-voice-modal-send">ارسال</button>
             </div>
         </div>
-    <?php endif; ?>
+    </div>
     <div class="chat-box" id="chat-box"></div>
     <form id="chat-form" autocomplete="off" class="chat-form" enctype="multipart/form-data">
         <div class="chat-edit-bar" id="chat-edit-bar" hidden>
@@ -752,6 +766,7 @@ window.CSRF_TOKEN = "<?=htmlspecialchars(csrf_token())?>";
 window.API_URL = <?=json_encode(app_url('api'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
 window.MY_EMAIL = "<?=htmlspecialchars($myEmail)?>";
 window.EMAIL_NAME_MAP = <?=json_encode($emailMap, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
+window.EMAIL_AVATAR_MAP = <?=json_encode($emailAvatarMap, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
 window.CHAT_IMAGE_MAX_BYTES = <?=json_encode(app_effective_image_upload_max_bytes($myEmail))?>;
 window.CHAT_ENABLE_VIDEO_UPLOADS = <?=json_encode($canUploadVideo)?>;
 window.CHAT_VIDEO_MAX_BYTES = <?=json_encode(app_effective_video_upload_max_bytes($myEmail))?>;
@@ -760,7 +775,7 @@ window.CHAT_IMAGE_OPTIMIZE_CONFIG = <?=json_encode([
     'jpegQuality' => APP_IMAGE_JPEG_QUALITY / 100,
     'webpQuality' => APP_IMAGE_WEBP_QUALITY / 100,
 ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
-window.CHAT_ENABLE_VOICE_MESSAGES = <?=json_encode($chatType === 'direct')?>;
+window.CHAT_ENABLE_VOICE_MESSAGES = true;
 window.CHAT_VOICE_MAX_BYTES = <?=json_encode(APP_VOICE_UPLOAD_MAX_BYTES)?>;
 window.CHAT_VOICE_MAX_DURATION_SECONDS = <?=json_encode(APP_VOICE_MAX_DURATION_SECONDS)?>;
 window.CHAT_VOICE_RECORDING_BITS_PER_SECOND = <?=json_encode(APP_VOICE_RECORDING_BITS_PER_SECOND)?>;
