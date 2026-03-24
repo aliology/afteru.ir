@@ -2400,6 +2400,8 @@ body.chat-page::before {
     outline: none;
     cursor: pointer;
     accent-color: #e11d48;
+    direction: ltr;
+    writing-mode: horizontal-tb;
 }
 
 .chat-page .chat-video-modal-progress::-webkit-slider-thumb {
