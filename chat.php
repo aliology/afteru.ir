@@ -1016,7 +1016,14 @@ document.addEventListener('DOMContentLoaded', function() {
         accordionSections.forEach(function(section) {
             if (section !== activeSection) {
                 animateAccordion(section, false);
+                section.classList.add('is-sibling-hidden');
             }
+        });
+    }
+
+    function showAllAccordionSummaries() {
+        accordionSections.forEach(function(section) {
+            section.classList.remove('is-sibling-hidden');
         });
     }
 
@@ -1042,6 +1049,8 @@ document.addEventListener('DOMContentLoaded', function() {
             const shouldOpen = !section.classList.contains('is-open') && !section.classList.contains('is-opening');
             if (shouldOpen) {
                 closeOtherAccordions(section);
+            } else {
+                showAllAccordionSummaries();
             }
             animateAccordion(section, shouldOpen);
         });
@@ -1053,6 +1062,14 @@ document.addEventListener('DOMContentLoaded', function() {
     if (initiallyOpenSections.length > 1) {
         initiallyOpenSections.slice(1).forEach(function(section) {
             finalizeAccordionState(section, false);
+        });
+    }
+    if (initiallyOpenSections.length >= 1) {
+        const openSection = initiallyOpenSections[0];
+        accordionSections.forEach(function(section) {
+            if (section !== openSection) {
+                section.classList.add('is-sibling-hidden');
+            }
         });
     }
 

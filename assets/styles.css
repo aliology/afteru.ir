@@ -3356,6 +3356,17 @@ body.chat-page::before {
     color: #10233f;
     background: rgba(248, 250, 252, 0.96);
     text-align: center;
+    max-height: 120px;
+    overflow: hidden;
+    transition: max-height 0.32s ease, opacity 0.24s ease, padding 0.32s ease;
+}
+
+.chat-page .group-modal-section.is-sibling-hidden > .group-modal-section-summary {
+    max-height: 0;
+    opacity: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    pointer-events: none;
 }
 
 .chat-page .group-modal-section-summary::-webkit-details-marker {

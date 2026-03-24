@@ -28,7 +28,7 @@ $groupStorageErrorMessage = 'فایل گروه‌ها در وضعیت امنی �
 
 $emailMap = app_email_name_map($users);
 $myUser = app_user_record($myEmail, $users);
-$myDisplayLabel = $emailMap[$myEmail] ?? $myEmail;
+$myDisplayLabel = $emailMap[$myEmail] ?? '';
 $myProfileImageUrl = app_user_profile_image_url($myUser);
 $myProfileInitial = app_avatar_initial($myDisplayLabel);
 
@@ -149,9 +149,11 @@ app_close_session_readonly();
                 <span class="app-avatar app-avatar-placeholder" aria-hidden="true"><?=htmlspecialchars($myProfileInitial)?></span>
             </a>
         <?php endif; ?>
+        <?php if ($myDisplayLabel !== ''): ?>
         <span class="top-bar-account-label">
             <span class="top-bar-account-name"><?=htmlspecialchars($myDisplayLabel)?></span>
         </span>
+        <?php endif; ?>
     </div>
     <details class="site-notice">
         <summary class="site-notice-summary">
