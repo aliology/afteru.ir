@@ -719,12 +719,30 @@ function app_effective_media_retention_hours($email = '') {
     return (int) round(app_effective_media_ttl_seconds($email) / 3600);
 }
 
+function app_media_expiry_sidecar_path($path) {
+    return (string) $path . '.xpr';
+}
+
 function app_media_file_explicit_expiration_timestamp($path, $now = null) {
     $path = (string) $path;
     if ($path === '' || !is_file($path)) {
         return 0;
     }
 
+    // New method: read expiry from sidecar file (preserves real mtime).
+    $sidecarPath = app_media_expiry_sidecar_path($path);
+    if (is_file($sidecarPath)) {
+        $raw = @file_get_contents($sidecarPath);
+        if ($raw !== false) {
+            $expiry = max(0, (int) trim($raw));
+            if ($expiry > 0) {
+                return $expiry;
+            }
+        }
+    }
+
+    // Backward compat: fall back to the old mtime-offset trick for files
+    // that were marked before the sidecar method was introduced.
     $now = $now === null ? time() : max(0, (int) $now);
     $modifiedAt = @filemtime($path);
     if ($modifiedAt === false) {
@@ -746,7 +764,10 @@ function app_mark_media_file_expiration($path, $expiresAt) {
         return;
     }
 
-    @touch($path, $expiresAt + APP_MEDIA_EXPIRY_MARKER_OFFSET);
+    // Store expiry in a sidecar file so the media file's own mtime stays
+    // equal to the real upload time (fixes incorrect "last modified" dates).
+    $sidecarPath = app_media_expiry_sidecar_path($path);
+    @file_put_contents($sidecarPath, (string) $expiresAt, LOCK_EX);
 }
 
 function app_media_file_should_be_deleted_by_cleanup($path, $defaultTtlSeconds, $now = null) {
@@ -1645,31 +1666,34 @@ function app_cleanup_expired_uploads_if_due() {
     }
 
     foreach (glob(APP_UPLOAD_DIR . '/*.*') ?: [] as $path) {
-        if (!is_file($path)) {
+        if (!is_file($path) || substr($path, -4) === '.xpr') {
             continue;
         }
 
         if (app_media_file_should_be_deleted_by_cleanup($path, APP_IMAGE_TTL_SECONDS, $now)) {
+            @unlink(app_media_expiry_sidecar_path($path));
             @unlink($path);
         }
     }
 
     foreach (glob(APP_VIDEO_DIR . '/*.*') ?: [] as $path) {
-        if (!is_file($path)) {
+        if (!is_file($path) || substr($path, -4) === '.xpr') {
             continue;
         }
 
         if (app_media_file_should_be_deleted_by_cleanup($path, APP_VIDEO_TTL_SECONDS, $now)) {
+            @unlink(app_media_expiry_sidecar_path($path));
             @unlink($path);
         }
     }
 
     foreach (glob(APP_VOICE_DIR . '/*.*') ?: [] as $path) {
-        if (!is_file($path)) {
+        if (!is_file($path) || substr($path, -4) === '.xpr') {
             continue;
         }
 
         if (app_media_file_should_be_deleted_by_cleanup($path, APP_VOICE_TTL_SECONDS, $now)) {
+            @unlink(app_media_expiry_sidecar_path($path));
             @unlink($path);
         }
     }

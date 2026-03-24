@@ -619,6 +619,34 @@ app_close_session_readonly();
             </div>
         </div>
     </div>
+    <div class="chat-video-modal" id="chat-video-modal" hidden>
+        <div class="chat-video-modal-backdrop" id="chat-video-modal-backdrop"></div>
+        <div class="chat-video-modal-dialog" role="dialog" aria-modal="true" aria-label="پخش ویدیو">
+            <button type="button" class="chat-video-modal-close" id="chat-video-modal-close" aria-label="بستن">×</button>
+            <video class="chat-video-modal-video" id="chat-video-modal-video" playsinline></video>
+            <div class="chat-video-modal-controls">
+                <div class="chat-video-modal-progress-wrap">
+                    <input type="range" class="chat-video-modal-progress" id="chat-video-modal-progress" min="0" max="100" step="0.1" value="0">
+                </div>
+                <div class="chat-video-modal-ctrl-row">
+                    <button class="chat-video-modal-btn" id="chat-video-modal-seek-back" aria-label="۱۰ ثانیه عقب">
+                        <svg viewBox="0 0 24 24" fill="currentColor" width="22" height="22"><path d="M11.5 5V1l-5 5 5 5V7c3.03 0 5.5 2.47 5.5 5.5S14.53 18 11.5 18 6 15.53 6 12.5H4C4 16.64 7.36 20 11.5 20s7.5-3.36 7.5-7.5S15.64 5 11.5 5zm-1 9.5h-.7v-2.73l-.85.26v-.58l1.48-.53h.07V14.5zm3.57-1.18c0 .27-.03.5-.08.69s-.14.35-.24.48-.23.22-.38.28-.31.09-.49.09-.34-.03-.49-.09-.27-.15-.38-.28-.2-.29-.25-.48-.09-.42-.09-.69v-.62c0-.27.03-.5.08-.69s.14-.35.24-.48.23-.22.38-.28.31-.09.49-.09.34.03.49.09.27.15.38.28.2.29.25.48.09.42.09.69v.62zm-.71-.72c0-.16-.01-.29-.03-.4s-.06-.2-.1-.26-.09-.11-.16-.14-.13-.04-.21-.04-.15.01-.21.04-.11.08-.16.14-.08.15-.1.26-.03.24-.03.4v.81c0 .16.01.29.03.4s.06.2.1.26.09.12.16.15.13.04.21.04.15-.01.21-.04.11-.08.16-.15.08-.15.1-.26.03-.24.03-.4v-.81z"/></svg>
+                    </button>
+                    <button class="chat-video-modal-btn chat-video-modal-play-btn" id="chat-video-modal-play" aria-label="پخش/توقف">
+                        <svg class="chat-video-modal-play-icon" viewBox="0 0 24 24" fill="currentColor" width="30" height="30"><path d="M8 5v14l11-7z"/></svg>
+                        <svg class="chat-video-modal-pause-icon" viewBox="0 0 24 24" fill="currentColor" width="30" height="30" hidden><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+                    </button>
+                    <button class="chat-video-modal-btn" id="chat-video-modal-seek-fwd" aria-label="۱۰ ثانیه جلو">
+                        <svg viewBox="0 0 24 24" fill="currentColor" width="22" height="22"><path d="M12.5 5V1l5 5-5 5V7C9.47 7 7 9.47 7 12.5S9.47 18 12.5 18 18 15.53 18 12.5h2C20 16.64 16.64 20 12.5 20S5 16.64 5 12.5 8.36 5 12.5 5zm-1 9.5h-.7v-2.73l-.85.26v-.58l1.48-.53h.07V14.5zm3.57-1.18c0 .27-.03.5-.08.69s-.14.35-.24.48-.23.22-.38.28-.31.09-.49.09-.34-.03-.49-.09-.27-.15-.38-.28-.2-.29-.25-.48-.09-.42-.09-.69v-.62c0-.27.03-.5.08-.69s.14-.35.24-.48.23-.22.38-.28.31-.09.49-.09.34.03.49.09.27.15.38.28.2.29.25.48.09.42.09.69v.62zm-.71-.72c0-.16-.01-.29-.03-.4s-.06-.2-.1-.26-.09-.11-.16-.14-.13-.04-.21-.04-.15.01-.21.04-.11.08-.16.14-.08.15-.1.26-.03.24-.03.4v.81c0 .16.01.35.03.4s.06.2.1.26.09.12.16.15.13.04.21.04.15-.01.21-.04.11-.08.16-.15.08-.15.1-.26.03-.24.03-.4v-.81z"/></svg>
+                    </button>
+                    <span class="chat-video-modal-time" id="chat-video-modal-time">0:00</span>
+                </div>
+            </div>
+            <div class="chat-video-modal-actions">
+                <a href="#" class="chat-video-modal-save" id="chat-video-modal-save" download>ذخیره ویدیو</a>
+            </div>
+        </div>
+    </div>
     <?php if ($chatType === 'direct'): ?>
         <div class="chat-profile-modal" id="chat-profile-modal" hidden>
             <div class="chat-profile-modal-backdrop" id="chat-profile-modal-backdrop"></div>

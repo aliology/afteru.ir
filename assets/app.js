@@ -25,6 +25,16 @@ document.addEventListener('DOMContentLoaded', function() {
     const imageModalClose = document.getElementById('chat-image-modal-close');
     const imageModalSave = document.getElementById('chat-image-modal-save');
     const imageModalDialog = imageModal ? imageModal.querySelector('.chat-image-modal-dialog') : null;
+    const videoModal = document.getElementById('chat-video-modal');
+    const videoModalBackdrop = document.getElementById('chat-video-modal-backdrop');
+    const videoModalVideo = document.getElementById('chat-video-modal-video');
+    const videoModalClose = document.getElementById('chat-video-modal-close');
+    const videoModalSave = document.getElementById('chat-video-modal-save');
+    const videoModalProgress = document.getElementById('chat-video-modal-progress');
+    const videoModalPlayBtn = document.getElementById('chat-video-modal-play');
+    const videoModalTimeEl = document.getElementById('chat-video-modal-time');
+    const videoModalSeekBack = document.getElementById('chat-video-modal-seek-back');
+    const videoModalSeekFwd = document.getElementById('chat-video-modal-seek-fwd');
     const profileModal = document.getElementById('chat-profile-modal');
     const profileModalBackdrop = document.getElementById('chat-profile-modal-backdrop');
     const profileModalClose = document.getElementById('chat-profile-modal-close');
@@ -2228,6 +2238,68 @@ document.addEventListener('DOMContentLoaded', function() {
         document.body.removeChild(link);
     }
 
+    function formatVideoTime(seconds) {
+        if (!isFinite(seconds) || seconds < 0) {
+            return '0:00';
+        }
+        const m = Math.floor(seconds / 60);
+        const s = Math.floor(seconds % 60);
+        return m + ':' + (s < 10 ? '0' : '') + s;
+    }
+
+    function updateVideoModalPlayIcon(paused) {
+        if (!videoModalPlayBtn) {
+            return;
+        }
+        const playIcon = videoModalPlayBtn.querySelector('.chat-video-modal-play-icon');
+        const pauseIcon = videoModalPlayBtn.querySelector('.chat-video-modal-pause-icon');
+        if (playIcon) {
+            playIcon.hidden = !paused;
+        }
+        if (pauseIcon) {
+            pauseIcon.hidden = paused;
+        }
+    }
+
+    function openVideoModal(videoUrl, downloadUrl, downloadName) {
+        if (!videoModal || !videoModalVideo || !videoUrl) {
+            return;
+        }
+        if (videoModalProgress) {
+            videoModalProgress.value = 0;
+        }
+        if (videoModalTimeEl) {
+            videoModalTimeEl.textContent = '0:00';
+        }
+        updateVideoModalPlayIcon(true);
+        videoModalVideo.src = videoUrl;
+        if (videoModalSave) {
+            videoModalSave.href = downloadUrl || videoUrl;
+            videoModalSave.setAttribute('download', downloadName || '');
+        }
+        videoModal.hidden = false;
+        videoModalVideo.play().catch(function() {});
+    }
+
+    function closeVideoModal() {
+        if (!videoModal || videoModal.hidden) {
+            return;
+        }
+        if (videoModalVideo) {
+            videoModalVideo.pause();
+            videoModalVideo.removeAttribute('src');
+            videoModalVideo.load();
+        }
+        if (videoModalProgress) {
+            videoModalProgress.value = 0;
+        }
+        if (videoModalTimeEl) {
+            videoModalTimeEl.textContent = '0:00';
+        }
+        updateVideoModalPlayIcon(true);
+        videoModal.hidden = true;
+    }
+
     function openImageModal(imageUrl, downloadUrl, downloadName) {
         if (!imageModal || !imageModalImage || !imageModalSave || !imageUrl) {
             return;
@@ -4091,14 +4163,31 @@ document.addEventListener('DOMContentLoaded', function() {
             return expiredNode;
         }
 
-        const videoNode = document.createElement('video');
-        videoNode.className = 'chat-video';
-        videoNode.controls = true;
-        videoNode.preload = 'metadata';
-        videoNode.playsInline = true;
-        videoNode.src = message.videoUrl;
-        configureVideoPlaybackNode(videoNode);
-        return videoNode;
+        const thumb = document.createElement('div');
+        thumb.className = 'chat-video-thumb';
+
+        const thumbVideo = document.createElement('video');
+        thumbVideo.className = 'chat-video-thumb-el';
+        thumbVideo.preload = 'metadata';
+        thumbVideo.playsInline = true;
+        thumbVideo.muted = true;
+        thumbVideo.src = message.videoUrl;
+        thumb.appendChild(thumbVideo);
+
+        const overlay = document.createElement('div');
+        overlay.className = 'chat-video-thumb-overlay';
+
+        const playIcon = document.createElement('div');
+        playIcon.className = 'chat-video-thumb-play-icon';
+        playIcon.innerHTML = '<svg viewBox="0 0 24 24" fill="#fff" width="26" height="26"><path d="M8 5v14l11-7z"/></svg>';
+        overlay.appendChild(playIcon);
+        thumb.appendChild(overlay);
+
+        thumb.addEventListener('click', function() {
+            openVideoModal(message.videoUrl, message.videoDownloadUrl, message.videoDownloadName);
+        });
+
+        return thumb;
     }
 
     chatBox.addEventListener('scroll', function() {
@@ -5219,6 +5308,85 @@ document.addEventListener('DOMContentLoaded', function() {
         imageModalImage.addEventListener('pointermove', handleImageModalDragMove);
         imageModalImage.addEventListener('pointerup', handleImageModalDragEnd);
         imageModalImage.addEventListener('pointercancel', resetImageModalDrag);
+    }
+
+    if (videoModalClose) {
+        videoModalClose.addEventListener('click', closeVideoModal);
+    }
+
+    if (videoModalBackdrop) {
+        videoModalBackdrop.addEventListener('click', closeVideoModal);
+    }
+
+    if (videoModalVideo) {
+        videoModalVideo.addEventListener('timeupdate', function() {
+            if (!videoModalProgress || !videoModalTimeEl) {
+                return;
+            }
+            const duration = videoModalVideo.duration;
+            const current = videoModalVideo.currentTime;
+            if (isFinite(duration) && duration > 0) {
+                videoModalProgress.value = String((current / duration) * 100);
+                videoModalTimeEl.textContent = formatVideoTime(current) + ' / ' + formatVideoTime(duration);
+            } else {
+                videoModalTimeEl.textContent = formatVideoTime(current);
+            }
+        });
+        videoModalVideo.addEventListener('play', function() {
+            updateVideoModalPlayIcon(false);
+        });
+        videoModalVideo.addEventListener('pause', function() {
+            updateVideoModalPlayIcon(true);
+        });
+        videoModalVideo.addEventListener('ended', function() {
+            updateVideoModalPlayIcon(true);
+        });
+    }
+
+    if (videoModalPlayBtn) {
+        videoModalPlayBtn.addEventListener('click', function() {
+            if (!videoModalVideo) {
+                return;
+            }
+            if (videoModalVideo.paused) {
+                videoModalVideo.play().catch(function() {});
+            } else {
+                videoModalVideo.pause();
+            }
+        });
+    }
+
+    if (videoModalProgress) {
+        videoModalProgress.addEventListener('input', function() {
+            if (!videoModalVideo || !isFinite(videoModalVideo.duration)) {
+                return;
+            }
+            videoModalVideo.currentTime = (Number(videoModalProgress.value) / 100) * videoModalVideo.duration;
+        });
+    }
+
+    if (videoModalSeekBack) {
+        videoModalSeekBack.addEventListener('click', function() {
+            if (videoModalVideo) {
+                videoModalVideo.currentTime = Math.max(0, videoModalVideo.currentTime - 10);
+            }
+        });
+    }
+
+    if (videoModalSeekFwd) {
+        videoModalSeekFwd.addEventListener('click', function() {
+            if (videoModalVideo && isFinite(videoModalVideo.duration)) {
+                videoModalVideo.currentTime = Math.min(videoModalVideo.duration, videoModalVideo.currentTime + 10);
+            }
+        });
+    }
+
+    if (videoModalSave) {
+        videoModalSave.addEventListener('click', function() {
+            if (videoModalSave.href && videoModalSave.href !== '#') {
+                window.setTimeout(closeVideoModal, 0);
+            }
+        });
     }
 
     if (profileTrigger) {
