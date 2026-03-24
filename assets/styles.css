@@ -2372,13 +2372,15 @@ body.chat-page::before {
 .chat-page .chat-video-modal-video {
     display: block;
     width: 100%;
-    max-height: calc(100vh - 200px);
+    flex: 1 1 auto;
+    min-height: 0;
     object-fit: contain;
     background: #000;
     border-radius: 22px 22px 0 0;
 }
 
 .chat-page .chat-video-modal-controls {
+    flex: 0 0 auto;
     width: 100%;
     padding: 10px 16px 4px;
     background: rgba(10, 20, 38, 0.97);
@@ -2470,6 +2472,7 @@ body.chat-page::before {
 }
 
 .chat-page .chat-video-modal-actions {
+    flex: 0 0 auto;
     display: flex;
     justify-content: center;
     width: 100%;
@@ -4409,7 +4412,6 @@ body.chat-page::before {
 
     .chat-page .chat-video-modal-video {
         border-radius: 22px 22px 0 0;
-        max-height: calc(100vh - 180px);
     }
 
     .chat-page .chat-profile-modal {
