@@ -1473,7 +1473,7 @@ if ($action === 'send') {
             }));
             array_unshift($recentChats, $recentPair[1]);
 
-            return array_slice($recentChats, 0, 10);
+            return array_slice($recentChats, 0, 200);
         });
     }
 
