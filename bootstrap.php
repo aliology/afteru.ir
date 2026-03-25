@@ -1211,53 +1211,16 @@ function app_users_file_state() {
     return app_json_file_state(APP_USERS_FILE);
 }
 
-function app_guarded_json_backup_path($path) {
-    $path = (string) $path;
-    return dirname($path) . '/.' . basename($path) . '.bak';
-}
-
-function app_has_nonempty_json_backup($path) {
-    $backupPath = app_guarded_json_backup_path($path);
-    if (!is_file($backupPath)) {
-        return false;
-    }
-    clearstatcache(false, $backupPath);
-    $size = @filesize($backupPath);
-    if ($size === false || $size < 3) {
-        return false;
-    }
-    $contents = @file_get_contents($backupPath);
-    if (!is_string($contents)) {
-        return false;
-    }
-    $decoded = json_decode($contents, true);
-    return is_array($decoded) && !empty($decoded);
+function app_has_nonempty_json_backup() {
+    return false;
 }
 
 function app_has_nonempty_users_backup() {
-    return app_has_nonempty_json_backup(APP_USERS_FILE);
+    return app_has_nonempty_json_backup();
 }
 
-function app_backup_guarded_json_file($path) {
-    $path = (string) $path;
-    if (!is_file($path)) {
-        return;
-    }
-    clearstatcache(false, $path);
-    $size = @filesize($path);
-    if ($size === false || $size < 3) {
-        return;
-    }
-    $contents = @file_get_contents($path);
-    if (!is_string($contents)) {
-        return;
-    }
-    $decoded = json_decode($contents, true);
-    if (!is_array($decoded) || empty($decoded)) {
-        return;
-    }
-    $backupPath = app_guarded_json_backup_path($path);
-    @file_put_contents($backupPath, $contents, LOCK_EX);
+function app_backup_guarded_json_file() {
+    return;
 }
 
 function app_assert_guarded_json_file_safe_to_modify($path, $operation) {
