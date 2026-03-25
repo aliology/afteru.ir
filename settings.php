@@ -370,27 +370,29 @@ if ($canViewWebsiteStats) {
                     <div class="settings-admin-stat-value"><?=htmlspecialchars((string) $websiteUserCount)?></div>
                 </div>
             <?php endif; ?>
-            <?php if ($canManageGlobalVideoUploads): ?>
-                <form method="POST" class="settings-form">
-                    <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
-                    <input type="hidden" name="action" value="toggle_global_video_upload">
-                    <input type="hidden" name="enabled" value="<?=htmlspecialchars($globalVideoUploadsEnabled ? '0' : '1')?>">
-                    <?php if ($globalVideoUploadError !== ''): ?>
-                        <div class="settings-message error-message"><?=htmlspecialchars($globalVideoUploadError)?></div>
-                    <?php endif; ?>
-                    <button type="submit"><?=htmlspecialchars($globalVideoUploadsEnabled ? 'خاموش کردن ویدیو برای همه کاربران' : 'روشن کردن ویدیو برای همه کاربران')?></button>
-                </form>
-            <?php endif; ?>
-            <?php if ($canUseAccountSwitcher && $switchTargetEmail !== ''): ?>
-                <form method="POST" class="settings-form">
-                    <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
-                    <input type="hidden" name="action" value="switch_account">
-                    <?php if ($switchAccountError !== ''): ?>
-                        <div class="settings-message error-message"><?=htmlspecialchars($switchAccountError)?></div>
-                    <?php endif; ?>
-                    <button type="submit">ورود سریع به <?=htmlspecialchars($switchTargetEmail)?></button>
-                </form>
-            <?php endif; ?>
+            <div style="display:flex; flex-direction:column; align-items:center; gap:0.75rem; margin-top:0.5rem;">
+                <?php if ($canManageGlobalVideoUploads): ?>
+                    <form method="POST" class="settings-form">
+                        <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
+                        <input type="hidden" name="action" value="toggle_global_video_upload">
+                        <input type="hidden" name="enabled" value="<?=htmlspecialchars($globalVideoUploadsEnabled ? '0' : '1')?>">
+                        <?php if ($globalVideoUploadError !== ''): ?>
+                            <div class="settings-message error-message"><?=htmlspecialchars($globalVideoUploadError)?></div>
+                        <?php endif; ?>
+                        <button type="submit"><?=htmlspecialchars($globalVideoUploadsEnabled ? 'خاموش کردن ویدیو برای همه کاربران' : 'روشن کردن ویدیو برای همه کاربران')?></button>
+                    </form>
+                <?php endif; ?>
+                <?php if ($canUseAccountSwitcher && $switchTargetEmail !== ''): ?>
+                    <form method="POST" class="settings-form">
+                        <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
+                        <input type="hidden" name="action" value="switch_account">
+                        <?php if ($switchAccountError !== ''): ?>
+                            <div class="settings-message error-message"><?=htmlspecialchars($switchAccountError)?></div>
+                        <?php endif; ?>
+                        <button type="submit">ورود سریع به <?=htmlspecialchars($switchTargetEmail)?></button>
+                    </form>
+                <?php endif; ?>
+            </div>
         </div>
     <?php endif; ?>
 
