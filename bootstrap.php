@@ -660,6 +660,8 @@ function app_video_upload_allowed_emails() {
         'efarmanbar@gmail.com', /* Ely */
         'n30farmanbar@gmail.com', /* Ely */
         'vahdatian.raziyeh@yahoo.com', /* Raziyeh */
+        'hoseinzadehmohammad20@gmail.com', /* Mohammad (Jan Fada) */
+        'r.bokaiean88@gmail.com', /* Raz Bokaeian */
     ];
 }
 
