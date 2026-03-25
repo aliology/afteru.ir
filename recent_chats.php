@@ -2,11 +2,7 @@
 require_once __DIR__ . '/bootstrap.php';
 
 app_bootstrap_session();
-$myEmail = current_user_email();
-if ($myEmail === '') {
-    http_response_code(403);
-    exit;
-}
+$myEmail = require_logged_in_user_or_403();
 
 app_close_session_readonly();
 

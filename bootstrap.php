@@ -325,6 +325,14 @@ function app_enable_output_compression() {
     $started = true;
 }
 
+function app_csp_nonce() {
+    static $nonce = '';
+    if ($nonce === '') {
+        $nonce = base64_encode(random_bytes(18));
+    }
+    return $nonce;
+}
+
 function app_send_security_headers() {
     if (PHP_SAPI === 'cli' || headers_sent()) {
         return;
@@ -335,7 +343,8 @@ function app_send_security_headers() {
     header('Referrer-Policy: same-origin');
     header("Permissions-Policy: camera=(self), microphone=(self), geolocation=()");
 
-    header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'");
+    $nonce = app_csp_nonce();
+    header("Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-{$nonce}'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'");
 
     if (app_is_https()) {
         header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
@@ -1202,8 +1211,27 @@ function app_users_file_state() {
     return app_json_file_state(APP_USERS_FILE);
 }
 
+function app_guarded_json_backup_path($path) {
+    $path = (string) $path;
+    return dirname($path) . '/.' . basename($path) . '.bak';
+}
+
 function app_has_nonempty_json_backup($path) {
-    return false;
+    $backupPath = app_guarded_json_backup_path($path);
+    if (!is_file($backupPath)) {
+        return false;
+    }
+    clearstatcache(false, $backupPath);
+    $size = @filesize($backupPath);
+    if ($size === false || $size < 3) {
+        return false;
+    }
+    $contents = @file_get_contents($backupPath);
+    if (!is_string($contents)) {
+        return false;
+    }
+    $decoded = json_decode($contents, true);
+    return is_array($decoded) && !empty($decoded);
 }
 
 function app_has_nonempty_users_backup() {
@@ -1211,7 +1239,25 @@ function app_has_nonempty_users_backup() {
 }
 
 function app_backup_guarded_json_file($path) {
-    return;
+    $path = (string) $path;
+    if (!is_file($path)) {
+        return;
+    }
+    clearstatcache(false, $path);
+    $size = @filesize($path);
+    if ($size === false || $size < 3) {
+        return;
+    }
+    $contents = @file_get_contents($path);
+    if (!is_string($contents)) {
+        return;
+    }
+    $decoded = json_decode($contents, true);
+    if (!is_array($decoded) || empty($decoded)) {
+        return;
+    }
+    $backupPath = app_guarded_json_backup_path($path);
+    @file_put_contents($backupPath, $contents, LOCK_EX);
 }
 
 function app_assert_guarded_json_file_safe_to_modify($path, $operation) {
@@ -2510,14 +2556,6 @@ function app_resolve_uploaded_mime($file, $allowedTypes) {
                 $candidates[] = $detected;
             }
         }
-    }
-
-    $clientMime = strtolower(trim((string) ($file['type'] ?? '')));
-    if (strpos($clientMime, ';') !== false) {
-        $clientMime = trim((string) strtok($clientMime, ';'));
-    }
-    if ($clientMime !== '') {
-        $candidates[] = $clientMime;
     }
 
     foreach ($candidates as $candidate) {

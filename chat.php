@@ -338,11 +338,13 @@ if ($chatType === 'group') {
 $readDir = APP_STORAGE_DIR . '/read/';
 ensure_directory($readDir);
 $readFile = $readDir . md5($myEmail) . '.json';
-$readMap = json_read_file($readFile, []);
-$threadLastReadBeforeOpen = max(0, (int) ($readMap[$threadReadKey] ?? 0));
 $messages = json_read_file($messageFile, []);
-$readMap[$threadReadKey] = !empty($messages) ? (int) (end($messages)['time'] ?? 0) : 0;
-json_write_file($readFile, $readMap);
+$threadLastReadBeforeOpen = 0;
+json_update_file($readFile, [], function ($readMap) use ($threadReadKey, $messages, &$threadLastReadBeforeOpen) {
+    $threadLastReadBeforeOpen = max(0, (int) ($readMap[$threadReadKey] ?? 0));
+    $readMap[$threadReadKey] = !empty($messages) ? (int) (end($messages)['time'] ?? 0) : 0;
+    return $readMap;
+});
 app_clear_recent_thread_items_cache($myEmail);
 $autoAnswerCallSessionId = strtolower(trim((string) ($_GET['auto_answer_call'] ?? '')));
 if ($autoAnswerCallSessionId !== '' && preg_match('/^[a-f0-9]{32}$/', $autoAnswerCallSessionId) !== 1) {
@@ -788,7 +790,7 @@ app_close_session_readonly();
         </div>
     </form>
 </div>
-<script>
+<script nonce="<?=app_csp_nonce()?>">
 window.CHAT_TYPE = "<?=htmlspecialchars($chatType)?>";
 window.CSRF_TOKEN = "<?=htmlspecialchars(csrf_token())?>";
 window.API_URL = <?=json_encode(app_url('api'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
@@ -842,7 +844,7 @@ window.CHAT_HEADER_TITLE = <?=json_encode($threadTitle, JSON_UNESCAPED_UNICODE |
 <script src="assets/crypto.js?v=<?=filemtime(__DIR__.'/assets/crypto.js')?>"></script>
 <script src="assets/app.js?v=<?=filemtime(__DIR__.'/assets/app.js')?>"></script>
 <?php if ($chatType === 'group'): ?>
-<script>
+<script nonce="<?=app_csp_nonce()?>">
 document.addEventListener('DOMContentLoaded', function() {
     const disclosure = document.querySelector('.group-info-disclosure');
     const closeButton = document.getElementById('group-info-close');
@@ -1095,7 +1097,7 @@ document.addEventListener('DOMContentLoaded', function() {
 </script>
 <?php endif; ?>
 <?php if ($chatType === 'group' && app_group_is_admin($group, $myEmail)): ?>
-<script>
+<script nonce="<?=app_csp_nonce()?>">
 document.addEventListener('DOMContentLoaded', function() {
     const memberInput = document.getElementById('manage-member-email');
     const addButton = document.getElementById('manage-member-add');

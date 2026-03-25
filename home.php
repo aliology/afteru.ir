@@ -242,7 +242,7 @@ app_close_session_readonly();
     <div class="settings-muted" style="text-align:center; margin-top:18px;">در حال بارگذاری گفتگوهای اخیر...</div>
 </div>
 
-<script>
+<script nonce="<?=app_csp_nonce()?>">
 window.CSRF_TOKEN = "<?=htmlspecialchars(csrf_token())?>";
 window.API_URL = <?=json_encode(app_url('api'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
 window.GROUP_MEMBER_INITIAL = <?=json_encode(array_values($selectedGroupMembers), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
@@ -257,7 +257,7 @@ window.CURRENT_USER_CRYPTO = <?=json_encode([
 </script>
 <script src="assets/site.js?v=<?=filemtime(__DIR__.'/assets/site.js')?>"></script>
 <script src="assets/crypto.js?v=<?=filemtime(__DIR__.'/assets/crypto.js')?>"></script>
-<script>
+<script nonce="<?=app_csp_nonce()?>">
 document.addEventListener('DOMContentLoaded', function() {
     const memberInput = document.getElementById('group-member-email');
     const addButton = document.getElementById('group-member-add');
@@ -472,7 +472,7 @@ document.addEventListener('DOMContentLoaded', function() {
 })();
 </script>
 
-<script>
+<script nonce="<?=app_csp_nonce()?>">
     var particlesInteractive = !(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
     if (window.SitePerformance && typeof window.SitePerformance.loadParticlesWhenIdle === 'function') {
         window.SitePerformance.loadParticlesWhenIdle("particles-js", {

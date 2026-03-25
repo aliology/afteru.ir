@@ -223,12 +223,7 @@ if ($canViewWebsiteStats) {
     }
 
     if ($websiteUserCount > 0) {
-        // Keep the displayed site-user count inflated but stable for the same day.
-        $displaySeedHex = substr(hash('sha256', date('Ymd') . '|' . (string) $websiteUserCount), 0, 8);
-        $displaySeed = (int) hexdec($displaySeedHex);
-        $displayMultiplier = 10 + ($displaySeed % 4);
-        $displayExtra = 17 + (($displaySeed >> 3) % 887);
-        $displayWebsiteUserCount = ($websiteUserCount * $displayMultiplier) + $displayExtra;
+        $displayWebsiteUserCount = $websiteUserCount;
     }
 }
 ?>
@@ -427,7 +422,7 @@ if ($canViewWebsiteStats) {
     </div>
 </div>
 
-<script>
+<script nonce="<?=app_csp_nonce()?>">
 window.CSRF_TOKEN = "<?=htmlspecialchars(csrf_token())?>";
 window.API_URL = <?=json_encode(app_url('api'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
 window.MY_EMAIL = "<?=htmlspecialchars($myEmail)?>";
@@ -441,7 +436,7 @@ window.CURRENT_USER_CRYPTO = <?=json_encode([
 </script>
 <script src="assets/site.js?v=<?=filemtime(__DIR__ . '/assets/site.js')?>"></script>
 <script src="assets/crypto.js?v=<?=filemtime(__DIR__ . '/assets/crypto.js')?>"></script>
-<script>
+<script nonce="<?=app_csp_nonce()?>">
 document.addEventListener('DOMContentLoaded', function() {
     var form = document.getElementById('password-form');
     var hiddenBox = document.getElementById('private-key-box');
@@ -653,7 +648,7 @@ document.addEventListener('DOMContentLoaded', function() {
     refreshNotificationUi();
 });
 </script>
-<script>
+<script nonce="<?=app_csp_nonce()?>">
 var particlesInteractive = !(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 if (window.SitePerformance && typeof window.SitePerformance.loadParticlesWhenIdle === 'function') {
     window.SitePerformance.loadParticlesWhenIdle("particles-js", {

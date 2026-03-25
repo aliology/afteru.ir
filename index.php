@@ -137,7 +137,7 @@ app_close_session_readonly();
     </div>
 
     <script src="assets/crypto.js?v=<?=filemtime(__DIR__.'/assets/crypto.js')?>"></script>
-    <script>
+    <script nonce="<?=app_csp_nonce()?>">
         var particlesNode = document.getElementById('particles-js');
         if (particlesNode) {
             particlesNode.style.display = 'none';
