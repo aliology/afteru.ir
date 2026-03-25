@@ -282,7 +282,7 @@ function app_find_incoming_call_for_user($userEmail, $users) {
                 'auto_answer_call' => $state['session_id'],
             ]),
             'peer_email' => $peerEmail,
-            'peer_name' => $emailMap[$peerEmail] ?? $peerEmail,
+            'peer_name' => $emailMap[$peerEmail] ?? email_local_part($peerEmail),
             'updated_at' => $state['updated_at'],
         ];
     }

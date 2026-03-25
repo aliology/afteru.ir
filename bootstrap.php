@@ -1429,6 +1429,11 @@ function json_update_file($path, $default, callable $mutator) {
     }
 }
 
+function email_local_part($email) {
+    $at = strpos((string) $email, '@');
+    return $at !== false ? substr((string) $email, 0, $at) : (string) $email;
+}
+
 function normalize_email($value) {
     $value = strtolower(trim((string) $value));
     if ($value === '' || !filter_var($value, FILTER_VALIDATE_EMAIL)) {
@@ -1676,6 +1681,12 @@ function app_cleanup_expired_uploads_if_due() {
         }
     }
 
+    foreach (glob(APP_UPLOAD_DIR . '/*.xpr') ?: [] as $sidecar) {
+        if (is_file($sidecar) && !is_file(substr($sidecar, 0, -4))) {
+            @unlink($sidecar);
+        }
+    }
+
     foreach (glob(APP_VIDEO_DIR . '/*.*') ?: [] as $path) {
         if (!is_file($path) || substr($path, -4) === '.xpr') {
             continue;
@@ -1687,6 +1698,12 @@ function app_cleanup_expired_uploads_if_due() {
         }
     }
 
+    foreach (glob(APP_VIDEO_DIR . '/*.xpr') ?: [] as $sidecar) {
+        if (is_file($sidecar) && !is_file(substr($sidecar, 0, -4))) {
+            @unlink($sidecar);
+        }
+    }
+
     foreach (glob(APP_VOICE_DIR . '/*.*') ?: [] as $path) {
         if (!is_file($path) || substr($path, -4) === '.xpr') {
             continue;
@@ -1695,6 +1712,12 @@ function app_cleanup_expired_uploads_if_due() {
         if (app_media_file_should_be_deleted_by_cleanup($path, APP_VOICE_TTL_SECONDS, $now)) {
             @unlink(app_media_expiry_sidecar_path($path));
             @unlink($path);
+        }
+    }
+
+    foreach (glob(APP_VOICE_DIR . '/*.xpr') ?: [] as $sidecar) {
+        if (is_file($sidecar) && !is_file(substr($sidecar, 0, -4))) {
+            @unlink($sidecar);
         }
     }
 
@@ -3431,7 +3454,7 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
     $threadItems = [];
 
     foreach ($recentDirectEmails as $recent) {
-        $label = $emailMap[$recent] ?? $recent;
+        $label = $emailMap[$recent] ?? email_local_part($recent);
         $userRecord = app_user_record($recent, $users);
         $messages = json_read_file(conversation_storage_path($myEmail, $recent), []);
         $readKey = direct_thread_read_key($myEmail, $recent);
@@ -3521,7 +3544,7 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
             'unread' => $unreadCount,
             'updated_at' => $lastMessageTime,
             'latest_unread_at' => $latestUnreadTime,
-            'notification_sender_label' => $latestUnreadSender !== '' ? ($emailMap[$latestUnreadSender] ?? $latestUnreadSender) : '',
+            'notification_sender_label' => $latestUnreadSender !== '' ? ($emailMap[$latestUnreadSender] ?? email_local_part($latestUnreadSender)) : '',
             'notification_preview' => $latestUnreadPreview !== '' ? $latestUnreadPreview : 'پیام جدید',
         ];
     }

@@ -293,7 +293,7 @@ if ($chatType === 'group') {
     $emailMap = array_intersect_key(app_email_name_map($users), array_flip($memberEmails));
     foreach ($memberEmails as $memberEmail) {
         $memberUser = app_user_record($memberEmail, $users);
-        $memberLabel = $emailMap[$memberEmail] ?? $memberEmail;
+        $memberLabel = $emailMap[$memberEmail] ?? email_local_part($memberEmail);
         $emailAvatarMap[$memberEmail] = [
             'url' => app_user_profile_image_url($memberUser),
             'initial' => app_avatar_initial($memberLabel),
@@ -321,13 +321,13 @@ if ($chatType === 'group') {
     $otherUserRecord = app_user_record($otherUser, $users);
     $emailMap = array_intersect_key(app_email_name_map($users), array_flip([$user1, $user2]));
     foreach ([$user1, $user2] as $participantEmail) {
-        $participantLabel = $emailMap[$participantEmail] ?? $participantEmail;
+        $participantLabel = $emailMap[$participantEmail] ?? email_local_part($participantEmail);
         $emailAvatarMap[$participantEmail] = [
             'url' => app_user_profile_image_url($participantEmail, $users),
             'initial' => app_avatar_initial($participantLabel),
         ];
     }
-    $threadTitle = $emailMap[$otherUser] ?? $otherUser;
+    $threadTitle = $emailMap[$otherUser] ?? email_local_part($otherUser);
     $threadSubtitle = 'چت خصوصی';
     $threadReadKey = direct_thread_read_key($user1, $user2);
     $messageFile = conversation_storage_path($myEmail, $otherUser);
@@ -523,7 +523,7 @@ app_close_session_readonly();
                                     <div class="group-member-list">
                                         <?php foreach ($memberEmails as $memberEmail): ?>
                                             <?php
-                                            $label = $emailMap[$memberEmail] ?? $memberEmail;
+                                            $label = $emailMap[$memberEmail] ?? email_local_part($memberEmail);
                                             $isAdmin = app_group_is_admin($group, $memberEmail);
                                             $isSelf = $memberEmail === $myEmail;
                                             ?>
