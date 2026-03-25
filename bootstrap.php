@@ -3316,7 +3316,11 @@ function app_recent_direct_emails_for_user($myEmail, $users = null) {
     $recentDirectEmails = [];
     $recentFile = APP_STORAGE_DIR . '/recent/' . md5($myEmail) . '.json';
     if (file_exists($recentFile)) {
-        $recentDirectEmails = normalize_email_list(json_read_file($recentFile, []));
+        $recentDirectEmails = json_read_file($recentFile, []);
+        $normalizedRecentDirectEmails = normalize_email_list($recentDirectEmails);
+        if (!empty($normalizedRecentDirectEmails)) {
+            return $normalizedRecentDirectEmails;
+        }
     }
 
     $recentDir = APP_STORAGE_DIR . '/recent/';
