@@ -4409,7 +4409,6 @@ body.chat-page::before {
         width: calc(100vw - 20px);
         max-height: calc(100vh - 20px);
         padding: 14px;
-        margin-top: 75px;
     }
 
     .chat-page .chat-image-modal-image {

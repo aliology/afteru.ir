@@ -20,22 +20,32 @@ define('APP_SITE_NOTICE_ADMIN_AVATAR_FILE', '4e2f08166937d9e2ae7afc9c34ac1174.jp
 define('APP_VOICE_DIR', APP_STORAGE_DIR . '/voices');
 define('APP_CALL_AUDIO_DIR', APP_STORAGE_DIR . '/call-audio');
 define('APP_CALL_VIDEO_DIR', APP_STORAGE_DIR . '/call-video');
-define('APP_IMAGE_UPLOAD_MAX_BYTES', 5242880);
-define('APP_VIDEO_UPLOAD_MAX_BYTES', 52428800);
+//define('APP_IMAGE_UPLOAD_MAX_BYTES', 5242880);
+define('APP_IMAGE_UPLOAD_MAX_BYTES', 20971520);
+//define('APP_VIDEO_UPLOAD_MAX_BYTES', 52428800);
+define('APP_VIDEO_UPLOAD_MAX_BYTES', 314572800);
 define('APP_ELEVATED_MEDIA_UPLOAD_MULTIPLIER', 5);
 define('APP_PROFILE_IMAGE_MAX_BYTES', 3145728);
 define('APP_IMAGE_TTL_SECONDS', 86400);
 define('APP_VIDEO_TTL_SECONDS', 86400);
 define('APP_UPLOAD_CLEANUP_INTERVAL', 300);
-define('APP_IMAGE_MAX_DIMENSION', 1920);
-define('APP_VIDEO_MAX_DIMENSION', 1280);
-define('APP_VIDEO_FFMPEG_PRESET', 'veryfast');
-define('APP_VIDEO_FFMPEG_CRF', 30);
-define('APP_VIDEO_AUDIO_BITRATE', '96k');
+//define('APP_IMAGE_MAX_DIMENSION', 1920);
+define('APP_IMAGE_MAX_DIMENSION', 1600);
+//define('APP_VIDEO_MAX_DIMENSION', 1280);
+define('APP_VIDEO_MAX_DIMENSION', 960);
+//define('APP_VIDEO_FFMPEG_PRESET', 'veryfast');
+define('APP_VIDEO_FFMPEG_PRESET', 'medium');
+//define('APP_VIDEO_FFMPEG_CRF', 30);
+define('APP_VIDEO_FFMPEG_CRF', 33);
+//define('APP_VIDEO_AUDIO_BITRATE', '96k');
+define('APP_VIDEO_AUDIO_BITRATE', '64k');
 define('APP_PROFILE_IMAGE_MAX_DIMENSION', 1024);
-define('APP_IMAGE_JPEG_QUALITY', 82);
-define('APP_IMAGE_WEBP_QUALITY', 80);
-define('APP_IMAGE_PNG_COMPRESSION', 6);
+//define('APP_IMAGE_JPEG_QUALITY', 82);
+define('APP_IMAGE_JPEG_QUALITY', 76);
+//define('APP_IMAGE_WEBP_QUALITY', 80);
+define('APP_IMAGE_WEBP_QUALITY', 72);
+//define('APP_IMAGE_PNG_COMPRESSION', 6);
+define('APP_IMAGE_PNG_COMPRESSION', 9);
 define('APP_VOICE_UPLOAD_MAX_BYTES', 2097152);
 define('APP_VOICE_DELETE_AFTER_PLAY_SECONDS', 21600);
 define('APP_VOICE_TTL_SECONDS', 86400);
@@ -1523,6 +1533,8 @@ function app_allowed_image_upload_types() {
         'image/png' => 'png',
         'image/webp' => 'webp',
         'image/gif' => 'gif',
+        'image/heic' => 'heic',
+        'image/heif' => 'heif',
     ];
 }
 
