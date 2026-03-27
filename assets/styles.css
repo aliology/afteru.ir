@@ -4277,7 +4277,7 @@ body.chat-page::before {
     }
 
     .chat-page .group-panel {
-        top: 9.5rem;
+        top: 9rem;
         left: 6px;
         width: calc(100vw - 12px);
     }
