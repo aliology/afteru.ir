@@ -2240,6 +2240,11 @@ body.chat-page::before {
     display: none !important;
 }
 
+/* On group chats the group-info button sits below the notice bar; push date float below it */
+.chat-page.chat-group .chat-date-float {
+    top: 12.5rem;
+}
+
 .chat-page .chat-image-modal {
     position: fixed;
     inset: 0;
