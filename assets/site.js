@@ -731,8 +731,23 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    function sendToServiceWorker(message) {
+        if (!navigator.serviceWorker) return;
+        navigator.serviceWorker.ready.then(function(reg) {
+            if (reg && reg.active) {
+                reg.active.postMessage(message);
+            }
+        }).catch(function() {});
+    }
+
     document.addEventListener('visibilitychange', function() {
-        if (!document.hidden) {
+        if (document.hidden) {
+            // Page is hidden/minimized — hand off polling to the Service Worker
+            // so notifications still arrive even after Android suspends page JS.
+            sendToServiceWorker({ type: 'notification-poll-start', apiUrl: apiUrl, snapshot: snapshot });
+        } else {
+            // Page is visible again — stop SW polling, resume page polling.
+            sendToServiceWorker({ type: 'notification-poll-stop' });
             scheduleNotificationPoll(1200);
         }
     });

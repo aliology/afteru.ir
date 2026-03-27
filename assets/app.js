@@ -5743,9 +5743,29 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     });
 
+    function sendToServiceWorker(msg) {
+        if (!navigator.serviceWorker) return;
+        navigator.serviceWorker.ready.then(function(reg) {
+            if (reg && reg.active) reg.active.postMessage(msg);
+        }).catch(function() {});
+    }
+
     document.addEventListener('visibilitychange', function() {
         if (!document.hidden) {
             scheduleChatPoll(400);
+            sendToServiceWorker({ type: 'notification-poll-stop' });
+        } else {
+            // Page hidden — hand off notification polling to the Service Worker
+            // so notifications arrive even after Android suspends page JS.
+            if (window.API_URL) {
+                let swSnapshot = {};
+                try {
+                    const key = 'message-notification-snapshot:' + String(window.MY_EMAIL || '').trim().toLowerCase();
+                    const saved = localStorage.getItem(key);
+                    if (saved) swSnapshot = JSON.parse(saved) || {};
+                } catch (e) {}
+                sendToServiceWorker({ type: 'notification-poll-start', apiUrl: window.API_URL, snapshot: swSnapshot });
+            }
         }
     });
 

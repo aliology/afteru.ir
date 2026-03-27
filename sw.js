@@ -72,6 +72,90 @@ self.addEventListener('fetch', function(event) {
     })());
 });
 
+// ── Background notification polling ──
+// Runs while the page is hidden/minimized so notifications still arrive
+// even after Android suspends the page's JavaScript thread.
+let _bgPoll = { running: false, config: null, snapshot: {} };
+
+self.addEventListener('message', function(event) {
+    const d = event && event.data;
+    if (!d) return;
+    if (d.type === 'notification-poll-start') {
+        _bgPoll.config = { apiUrl: String(d.apiUrl || '') };
+        _bgPoll.snapshot = (d.snapshot && typeof d.snapshot === 'object') ? d.snapshot : {};
+        if (!_bgPoll.running) {
+            // event.waitUntil keeps the SW alive for the duration of the promise
+            event.waitUntil(_bgPollLoop());
+        }
+    } else if (d.type === 'notification-poll-stop') {
+        _bgPoll.running = false;
+    }
+});
+
+async function _bgPollLoop() {
+    _bgPoll.running = true;
+    while (_bgPoll.running && _bgPoll.config && _bgPoll.config.apiUrl) {
+        await _bgPollOnce().catch(function() {});
+        if (!_bgPoll.running) break;
+        await new Promise(function(r) { setTimeout(r, 10000); });
+    }
+    _bgPoll.running = false;
+}
+
+async function _bgPollOnce() {
+    const apiUrl = _bgPoll.config && _bgPoll.config.apiUrl;
+    if (!apiUrl) return;
+
+    const res = await fetch(apiUrl + '?action=message_notifications&_=' + Date.now(), {
+        cache: 'no-store',
+        credentials: 'include',
+    });
+    if (!res.ok) return;
+
+    const data = await res.json();
+    const threads = Array.isArray(data && data.threads) ? data.threads : [];
+    const next = {};
+
+    threads.forEach(function(t) {
+        if (!t || !t.thread_id) return;
+        next[String(t.thread_id)] = {
+            unread: Math.max(0, Number(t.unread || 0)),
+            latest_unread_at: Math.max(0, Number(t.latest_unread_at || 0)),
+            label: String(t.label || ''),
+            type: String(t.type || ''),
+            url: String(t.url || '/'),
+            notification_sender_label: String(t.notification_sender_label || ''),
+            notification_preview: String(t.notification_preview || 'پیام جدید'),
+        };
+    });
+
+    const prev = _bgPoll.snapshot;
+    _bgPoll.snapshot = next;
+
+    // Show a system notification for each newly-arrived unread thread.
+    // The OS delivers its own notification sound and vibration — no Web Audio needed here.
+    Object.keys(next).forEach(function(id) {
+        const n = next[id];
+        const p = prev[id] || {};
+        const prevTime = Math.max(0, Number(p.latest_unread_at || 0));
+        if (n.unread <= 0 || n.latest_unread_at <= prevTime) return;
+
+        const sender = n.notification_sender_label.trim();
+        const preview = (n.notification_preview || 'پیام جدید').trim();
+        const title = n.type === 'group'
+            ? 'پیام جدید در ' + (n.label || 'گروه')
+            : (sender ? 'پیام جدید از ' + sender : 'پیام جدید');
+        const body = (n.type === 'group' && sender) ? sender + ': ' + preview : preview;
+
+        self.registration.showNotification(title, {
+            body: body,
+            icon: '/icon.png',
+            tag: id,
+            data: { url: n.url },
+        });
+    });
+}
+
 self.addEventListener('notificationclick', function(event) {
     event.notification.close();
 
