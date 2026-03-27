@@ -362,9 +362,10 @@ if ($canViewWebsiteStats) {
             </label>
             <label style="display:flex; align-items:center; gap:0.55rem; cursor:pointer;">
                 <input type="checkbox" id="notif-vibrate-enabled">
-                <span>لرزش هنگام اعلان (اندروید)</span>
+                <span>لرزش هنگام اعلان</span>
             </label>
-            <button type="button" id="notif-test-sound" style="align-self:flex-start; margin-top:0.1rem;">پخش صدای نمونه</button>
+            <div class="settings-muted" style="font-size:0.82rem; margin-top:0.1rem;">صدا روی همه دستگاه‌ها و مرورگرها فعال است. لرزش فقط روی اندروید پشتیبانی می‌شود — iOS و دسکتاپ لرزش مرورگری ندارند و این محدودیت سیستم‌عامل است.</div>
+            <button type="button" id="notif-test-sound" style="align-self:flex-start;">پخش صدای نمونه</button>
         </div>
     </div>
 

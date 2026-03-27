@@ -522,9 +522,9 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     const lowBandwidth = !!(window.SitePerformance && window.SitePerformance.isLowBandwidthConnection());
-    const pollVisibleMs = lowBandwidth ? 90000 : 60000;
-    const pollHiddenMs = lowBandwidth ? 30000 : 20000;
-    const pollErrorMs = lowBandwidth ? 90000 : 45000;
+    const pollVisibleMs = lowBandwidth ? 18000 : 8000;
+    const pollHiddenMs = lowBandwidth ? 20000 : 10000;
+    const pollErrorMs = lowBandwidth ? 60000 : 30000;
     const storageKey = 'message-notification-snapshot:' + myEmail;
     let notificationTimer = null;
     let notificationInFlight = false;
@@ -595,6 +595,36 @@ document.addEventListener('DOMContentLoaded', function() {
         return nextSnapshot;
     }
 
+    function playNotificationChime() {
+        if (localStorage.getItem('notif_pref_sound') !== '1') return;
+        try {
+            var ctx = new (window.AudioContext || window.webkitAudioContext)();
+            [[880, 0], [1174.66, 0.13], [1760, 0.26]].forEach(function(note) {
+                var osc = ctx.createOscillator();
+                var gain = ctx.createGain();
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.type = 'sine';
+                osc.frequency.value = note[0];
+                var t = ctx.currentTime + note[1];
+                gain.gain.setValueAtTime(0, t);
+                gain.gain.linearRampToValueAtTime(0.32, t + 0.015);
+                gain.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+                osc.start(t);
+                osc.stop(t + 0.42);
+            });
+        } catch (e) {}
+    }
+
+    function triggerNotificationVibration() {
+        if (localStorage.getItem('notif_pref_vibrate') !== '1') return;
+        try {
+            if (typeof navigator.vibrate === 'function') {
+                navigator.vibrate([200, 80, 200]);
+            }
+        } catch (e) {}
+    }
+
     function shouldShowBrowserNotification() {
         if (window.SiteNotifications.permission() !== 'granted') {
             return false;
@@ -641,9 +671,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function notifyForSnapshotChanges(previousSnapshot, nextSnapshot) {
-        if (!shouldShowBrowserNotification()) {
-            return;
-        }
+        var hasNew = false;
 
         Object.keys(nextSnapshot).forEach(function(threadId) {
             const nextThread = nextSnapshot[threadId];
@@ -658,8 +686,16 @@ document.addEventListener('DOMContentLoaded', function() {
                 return;
             }
 
-            showThreadNotification(nextThread);
+            hasNew = true;
+            if (shouldShowBrowserNotification()) {
+                showThreadNotification(nextThread);
+            }
         });
+
+        if (hasNew) {
+            playNotificationChime();
+            triggerNotificationVibration();
+        }
     }
 
     async function runNotificationPollCycle() {
