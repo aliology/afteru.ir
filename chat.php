@@ -427,6 +427,11 @@ app_close_session_readonly();
                 <?php endif; ?>
             </button>
         <?php elseif ($chatType === 'group'): ?>
+            <button type="button" class="group-info-trigger" id="group-info-trigger" aria-label="اطلاعات گروه">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/>
+                </svg>
+            </button>
             <span class="chat-top-avatar chat-top-avatar-static" aria-hidden="true">
                 <?php if ($headerAvatarUrl !== ''): ?>
                     <span class="app-avatar">
@@ -489,20 +494,19 @@ app_close_session_readonly();
         </details>
     </div>
     <?php if ($chatType === 'group'): ?>
-        <div class="group-panel">
-            <?php if ($groupNotice !== ''): ?>
-                <div class="group-panel-message success-message"><?=htmlspecialchars($groupNotice)?></div>
-            <?php endif; ?>
-            <?php if ($groupError !== ''): ?>
-                <div class="group-panel-message error-message"><?=htmlspecialchars($groupError)?></div>
-            <?php endif; ?>
-            <details class="group-info-disclosure" <?= ($groupNotice !== '' || $groupError !== '') ? 'open' : '' ?>>
-                <summary class="group-info-summary">اطلاعات گروه</summary>
-                <div class="group-info-overlay">
-                    <button type="button" class="group-info-backdrop" id="group-info-backdrop" aria-label="بستن"></button>
-                    <div class="group-info-body">
-                        <button type="button" class="group-info-close" id="group-info-close" aria-label="بستن">×</button>
-                        <div class="group-info-header">
+        <details class="group-info-disclosure" <?= ($groupNotice !== '' || $groupError !== '') ? 'open' : '' ?>>
+            <summary class="group-info-summary" hidden></summary>
+            <div class="group-info-overlay">
+                <button type="button" class="group-info-backdrop" id="group-info-backdrop" aria-label="بستن"></button>
+                <div class="group-info-body">
+                    <button type="button" class="group-info-close" id="group-info-close" aria-label="بستن">×</button>
+                    <?php if ($groupNotice !== ''): ?>
+                        <div class="group-panel-message success-message"><?=htmlspecialchars($groupNotice)?></div>
+                    <?php endif; ?>
+                    <?php if ($groupError !== ''): ?>
+                        <div class="group-panel-message error-message"><?=htmlspecialchars($groupError)?></div>
+                    <?php endif; ?>
+                    <div class="group-info-header">
                             <div class="group-info-meta">
                                 <div class="group-info-title"><?=htmlspecialchars($threadTitle)?></div>
                                 <div class="group-info-subtitle"><?=htmlspecialchars((string) count($memberEmails))?> عضو</div>
@@ -608,7 +612,6 @@ app_close_session_readonly();
                     </div>
                 </div>
             </details>
-        </div>
     <?php endif; ?>
     <div class="chat-page-toast" id="chat-page-toast" hidden></div>
     <div class="chat-image-modal" id="chat-image-modal" hidden>
@@ -872,6 +875,14 @@ document.addEventListener('DOMContentLoaded', function() {
 
     if (backdrop) {
         backdrop.addEventListener('click', closeDisclosure);
+    }
+
+    const gearTrigger = document.getElementById('group-info-trigger');
+    if (gearTrigger) {
+        gearTrigger.addEventListener('click', function() {
+            disclosure.open = true;
+            syncDisclosureState();
+        });
     }
 
     disclosure.addEventListener('toggle', syncDisclosureState);

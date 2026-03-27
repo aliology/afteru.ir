@@ -522,9 +522,9 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     const lowBandwidth = !!(window.SitePerformance && window.SitePerformance.isLowBandwidthConnection());
-    const pollVisibleMs = lowBandwidth ? 18000 : 8000;
-    const pollHiddenMs = lowBandwidth ? 20000 : 10000;
-    const pollErrorMs = lowBandwidth ? 60000 : 30000;
+    const pollVisibleMs = lowBandwidth ? 30000 : 15000;
+    const pollHiddenMs = lowBandwidth ? 30000 : 15000;
+    const pollErrorMs = lowBandwidth ? 90000 : 45000;
     const storageKey = 'message-notification-snapshot:' + myEmail;
     let notificationTimer = null;
     let notificationInFlight = false;
@@ -695,6 +695,11 @@ document.addEventListener('DOMContentLoaded', function() {
         if (hasNew) {
             playNotificationChime();
             triggerNotificationVibration();
+            // If the home page is open, immediately refresh the recent-chats list
+            // instead of waiting for its slow baseline poll timer.
+            if (typeof window.refreshRecentChatsNow === 'function') {
+                window.refreshRecentChatsNow();
+            }
         }
     }
 
