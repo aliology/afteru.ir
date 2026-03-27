@@ -752,6 +752,7 @@ app_close_session_readonly();
                     <?php if ($canUploadVideo): ?>
                         | حداکثر ویدیو: <?=htmlspecialchars(app_format_upload_limit_label(app_effective_video_upload_max_bytes($myEmail)))?>
                     <?php endif; ?>
+                    | حداکثر PDF: <?=htmlspecialchars(app_format_upload_limit_label(APP_PDF_UPLOAD_MAX_BYTES))?>
                     | فایل شما پس از <?=htmlspecialchars((string) app_effective_media_retention_hours($myEmail))?> ساعت از سرور حذف می‌شود.
                 </span>
             </div>
@@ -767,7 +768,7 @@ app_close_session_readonly();
             <div class="chat-sticker-grid" id="chat-sticker-grid"></div>
         </div>
         <div id="chat-bar">
-            <input type="file" id="image-input" accept="<?=htmlspecialchars($canUploadVideo ? 'image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/ogg,video/quicktime' : 'image/jpeg,image/png,image/webp,image/gif')?>" hidden>
+            <input type="file" id="image-input" accept="<?=htmlspecialchars($canUploadVideo ? 'image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/ogg,video/quicktime,application/pdf' : 'image/jpeg,image/png,image/webp,image/gif,application/pdf')?>" hidden>
             <button type="button" id="chat-sticker-button" class="chat-attach-button chat-sticker-button" title="افزودن ایموجی" aria-label="افزودن ایموجی">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20Zm-3.25-12a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5Zm6.5 0a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5ZM8.8 14.8a1 1 0 1 0-1.6 1.2A6.16 6.16 0 0 0 12 18.3c1.92 0 3.71-.87 4.8-2.3a1 1 0 1 0-1.6-1.2A4.14 4.14 0 0 1 12 16.3a4.14 4.14 0 0 1-3.2-1.5Z"/>
@@ -804,6 +805,7 @@ window.EMAIL_AVATAR_MAP = <?=json_encode($emailAvatarMap, JSON_UNESCAPED_UNICODE
 window.CHAT_IMAGE_MAX_BYTES = <?=json_encode(app_effective_image_upload_max_bytes($myEmail))?>;
 window.CHAT_ENABLE_VIDEO_UPLOADS = <?=json_encode($canUploadVideo)?>;
 window.CHAT_VIDEO_MAX_BYTES = <?=json_encode(app_effective_video_upload_max_bytes($myEmail))?>;
+window.CHAT_PDF_MAX_BYTES = <?=json_encode(APP_PDF_UPLOAD_MAX_BYTES)?>;
 window.CHAT_IMAGE_OPTIMIZE_CONFIG = <?=json_encode([
     'maxDimension' => APP_IMAGE_MAX_DIMENSION,
     'jpegQuality' => APP_IMAGE_JPEG_QUALITY / 100,

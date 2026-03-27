@@ -1127,6 +1127,79 @@ if ($action === 'video') {
     exit;
 }
 
+if ($action === 'pdf') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        http_response_code(405);
+        exit('METHOD');
+    }
+
+    $messageId = normalize_message_id($_GET['mid'] ?? '');
+    if ($messageId === '') {
+        http_response_code(400);
+        exit('MESSAGE');
+    }
+    $groupId = normalize_group_id($_GET['gid'] ?? '');
+    $downloadRequested = ($_GET['download'] ?? '') === '1';
+
+    if ($groupId !== '') {
+        $group = app_group_record($groupId);
+        if (!is_array($group) || !app_group_has_member($group, $myEmail)) {
+            http_response_code(403);
+            exit('DENIED');
+        }
+
+        $messageRow = app_find_message_row_by_id(json_read_file(app_group_storage_path($groupId), []), $messageId);
+        $pdf = is_array($messageRow) ? app_normalize_message_pdf($messageRow['pdf'] ?? null) : null;
+        if ($pdf === null || !app_message_pdf_is_available($pdf, $myEmail)) {
+            http_response_code(404);
+            exit('PDF');
+        }
+    } else {
+        $chatPair = normalize_chat_pair_from_cid($_GET['cid'] ?? '');
+        if ($chatPair === null || !in_array($myEmail, $chatPair, true)) {
+            http_response_code(403);
+            exit('DENIED');
+        }
+
+        if (!app_direct_chat_is_accessible($chatPair, $users)) {
+            http_response_code(404);
+            exit('CHAT');
+        }
+
+        $messageRow = app_find_message_row_by_id(json_read_file(conversation_storage_path($chatPair[0], $chatPair[1]), []), $messageId);
+        $pdf = is_array($messageRow) ? app_normalize_message_pdf($messageRow['pdf'] ?? null) : null;
+        if ($pdf === null || !app_message_pdf_is_available($pdf, $myEmail)) {
+            http_response_code(404);
+            exit('PDF');
+        }
+    }
+
+    $path = app_message_pdf_path($pdf);
+    if ($path === '' || !is_file($path)) {
+        http_response_code(404);
+        exit('PDF');
+    }
+
+    app_send_security_headers();
+    app_send_no_cache_headers();
+    if (!headers_sent()) {
+        $downloadName = app_message_pdf_download_name($pdf);
+        $requestedName = trim((string) ($_GET['name'] ?? ''));
+        if ($requestedName !== '' && preg_match('/^[a-z0-9._\- ]+\.pdf$/i', $requestedName) === 1) {
+            $downloadName = $requestedName;
+        }
+        header('Content-Type: application/pdf');
+        header('Content-Length: ' . filesize($path));
+        header('Cache-Control: private, max-age=43200');
+        header('Cross-Origin-Resource-Policy: same-origin');
+        // Always attachment — PDFs should download, not open inline
+        header('Content-Disposition: attachment; filename="' . $downloadName . '"');
+        header("Content-Disposition: attachment; filename*=UTF-8''" . rawurlencode($downloadName));
+    }
+    readfile($path);
+    exit;
+}
+
 if ($action === 'voice') {
     if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
         http_response_code(405);
@@ -1247,6 +1320,16 @@ if ($action === 'send') {
             }
         }
 
+        $pdf = null;
+        if (isset($_FILES['pdf']) && (int) ($_FILES['pdf']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            try {
+                $pdf = app_store_uploaded_pdf($_FILES['pdf'], $participants, $myEmail);
+            } catch (RuntimeException $exception) {
+                http_response_code(400);
+                exit($exception->getMessage());
+            }
+        }
+
         $voice = null;
         if (isset($_FILES['voice']) && (int) ($_FILES['voice']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
             try {
@@ -1294,6 +1377,7 @@ if ($action === 'send') {
                     'image' => $image,
                     'video' => $video,
                     'voice' => $voice,
+                    'pdf' => $pdf,
                 ];
             } else {
                 $storedMessage = [
@@ -1306,6 +1390,7 @@ if ($action === 'send') {
                     'image' => $image,
                     'video' => $video,
                     'voice' => $voice,
+                    'pdf' => $pdf,
                 ];
             }
 
@@ -1393,6 +1478,16 @@ if ($action === 'send') {
         }
     }
 
+    $pdf = null;
+    if (isset($_FILES['pdf']) && (int) ($_FILES['pdf']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+        try {
+            $pdf = app_store_uploaded_pdf($_FILES['pdf'], $chatPair, $myEmail);
+        } catch (RuntimeException $exception) {
+            http_response_code(400);
+            exit($exception->getMessage());
+        }
+    }
+
     $voice = null;
     if (isset($_FILES['voice']) && (int) ($_FILES['voice']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
         try {
@@ -1440,6 +1535,7 @@ if ($action === 'send') {
                 'image' => $image,
                 'video' => $video,
                 'voice' => $voice,
+                'pdf' => $pdf,
             ];
         } else {
             $storedMessage = [
@@ -1452,6 +1548,7 @@ if ($action === 'send') {
                 'image' => $image,
                 'video' => $video,
                 'voice' => $voice,
+                'pdf' => $pdf,
             ];
         }
 

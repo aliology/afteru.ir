@@ -125,6 +125,7 @@ document.addEventListener('DOMContentLoaded', function() {
     let longPressTimer = null;
     let selectedImageFile = null;
     let selectedVideoFile = null;
+    let selectedPdfFile = null;
     let selectedImagePreviewUrl = '';
     let peerLastReadTime = 0;
     const initialThreadLastRead = Math.max(0, Number(window.THREAD_LAST_READ_BEFORE_OPEN || 0));
@@ -1936,7 +1937,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function selectedAttachmentFile() {
-        return selectedImageFile || selectedVideoFile || null;
+        return selectedImageFile || selectedVideoFile || selectedPdfFile || null;
     }
 
     function hasSelectedAttachment() {
@@ -1953,6 +1954,16 @@ document.addEventListener('DOMContentLoaded', function() {
         return mimeType.indexOf('video/') === 0
             || mimeType === 'application/ogg'
             || /\.(mp4|webm|ogv|ogg|mov)$/i.test(fileName);
+    }
+
+    function looksLikePdfFile(file) {
+        if (!file) {
+            return false;
+        }
+
+        const mimeType = String(file.type || '').toLowerCase();
+        const fileName = String(file.name || '').toLowerCase();
+        return mimeType === 'application/pdf' || /\.pdf$/i.test(fileName);
     }
 
     function formatUploadLimit(bytes) {
@@ -2608,6 +2619,7 @@ document.addEventListener('DOMContentLoaded', function() {
     function clearSelectedAttachment() {
         selectedImageFile = null;
         selectedVideoFile = null;
+        selectedPdfFile = null;
         revokeAttachmentPreviewUrl();
         if (imageInput) {
             imageInput.value = '';
@@ -2641,10 +2653,15 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         closeStickerPicker();
-        selectedImageFile = looksLikeVideoFile(file) ? null : file;
-        selectedVideoFile = selectedImageFile ? null : file;
+        const isPdf = looksLikePdfFile(file);
+        selectedPdfFile = isPdf ? file : null;
+        selectedImageFile = (!isPdf && !looksLikeVideoFile(file)) ? file : null;
+        selectedVideoFile = (!isPdf && looksLikeVideoFile(file)) ? file : null;
         revokeAttachmentPreviewUrl();
-        selectedImagePreviewUrl = URL.createObjectURL(file);
+
+        if (!isPdf) {
+            selectedImagePreviewUrl = URL.createObjectURL(file);
+        }
 
         if (attachmentThumb) {
             if (selectedImageFile) {
@@ -2667,7 +2684,7 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         }
         if (attachmentName) {
-            attachmentName.textContent = file.name || (selectedVideoFile ? 'ویدیوی انتخاب‌شده' : 'تصویر انتخاب‌شده');
+            attachmentName.textContent = file.name || (selectedVideoFile ? 'ویدیوی انتخاب‌شده' : selectedPdfFile ? 'PDF انتخاب‌شده' : 'تصویر انتخاب‌شده');
         }
         if (attachmentNote) {
             attachmentNote.textContent = attachmentLimitNoteText();
@@ -2678,7 +2695,9 @@ document.addEventListener('DOMContentLoaded', function() {
         showPageToast(
             selectedVideoFile
                 ? 'ویدیو برای ارسال آماده شد. بعد از دیدن پیش‌نمایش، دکمه ارسال را بزنید و تا پایان ارسال صبر کنید.'
-                : 'تصویر برای ارسال آماده شد. بعد از دیدن پیش‌نمایش، دکمه ارسال را بزنید و تا پایان ارسال صبر کنید.',
+                : selectedPdfFile
+                    ? 'فایل PDF برای ارسال آماده شد. دکمه ارسال را بزنید.'
+                    : 'تصویر برای ارسال آماده شد. بعد از دیدن پیش‌نمایش، دکمه ارسال را بزنید و تا پایان ارسال صبر کنید.',
             5000
         );
         updateSendButtonMode();
@@ -3522,6 +3541,11 @@ document.addEventListener('DOMContentLoaded', function() {
         } else if (message.videoExpired) {
             parts.push('ویدیوی منقضی‌شده');
         }
+        if (message.pdfUrl) {
+            parts.push('PDF');
+        } else if (message.pdfExpired) {
+            parts.push('PDF منقضی‌شده');
+        }
         if (message.voiceUrl) {
             parts.push('پیام صوتی');
         } else if (message.voiceExpired) {
@@ -3548,7 +3572,9 @@ document.addEventListener('DOMContentLoaded', function() {
             videoUrl: String(message.videoUrl || ''),
             videoExpired: !!message.videoExpired,
             voiceUrl: String(message.voiceUrl || ''),
-            voiceExpired: !!message.voiceExpired
+            voiceExpired: !!message.voiceExpired,
+            pdfUrl: String(message.pdfUrl || ''),
+            pdfExpired: !!message.pdfExpired
         });
     }
 
@@ -3591,7 +3617,9 @@ document.addEventListener('DOMContentLoaded', function() {
             videoUrl: String(message.videoUrl || ''),
             videoExpired: !!message.videoExpired,
             voiceUrl: String(message.voiceUrl || ''),
-            voiceExpired: !!message.voiceExpired
+            voiceExpired: !!message.voiceExpired,
+            pdfUrl: String(message.pdfUrl || ''),
+            pdfExpired: !!message.pdfExpired
         };
         replyAuthor.textContent = replyAuthorLabel(replyingToMessage);
         replyText.textContent = buildReplyPreviewText(replyingToMessage);
@@ -4223,6 +4251,54 @@ document.addEventListener('DOMContentLoaded', function() {
         return thumb;
     }
 
+    function buildPdfMessageNode(message) {
+        if (!message || (!message.pdfUrl && !message.pdfExpired)) {
+            return null;
+        }
+
+        if (message.pdfExpired) {
+            const expiredNode = document.createElement('div');
+            expiredNode.className = 'chat-pdf-expired';
+            expiredNode.textContent = 'این فایل PDF منقضی شده است.';
+            return expiredNode;
+        }
+
+        const card = document.createElement('a');
+        card.className = 'chat-pdf-card';
+        card.href = message.pdfDownloadUrl || message.pdfUrl;
+        card.setAttribute('download', message.pdfDownloadName || '');
+        card.setAttribute('aria-label', 'دانلود PDF: ' + (message.pdfDownloadName || 'فایل PDF'));
+
+        const icon = document.createElement('span');
+        icon.className = 'chat-pdf-icon';
+        icon.setAttribute('aria-hidden', 'true');
+        icon.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 2H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-8.5 7.5c0 .83-.67 1.5-1.5 1.5H9v2H7.5V7H10c.83 0 1.5.67 1.5 1.5v1zm5 2c0 .83-.67 1.5-1.5 1.5h-2.5V7H15c.83 0 1.5.67 1.5 1.5v3zm4-3H19v1h1.5V11H19v2h-1.5V7h3v1.5zM9 9.5h1v-1H9v1zM4 6H2v14a2 2 0 0 0 2 2h14v-2H4V6zm10 5.5h1v-3h-1v3z"/></svg>';
+
+        const info = document.createElement('span');
+        info.className = 'chat-pdf-info';
+
+        const name = document.createElement('span');
+        name.className = 'chat-pdf-name';
+        name.textContent = message.pdfDownloadName || 'فایل PDF';
+
+        const meta = document.createElement('span');
+        meta.className = 'chat-pdf-meta';
+        if (message.pdfSize > 0) {
+            const kb = Math.round(message.pdfSize / 1024);
+            meta.textContent = kb > 1024 ? (kb / 1024).toFixed(1) + ' MB' : kb + ' KB';
+        }
+
+        info.appendChild(name);
+        if (message.pdfSize > 0) {
+            info.appendChild(meta);
+        }
+
+        card.appendChild(icon);
+        card.appendChild(info);
+
+        return card;
+    }
+
     function timestampToDateString(ts) {
         const d = new Date(Number(ts || 0) * 1000);
         const y = d.getFullYear();
@@ -4378,6 +4454,11 @@ document.addEventListener('DOMContentLoaded', function() {
                     bubble.appendChild(voiceNode);
                 }
 
+                const pdfNode = buildPdfMessageNode(m);
+                if (pdfNode) {
+                    bubble.appendChild(pdfNode);
+                }
+
                 if (m.text) {
                     const textNode = document.createElement('div');
                     const isEmojiOnly = !m.imageUrl
@@ -4386,6 +4467,8 @@ document.addEventListener('DOMContentLoaded', function() {
                         && !m.videoExpired
                         && !m.voiceUrl
                         && !m.voiceExpired
+                        && !m.pdfUrl
+                        && !m.pdfExpired
                         && isEmojiOnlyMessage(m.text);
                     textNode.className = 'chat-message-text' + (isEmojiOnly ? ' is-emoji-only' : '');
                     textNode.textContent = m.text;
@@ -4415,6 +4498,8 @@ document.addEventListener('DOMContentLoaded', function() {
                     videoExpired: !!m.videoExpired,
                     voiceUrl: m.voiceUrl || '',
                     voiceExpired: !!m.voiceExpired,
+                    pdfUrl: m.pdfUrl || '',
+                    pdfExpired: !!m.pdfExpired,
                     canDelete: !!m.canDelete,
                     canEdit: !!m.canEdit
                 });
@@ -4472,6 +4557,11 @@ document.addEventListener('DOMContentLoaded', function() {
                 voiceMime: row.voice_mime || '',
                 voiceDurationMs: Number(row.voice_duration_ms || 0),
                 voiceExpired: !!row.voice_expired,
+                pdfUrl: row.pdf_url || '',
+                pdfDownloadUrl: row.pdf_download_url || '',
+                pdfDownloadName: row.pdf_download_name || '',
+                pdfSize: Number(row.pdf_size || 0),
+                pdfExpired: !!row.pdf_expired,
                 voiceNeedsRecipientPlayAck: !!row.voice_needs_recipient_play_ack,
                 replyToId: row.reply_to_id || '',
                 seenByPeer: !!row.seen_by_peer,
@@ -5304,7 +5394,27 @@ document.addEventListener('DOMContentLoaded', function() {
         return '';
     }
 
+    function validateSelectedPdf(file) {
+        if (!file) {
+            return 'فایلی انتخاب نشده است.';
+        }
+
+        if (!looksLikePdfFile(file)) {
+            return 'فایل انتخاب‌شده PDF معتبر نیست.';
+        }
+
+        const maxBytes = Math.max(0, Number(window.CHAT_PDF_MAX_BYTES || 0));
+        if (maxBytes > 0 && Number(file.size || 0) > maxBytes) {
+            return 'حجم فایل PDF بیشتر از حد مجاز است. حداکثر ' + formatUploadLimit(maxBytes) + '.';
+        }
+
+        return '';
+    }
+
     function validateSelectedAttachment(file) {
+        if (looksLikePdfFile(file)) {
+            return validateSelectedPdf(file);
+        }
         return looksLikeVideoFile(file) ? validateSelectedVideo(file) : validateSelectedImage(file);
     }
 
@@ -5796,6 +5906,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const messageText = selectedMessageText();
         const attachmentFileToSend = selectedAttachmentFile();
         const isVideoAttachment = looksLikeVideoFile(attachmentFileToSend);
+        const isPdfAttachment = looksLikePdfFile(attachmentFileToSend);
         if (!chatReady || isUploadingImage || isUploadingVoice || isPreparingImage || isSubmittingMessage || isRecordingVoice || isVoiceCapturePending || (!messageText && !attachmentFileToSend)) {
             return;
         }
@@ -5833,7 +5944,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (attachmentError) {
                     throw new Error(attachmentError);
                 }
-                if (isVideoAttachment) {
+                if (isPdfAttachment) {
+                    body.set('pdf', attachmentFileToSend);
+                } else if (isVideoAttachment) {
                     body.set('video', attachmentFileToSend);
                 } else {
                     body.set('image', attachmentFileToSend);
@@ -5865,18 +5978,21 @@ document.addEventListener('DOMContentLoaded', function() {
 
             if (attachmentFileToSend) {
                 isUploadingImage = true;
-                setComposerEnabled(true, isVideoAttachment ? 'در حال ارسال ویدیو...' : 'در حال ارسال تصویر...');
+                setComposerEnabled(true, isPdfAttachment ? 'در حال ارسال PDF...' : isVideoAttachment ? 'در حال ارسال ویدیو...' : 'در حال ارسال تصویر...');
                 const pendingMessage = createPendingUploadMessage(attachmentFileToSend, messageText);
                 showPageToast(
-                    isVideoAttachment
-                        ? 'در حال آپلود و ارسال ویدیو. لطفا تا پایان ارسال صبر کنید.'
-                        : 'در حال آپلود و ارسال تصویر. لطفا تا پایان ارسال صبر کنید.',
+                    isPdfAttachment
+                        ? 'در حال آپلود و ارسال PDF. لطفا تا پایان ارسال صبر کنید.'
+                        : isVideoAttachment
+                            ? 'در حال آپلود و ارسال ویدیو. لطفا تا پایان ارسال صبر کنید.'
+                            : 'در حال آپلود و ارسال تصویر. لطفا تا پایان ارسال صبر کنید.',
                     5000
                 );
 
                 const response = await sendWithUploadProgress(body, function(progressValue) {
                     pendingMessage.setProgress(progressValue);
-                }, isVideoAttachment ? 'ارسال ویدیو انجام نشد.' : 'ارسال تصویر انجام نشد.', isVideoAttachment ? 'ارسال ویدیو لغو شد.' : 'ارسال تصویر لغو شد.');
+                }, isPdfAttachment ? 'ارسال PDF انجام نشد.' : isVideoAttachment ? 'ارسال ویدیو انجام نشد.' : 'ارسال تصویر انجام نشد.',
+                   isPdfAttachment ? 'ارسال PDF لغو شد.' : isVideoAttachment ? 'ارسال ویدیو لغو شد.' : 'ارسال تصویر لغو شد.');
                 const payload = await parseJsonResponseOrThrow(response, 'ارسال پیام انجام نشد.');
                 if (payload && payload.message) {
                     const messages = await decryptRows([payload.message]);

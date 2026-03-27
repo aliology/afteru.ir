@@ -14,6 +14,8 @@ define('APP_SESSION_SAVE_PATH', APP_STORAGE_DIR . '/sessions');
 define('APP_CHAT_VISIBILITY_DIR', APP_STORAGE_DIR . '/visibility');
 define('APP_UPLOAD_DIR', APP_STORAGE_DIR . '/uploads');
 define('APP_VIDEO_DIR', APP_STORAGE_DIR . '/videos');
+define('APP_PDF_DIR', APP_STORAGE_DIR . '/pdfs');
+define('APP_PDF_UPLOAD_MAX_BYTES', 20971520); // 20 MB
 define('APP_PROFILE_IMAGE_DIR', APP_STORAGE_DIR . '/profiles');
 define('APP_GROUP_IMAGE_DIR', APP_STORAGE_DIR . '/group-profiles');
 define('APP_SITE_NOTICE_ADMIN_AVATAR_FILE', '4e2f08166937d9e2ae7afc9c34ac1174.jpg');
@@ -1684,6 +1686,7 @@ function app_cleanup_expired_uploads_if_due() {
     ensure_directory(APP_UPLOAD_DIR);
     ensure_directory(APP_VIDEO_DIR);
     ensure_directory(APP_VOICE_DIR);
+    ensure_directory(APP_PDF_DIR);
 
     $stampPath = app_upload_cleanup_stamp_path();
     $stamp = json_read_file($stampPath, ['last_run' => 0]);
@@ -1739,6 +1742,23 @@ function app_cleanup_expired_uploads_if_due() {
     }
 
     foreach (glob(APP_VOICE_DIR . '/*.xpr') ?: [] as $sidecar) {
+        if (is_file($sidecar) && !is_file(substr($sidecar, 0, -4))) {
+            @unlink($sidecar);
+        }
+    }
+
+    foreach (glob(APP_PDF_DIR . '/*.*') ?: [] as $path) {
+        if (!is_file($path) || substr($path, -4) === '.xpr') {
+            continue;
+        }
+
+        if (app_media_file_should_be_deleted_by_cleanup($path, APP_IMAGE_TTL_SECONDS, $now)) {
+            @unlink(app_media_expiry_sidecar_path($path));
+            @unlink($path);
+        }
+    }
+
+    foreach (glob(APP_PDF_DIR . '/*.xpr') ?: [] as $sidecar) {
         if (is_file($sidecar) && !is_file(substr($sidecar, 0, -4))) {
             @unlink($sidecar);
         }
@@ -2786,6 +2806,186 @@ function app_store_uploaded_voice($file, $readers, $recipientEmail, $durationMs,
         'recipient_played_at' => 0,
         'delete_after' => 0,
         'expires_at' => $expiresAt,
+    ];
+}
+
+function app_normalize_message_pdf($pdf) {
+    if (!is_array($pdf)) {
+        return null;
+    }
+
+    $token = app_normalize_upload_token($pdf['token'] ?? '');
+    $mime = strtolower(trim((string) ($pdf['mime'] ?? '')));
+    $ext = strtolower(trim((string) ($pdf['ext'] ?? '')));
+    $size = max(0, (int) ($pdf['size'] ?? 0));
+    $uploadedAt = max(0, (int) ($pdf['uploaded_at'] ?? 0));
+    $expiresAt = max(0, (int) ($pdf['expires_at'] ?? 0));
+    $readers = normalize_email_list($pdf['readers'] ?? []);
+    $name = trim((string) ($pdf['name'] ?? ''));
+
+    if (
+        $token === '' ||
+        $mime !== 'application/pdf' ||
+        $ext !== 'pdf' ||
+        $size <= 0 ||
+        $size > APP_PDF_UPLOAD_MAX_BYTES * 5 ||
+        $uploadedAt <= 0 ||
+        $expiresAt <= $uploadedAt ||
+        empty($readers)
+    ) {
+        return null;
+    }
+
+    return [
+        'token' => $token,
+        'mime' => $mime,
+        'ext' => $ext,
+        'size' => $size,
+        'name' => $name,
+        'uploaded_at' => $uploadedAt,
+        'expires_at' => $expiresAt,
+        'readers' => $readers,
+    ];
+}
+
+function app_message_pdf_path($pdf) {
+    $pdf = app_normalize_message_pdf($pdf);
+    if ($pdf === null) {
+        return '';
+    }
+
+    return APP_PDF_DIR . '/' . $pdf['token'] . '.pdf';
+}
+
+function app_message_pdf_download_name($pdf) {
+    $pdf = app_normalize_message_pdf($pdf);
+    if ($pdf === null) {
+        return '';
+    }
+
+    $name = trim($pdf['name'] ?? '');
+    if ($name !== '' && preg_match('/^[\w\s\-\.()]+$/u', $name) === 1 && mb_strlen($name) <= 100) {
+        $safe = preg_replace('/[^\w\s\-\.()]/u', '', $name);
+        if (!preg_match('/\.pdf$/i', $safe)) {
+            $safe .= '.pdf';
+        }
+        return $safe;
+    }
+
+    return substr($pdf['token'], 0, 8) . '.pdf';
+}
+
+function app_message_pdf_is_visible_to($pdf, $readerEmail) {
+    $pdf = app_normalize_message_pdf($pdf);
+    $readerEmail = normalize_email($readerEmail);
+    if ($pdf === null || $readerEmail === '') {
+        return false;
+    }
+
+    return in_array($readerEmail, $pdf['readers'], true);
+}
+
+function app_delete_message_pdf_file($pdf) {
+    $path = app_message_pdf_path($pdf);
+    if ($path !== '' && is_file($path)) {
+        @unlink($path);
+    }
+}
+
+function app_message_pdf_is_available($pdf, $readerEmail = '') {
+    $pdf = app_normalize_message_pdf($pdf);
+    if ($pdf === null) {
+        return false;
+    }
+
+    if ($readerEmail !== '' && !app_message_pdf_is_visible_to($pdf, $readerEmail)) {
+        return false;
+    }
+
+    if ($pdf['expires_at'] <= time()) {
+        app_delete_message_pdf_file($pdf);
+        return false;
+    }
+
+    return is_file(app_message_pdf_path($pdf));
+}
+
+function app_store_uploaded_pdf($file, $readers, $uploaderEmail = '') {
+    $readers = normalize_email_list($readers);
+    if (!is_array($file) || empty($readers)) {
+        return null;
+    }
+
+    $error = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+    if ($error === UPLOAD_ERR_NO_FILE) {
+        return null;
+    }
+
+    if ($error !== UPLOAD_ERR_OK) {
+        throw new RuntimeException('آپلود فایل PDF انجام نشد.');
+    }
+
+    $maxBytes = APP_PDF_UPLOAD_MAX_BYTES;
+    $size = max(0, (int) ($file['size'] ?? 0));
+    if ($size <= 0 || $size > $maxBytes) {
+        throw new RuntimeException('حجم فایل PDF بیشتر از حد مجاز است. حداکثر ' . app_format_upload_limit_label($maxBytes) . '.');
+    }
+
+    $tmpName = (string) ($file['tmp_name'] ?? '');
+    if ($tmpName === '' || !is_uploaded_file($tmpName)) {
+        throw new RuntimeException('فایل PDF معتبر نیست.');
+    }
+
+    $mime = '';
+    if (class_exists('finfo')) {
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $mime = (string) $finfo->file($tmpName);
+    } elseif (function_exists('mime_content_type')) {
+        $mime = (string) mime_content_type($tmpName);
+    }
+
+    if ($mime !== 'application/pdf') {
+        // Fallback: check first bytes for PDF magic
+        $fh = @fopen($tmpName, 'rb');
+        $header = $fh ? fread($fh, 4) : '';
+        if ($fh) fclose($fh);
+        if ($header !== '%PDF') {
+            throw new RuntimeException('فرمت فایل پشتیبانی نمی‌شود. فقط فایل PDF مجاز است.');
+        }
+        $mime = 'application/pdf';
+    }
+
+    $originalName = trim(basename((string) ($file['name'] ?? '')));
+
+    ensure_directory(APP_PDF_DIR);
+    $token = bin2hex(random_bytes(16));
+    $path = APP_PDF_DIR . '/' . $token . '.pdf';
+
+    if (!move_uploaded_file($tmpName, $path)) {
+        throw new RuntimeException('ذخیره فایل PDF انجام نشد.');
+    }
+
+    @chmod($path, 0600);
+
+    $storedSize = @filesize($path);
+    if ($storedSize === false || $storedSize <= 0 || $storedSize > $maxBytes) {
+        @unlink($path);
+        throw new RuntimeException('ذخیره فایل PDF انجام نشد.');
+    }
+
+    $uploadedAt = time();
+    $expiresAt = $uploadedAt + app_effective_media_ttl_seconds($uploaderEmail);
+    app_mark_media_file_expiration($path, $expiresAt);
+
+    return [
+        'token' => $token,
+        'mime' => 'application/pdf',
+        'ext' => 'pdf',
+        'size' => (int) $storedSize,
+        'name' => $originalName,
+        'uploaded_at' => $uploadedAt,
+        'expires_at' => $expiresAt,
+        'readers' => $readers,
     ];
 }
 
@@ -4431,17 +4631,54 @@ function app_append_reply_fields_to_row($row, $messageRow) {
     return $row;
 }
 
+function app_append_pdf_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail) {
+    $row = is_array($row) ? $row : [];
+    $pdf = app_normalize_message_pdf($messageRow['pdf'] ?? null);
+    if ($pdf === null || !app_message_pdf_is_visible_to($pdf, $readerEmail)) {
+        return $row;
+    }
+
+    if (app_message_pdf_is_available($pdf, $readerEmail)) {
+        $params = is_array($queryParams) ? $queryParams : [];
+        $urlParams = ['action' => 'pdf', 'mid' => $messageId];
+        $downloadParams = ['action' => 'pdf', 'mid' => $messageId, 'download' => '1', 'name' => app_message_pdf_download_name($pdf)];
+        $groupId = normalize_group_id($params['gid'] ?? '');
+        if ($groupId !== '') {
+            $urlParams['gid'] = $groupId;
+            $downloadParams['gid'] = $groupId;
+        } else {
+            $cid = trim((string) ($params['cid'] ?? ''));
+            if ($cid !== '') {
+                $urlParams['cid'] = $cid;
+                $downloadParams['cid'] = $cid;
+            }
+        }
+        $row['pdf_url'] = app_url('api', $urlParams);
+        $row['pdf_download_url'] = app_url('api', $downloadParams);
+        $row['pdf_download_name'] = app_message_pdf_download_name($pdf);
+        $row['pdf_expires_at'] = $pdf['expires_at'];
+        $row['pdf_size'] = $pdf['size'];
+        return $row;
+    }
+
+    $row['pdf_expired'] = true;
+    $row['pdf_expires_at'] = $pdf['expires_at'];
+    return $row;
+}
+
 function app_append_attachment_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail) {
     $row = app_append_reply_fields_to_row($row, $messageRow);
     $row = app_append_image_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail);
     $row = app_append_video_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail);
-    return app_append_voice_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail);
+    $row = app_append_voice_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail);
+    return app_append_pdf_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail);
 }
 
 function app_message_has_media_attachment($messageRow) {
     return app_normalize_message_image(is_array($messageRow) ? ($messageRow['image'] ?? null) : null) !== null
         || app_normalize_message_video(is_array($messageRow) ? ($messageRow['video'] ?? null) : null) !== null
-        || app_normalize_message_voice(is_array($messageRow) ? ($messageRow['voice'] ?? null) : null) !== null;
+        || app_normalize_message_voice(is_array($messageRow) ? ($messageRow['voice'] ?? null) : null) !== null
+        || app_normalize_message_pdf(is_array($messageRow) ? ($messageRow['pdf'] ?? null) : null) !== null;
 }
 
 function app_delete_images_from_messages($messages) {
