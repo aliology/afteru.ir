@@ -721,6 +721,7 @@ app_close_session_readonly();
             </div>
         </div>
     </div>
+    <div id="chat-date-float" class="chat-date-float" hidden></div>
     <div class="chat-box" id="chat-box"></div>
     <form id="chat-form" autocomplete="off" class="chat-form" enctype="multipart/form-data">
         <div class="chat-edit-bar" id="chat-edit-bar" hidden>

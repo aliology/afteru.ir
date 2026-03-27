@@ -514,9 +514,23 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
+    function isIOSDevice() {
+        return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+            (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    }
+
+    function isStandaloneMode() {
+        return window.navigator.standalone === true ||
+            window.matchMedia('(display-mode: standalone)').matches;
+    }
+
     function refreshNotificationUi() {
         if (!window.SiteNotifications || !window.SiteNotifications.isSupported()) {
-            setStatus('مرورگر شما از اعلان پشتیبانی نمی‌کند.', false);
+            if (isIOSDevice() && !isStandaloneMode()) {
+                setStatus('برای فعال‌سازی اعلان در iOS، سایت را از Safari با دکمه اشتراک‌گذاری (Share) به صفحه اصلی اضافه کنید (Add to Home Screen)، سپس اپ را از آنجا باز کنید.', false);
+            } else {
+                setStatus('مرورگر شما از اعلان پشتیبانی نمی‌کند.', false);
+            }
             enableButton.disabled = true;
             testButton.disabled = true;
             return;
@@ -545,7 +559,11 @@ document.addEventListener('DOMContentLoaded', function() {
 
     enableButton.addEventListener('click', async function() {
         if (!window.SiteNotifications || !window.SiteNotifications.isSupported()) {
-            refreshNotificationUi();
+            if (isIOSDevice() && !isStandaloneMode()) {
+                setStatus('برای فعال‌سازی اعلان در iOS، سایت را از Safari با دکمه اشتراک‌گذاری (Share) به صفحه اصلی اضافه کنید (Add to Home Screen)، سپس اپ را از آنجا باز کنید.', false);
+            } else {
+                refreshNotificationUi();
+            }
             return;
         }
 
@@ -561,7 +579,6 @@ document.addEventListener('DOMContentLoaded', function() {
             setStatus('در حال درخواست مجوز اعلان...', false);
             enableButton.disabled = true;
             testButton.disabled = true;
-            await nextPaint();
 
             if (beforePermission === 'denied') {
                 var openedBlockedSettings = false;

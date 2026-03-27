@@ -2216,6 +2216,30 @@ body.chat-page::before {
     line-height: 1.7;
 }
 
+.chat-page .chat-date-float {
+    position: fixed;
+    /* top-bar (4.5rem) + site-notice-summary (~54px) + 6px gap */
+    top: calc(4.5rem + 60px);
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 130;
+    padding: 5px 14px;
+    border-radius: 999px;
+    background: rgba(15, 31, 51, 0.82);
+    color: rgba(255, 255, 255, 0.9);
+    font-size: 0.78rem;
+    font-weight: 600;
+    white-space: nowrap;
+    pointer-events: none;
+    backdrop-filter: blur(6px);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    transition: opacity 0.25s ease;
+}
+
+.chat-page .chat-date-float[hidden] {
+    display: none !important;
+}
+
 .chat-page .chat-image-modal {
     position: fixed;
     inset: 0;
@@ -2223,7 +2247,12 @@ body.chat-page::before {
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 18px;
+    padding: 12px;
+    padding-top: max(12px, env(safe-area-inset-top));
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-right: max(12px, env(safe-area-inset-right));
+    box-sizing: border-box;
 }
 
 .chat-page .chat-image-modal[hidden] {
@@ -2243,21 +2272,26 @@ body.chat-page::before {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 14px;
-    width: min(920px, calc(100vw - 36px));
-    max-height: calc(100vh - 36px);
-    padding: 18px 18px 16px;
+    gap: 12px;
+    width: min(920px, 100%);
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
+    padding: 14px 14px 12px;
     border-radius: 22px;
     background: rgba(15, 31, 51, 0.96);
     border: 1px solid rgba(255, 255, 255, 0.12);
     box-shadow: 0 24px 54px rgba(0, 0, 0, 0.34);
+    overflow: hidden;
+    box-sizing: border-box;
 }
 
 .chat-page .chat-image-modal-image {
     display: block;
+    flex: 1 1 auto;
+    min-height: 0;
     width: auto;
     max-width: 100%;
-    max-height: calc(100vh - 144px);
+    max-height: 100%;
     border-radius: 18px;
     object-fit: contain;
     touch-action: none;
@@ -2294,6 +2328,7 @@ body.chat-page::before {
     display: flex;
     justify-content: center;
     width: 100%;
+    flex-shrink: 0;
 }
 
 .chat-page .chat-image-modal-save {
@@ -2301,7 +2336,7 @@ body.chat-page::before {
     align-items: center;
     justify-content: center;
     min-width: 148px;
-    padding: 12px 18px;
+    padding: 10px 18px;
     border-radius: 999px;
     background: #ffffff;
     color: #9f1239;

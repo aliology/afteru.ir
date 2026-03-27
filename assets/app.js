@@ -82,6 +82,9 @@ document.addEventListener('DOMContentLoaded', function() {
         return;
     }
 
+    const dateFloatNode = document.getElementById('chat-date-float');
+    let dateFloatHideTimer = null;
+
     let chatWindowFocused = true;
     let lastMsgTime = 0;
     let keepAutoScroll = true;
@@ -4190,8 +4193,66 @@ document.addEventListener('DOMContentLoaded', function() {
         return thumb;
     }
 
+    function timestampToDateString(ts) {
+        const d = new Date(Number(ts || 0) * 1000);
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return y + '-' + m + '-' + day;
+    }
+
+    function formatFloatingDate(dateString) {
+        if (!dateString) return '';
+        const now = new Date();
+        const todayStr = now.getFullYear() + '-' +
+            String(now.getMonth() + 1).padStart(2, '0') + '-' +
+            String(now.getDate()).padStart(2, '0');
+        const yesterday = new Date(now);
+        yesterday.setDate(yesterday.getDate() - 1);
+        const yesterdayStr = yesterday.getFullYear() + '-' +
+            String(yesterday.getMonth() + 1).padStart(2, '0') + '-' +
+            String(yesterday.getDate()).padStart(2, '0');
+        if (dateString === todayStr) return 'امروز';
+        if (dateString === yesterdayStr) return 'دیروز';
+        try {
+            const parts = dateString.split('-');
+            const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+            return new Intl.DateTimeFormat('fa-IR', { year: 'numeric', month: 'long', day: 'numeric' }).format(d);
+        } catch (e) {
+            return dateString;
+        }
+    }
+
+    function updateFloatingDate() {
+        if (!dateFloatNode) return;
+        const messages = chatBox.querySelectorAll('.chat-message[data-date]');
+        if (messages.length === 0) {
+            dateFloatNode.hidden = true;
+            return;
+        }
+        const boxTop = chatBox.getBoundingClientRect().top;
+        let currentDate = null;
+        for (const msg of messages) {
+            const rect = msg.getBoundingClientRect();
+            if (rect.bottom > boxTop + 8) {
+                currentDate = msg.dataset.date;
+                break;
+            }
+        }
+        if (!currentDate) {
+            currentDate = messages[messages.length - 1].dataset.date;
+        }
+        dateFloatNode.textContent = formatFloatingDate(currentDate);
+        dateFloatNode.hidden = false;
+        clearTimeout(dateFloatHideTimer);
+        dateFloatHideTimer = setTimeout(function() {
+            dateFloatNode.hidden = true;
+        }, 1800);
+    }
+
     chatBox.addEventListener('scroll', function() {
         keepAutoScroll = isAtBottom();
+        updateFloatingDate();
     });
 
     function appendMessages(msgs, forceScroll) {
@@ -4213,6 +4274,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 wrapper.className = mine ? 'chat-message mine' : 'chat-message theirs';
                 wrapper.dataset.messageTime = String(m.time || 0);
                 wrapper.dataset.messageId = messageId;
+                wrapper.dataset.date = timestampToDateString(m.time);
 
                 const bubble = document.createElement('div');
                 bubble.className = 'chat-bubble';
