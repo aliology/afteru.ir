@@ -53,7 +53,7 @@ import androidx.webkit.WebViewFeature;
 import java.util.Locale;
 
 public class MainActivity extends AppCompatActivity {
-    private static final String WEBVIEW_APP_VERSION = "1.1.0";
+    private static final String WEBVIEW_APP_VERSION = "1.2.0";
     private static final String NOTIFICATION_CHANNEL_ID = "messages";
     private static final String EXTRA_NOTIFICATION_URL = "notification_url";
     private static final String APP_PREFS = "afteru_prefs";
@@ -63,9 +63,10 @@ public class MainActivity extends AppCompatActivity {
     private Button retryButton;
     private ValueCallback<Uri[]> filePathCallback;
     private ActivityResultLauncher<Intent> fileChooserLauncher;
-    private ActivityResultLauncher<String> audioPermissionLauncher;
+    private ActivityResultLauncher<String[]> mediaPermissionLauncher;
     private ActivityResultLauncher<String> notificationPermissionLauncher;
-    private PermissionRequest pendingAudioPermissionRequest;
+    private PermissionRequest pendingMediaPermissionRequest;
+    private String[] pendingMediaPermissionResources = new String[0];
     private long pendingApkDownloadId = -1L;
     private BroadcastReceiver downloadCompleteReceiver;
     private String pendingNavigationUrl = null;
@@ -94,24 +95,149 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void resolvePendingAudioPermission(boolean granted) {
-        if (pendingAudioPermissionRequest == null) {
+    private String[] supportedMediaResources(PermissionRequest request) {
+        if (request == null || request.getResources() == null) {
+            return new String[0];
+        }
+
+        boolean wantsAudio = false;
+        boolean wantsVideo = false;
+        for (String resource : request.getResources()) {
+            if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) {
+                wantsAudio = true;
+            } else if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)) {
+                wantsVideo = true;
+            }
+        }
+
+        if (wantsAudio && wantsVideo) {
+            return new String[] {
+                PermissionRequest.RESOURCE_AUDIO_CAPTURE,
+                PermissionRequest.RESOURCE_VIDEO_CAPTURE
+            };
+        }
+        if (wantsAudio) {
+            return new String[] { PermissionRequest.RESOURCE_AUDIO_CAPTURE };
+        }
+        if (wantsVideo) {
+            return new String[] { PermissionRequest.RESOURCE_VIDEO_CAPTURE };
+        }
+
+        return new String[0];
+    }
+
+    private String[] androidPermissionsForResources(String[] resources) {
+        boolean needsAudio = false;
+        boolean needsCamera = false;
+        for (String resource : resources) {
+            if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) {
+                needsAudio = true;
+            } else if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)) {
+                needsCamera = true;
+            }
+        }
+
+        if (needsAudio && needsCamera) {
+            return new String[] { Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA };
+        }
+        if (needsAudio) {
+            return new String[] { Manifest.permission.RECORD_AUDIO };
+        }
+        if (needsCamera) {
+            return new String[] { Manifest.permission.CAMERA };
+        }
+
+        return new String[0];
+    }
+
+    private String[] grantedResourcesForCurrentPermissions(String[] requestedResources) {
+        boolean audioGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        boolean cameraGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
+        boolean grantAudio = false;
+        boolean grantVideo = false;
+
+        for (String resource : requestedResources) {
+            if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource) && audioGranted) {
+                grantAudio = true;
+            } else if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource) && cameraGranted) {
+                grantVideo = true;
+            }
+        }
+
+        if (grantAudio && grantVideo) {
+            return new String[] {
+                PermissionRequest.RESOURCE_AUDIO_CAPTURE,
+                PermissionRequest.RESOURCE_VIDEO_CAPTURE
+            };
+        }
+        if (grantAudio) {
+            return new String[] { PermissionRequest.RESOURCE_AUDIO_CAPTURE };
+        }
+        if (grantVideo) {
+            return new String[] { PermissionRequest.RESOURCE_VIDEO_CAPTURE };
+        }
+
+        return new String[0];
+    }
+
+    private void resolvePendingMediaPermission() {
+        if (pendingMediaPermissionRequest == null) {
             return;
         }
 
-        if (granted) {
-            pendingAudioPermissionRequest.grant(pendingAudioPermissionRequest.getResources());
+        String[] grantedResources = grantedResourcesForCurrentPermissions(pendingMediaPermissionResources);
+        if (grantedResources.length > 0) {
+            pendingMediaPermissionRequest.grant(grantedResources);
         } else {
-            pendingAudioPermissionRequest.deny();
-            Toast.makeText(this, "دسترسی میکروفون برای پیام صوتی و تماس لازم است.", Toast.LENGTH_SHORT).show();
+            pendingMediaPermissionRequest.deny();
         }
-        pendingAudioPermissionRequest = null;
+
+        boolean requestedAudio = false;
+        boolean requestedVideo = false;
+        for (String resource : pendingMediaPermissionResources) {
+            if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) {
+                requestedAudio = true;
+            } else if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)) {
+                requestedVideo = true;
+            }
+        }
+
+        if (grantedResources.length == 0) {
+            if (requestedAudio && requestedVideo) {
+                Toast.makeText(this, "دسترسی میکروفون و دوربین برای تماس صوتی و تصویری لازم است.", Toast.LENGTH_SHORT).show();
+            } else if (requestedVideo) {
+                Toast.makeText(this, "دسترسی دوربین برای تماس تصویری لازم است.", Toast.LENGTH_SHORT).show();
+            } else if (requestedAudio) {
+                Toast.makeText(this, "دسترسی میکروفون برای پیام صوتی و تماس لازم است.", Toast.LENGTH_SHORT).show();
+            }
+        } else if (requestedVideo && grantedResources.length == 1 && PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(grantedResources[0])) {
+            Toast.makeText(this, "دوربین مجاز نشد؛ فقط قابلیت‌های صوتی در دسترس هستند.", Toast.LENGTH_SHORT).show();
+        } else if (requestedAudio && grantedResources.length == 1 && PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(grantedResources[0])) {
+            Toast.makeText(this, "میکروفون مجاز نشد؛ بخش صوتی تماس در دسترس نیست.", Toast.LENGTH_SHORT).show();
+        }
+
+        pendingMediaPermissionRequest = null;
+        pendingMediaPermissionResources = new String[0];
     }
 
-    private void openImageChooser() {
-        Intent chooserIntent = new Intent(Intent.ACTION_GET_CONTENT);
+    private void openFileChooser(FileChooserParams fileChooserParams) {
+        Intent chooserIntent = null;
+        if (fileChooserParams != null) {
+            try {
+                chooserIntent = fileChooserParams.createIntent();
+            } catch (Exception ignored) {
+                chooserIntent = null;
+            }
+        }
+
+        if (chooserIntent == null) {
+            chooserIntent = new Intent(Intent.ACTION_GET_CONTENT);
+        }
+
         chooserIntent.addCategory(Intent.CATEGORY_OPENABLE);
-        chooserIntent.setType("image/*");
+        if (chooserIntent.getType() == null || chooserIntent.getType().trim().isEmpty()) {
+            chooserIntent.setType("*/*");
+        }
         fileChooserLauncher.launch(Intent.createChooser(chooserIntent, null));
     }
 
@@ -528,21 +654,14 @@ public class MainActivity extends AppCompatActivity {
                     return;
                 }
 
-                Uri[] results = null;
-                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
-                    Uri dataUri = result.getData().getData();
-                    if (dataUri != null) {
-                        results = new Uri[]{dataUri};
-                    }
-                }
-
+                Uri[] results = FileChooserParams.parseResult(result.getResultCode(), result.getData());
                 filePathCallback.onReceiveValue(results);
                 filePathCallback = null;
             }
         );
-        audioPermissionLauncher = registerForActivityResult(
-            new ActivityResultContracts.RequestPermission(),
-            this::resolvePendingAudioPermission
+        mediaPermissionLauncher = registerForActivityResult(
+            new ActivityResultContracts.RequestMultiplePermissions(),
+            permissions -> resolvePendingMediaPermission()
         );
         notificationPermissionLauncher = registerForActivityResult(
             new ActivityResultContracts.RequestPermission(),
@@ -569,7 +688,7 @@ public class MainActivity extends AppCompatActivity {
         settings.setDisplayZoomControls(false);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(false);
-        settings.setAllowContentAccess(false);
+        settings.setAllowContentAccess(true);
         settings.setSupportMultipleWindows(false);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
@@ -595,7 +714,7 @@ public class MainActivity extends AppCompatActivity {
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> filePathCallback, FileChooserParams fileChooserParams) {
                 resetFileChooserCallback();
                 MainActivity.this.filePathCallback = filePathCallback;
-                openImageChooser();
+                openFileChooser(fileChooserParams);
                 return true;
             }
 
@@ -606,36 +725,33 @@ public class MainActivity extends AppCompatActivity {
                 }
 
                 runOnUiThread(() -> {
-                    boolean wantsAudio = false;
-                    for (String resource : request.getResources()) {
-                        if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) {
-                            wantsAudio = true;
-                            break;
-                        }
-                    }
-
-                    if (!wantsAudio) {
+                    String[] supportedResources = supportedMediaResources(request);
+                    if (supportedResources.length == 0) {
                         request.deny();
                         return;
                     }
 
-                    if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                        request.grant(request.getResources());
+                    String[] androidPermissions = androidPermissionsForResources(supportedResources);
+                    String[] alreadyGrantedResources = grantedResourcesForCurrentPermissions(supportedResources);
+                    if (alreadyGrantedResources.length == supportedResources.length) {
+                        request.grant(alreadyGrantedResources);
                         return;
                     }
 
-                    if (pendingAudioPermissionRequest != null) {
-                        pendingAudioPermissionRequest.deny();
+                    if (pendingMediaPermissionRequest != null) {
+                        pendingMediaPermissionRequest.deny();
                     }
-                    pendingAudioPermissionRequest = request;
-                    audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO);
+                    pendingMediaPermissionRequest = request;
+                    pendingMediaPermissionResources = supportedResources;
+                    mediaPermissionLauncher.launch(androidPermissions);
                 });
             }
 
             @Override
             public void onPermissionRequestCanceled(PermissionRequest request) {
-                if (pendingAudioPermissionRequest == request) {
-                    pendingAudioPermissionRequest = null;
+                if (pendingMediaPermissionRequest == request) {
+                    pendingMediaPermissionRequest = null;
+                    pendingMediaPermissionResources = new String[0];
                 }
                 super.onPermissionRequestCanceled(request);
             }
@@ -753,7 +869,11 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         resetFileChooserCallback();
-        resolvePendingAudioPermission(false);
+        if (pendingMediaPermissionRequest != null) {
+            pendingMediaPermissionRequest.deny();
+            pendingMediaPermissionRequest = null;
+            pendingMediaPermissionResources = new String[0];
+        }
         unregisterDownloadReceiver();
         super.onDestroy();
     }

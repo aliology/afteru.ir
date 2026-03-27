@@ -870,7 +870,7 @@ function app_site_notice_updated_timestamp() {
         return $timestamp;
     }
 
-    $updatedAt = new DateTimeImmutable('2026-03-22 21:00:00', new DateTimeZone('Asia/Tehran'));
+    $updatedAt = new DateTimeImmutable('2026-03-28 02:38:40', new DateTimeZone('Asia/Tehran'));
     $timestamp = $updatedAt->getTimestamp();
     return $timestamp;
 }
@@ -1836,6 +1836,7 @@ function app_message_image_is_visible_to($image, $readerEmail) {
 function app_delete_message_image_file($image) {
     $path = app_message_image_path($image);
     if ($path !== '' && is_file($path)) {
+        @unlink(app_media_expiry_sidecar_path($path));
         @unlink($path);
     }
 }
@@ -1927,6 +1928,7 @@ function app_message_video_is_visible_to($video, $readerEmail) {
 function app_delete_message_video_file($video) {
     $path = app_message_video_path($video);
     if ($path !== '' && is_file($path)) {
+        @unlink(app_media_expiry_sidecar_path($path));
         @unlink($path);
     }
 }
@@ -2661,6 +2663,7 @@ function app_message_voice_is_recipient($voice, $readerEmail) {
 function app_delete_message_voice_file($voice) {
     $path = app_message_voice_path($voice);
     if ($path !== '' && is_file($path)) {
+        @unlink(app_media_expiry_sidecar_path($path));
         @unlink($path);
     }
 }
@@ -2888,6 +2891,7 @@ function app_message_pdf_is_visible_to($pdf, $readerEmail) {
 function app_delete_message_pdf_file($pdf) {
     $path = app_message_pdf_path($pdf);
     if ($path !== '' && is_file($path)) {
+        @unlink(app_media_expiry_sidecar_path($path));
         @unlink($path);
     }
 }
