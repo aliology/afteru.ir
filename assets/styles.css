@@ -2219,7 +2219,7 @@ body.chat-page::before {
 .chat-page .chat-date-float {
     position: fixed;
     /* top-bar (4.5rem) + site-notice-summary (~54px) + 6px gap */
-    top: calc(4.5rem + 60px);
+    top: calc(5.5rem + 60px);
     left: 50%;
     transform: translateX(-50%);
     z-index: 130;
