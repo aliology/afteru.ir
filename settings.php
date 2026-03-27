@@ -355,6 +355,17 @@ if ($canViewWebsiteStats) {
             <button type="button" id="browser-notification-enable">فعال‌سازی اعلان مرورگر</button>
             <button type="button" id="browser-notification-test">ارسال اعلان آزمایشی</button>
         </div>
+        <div id="notification-prefs" hidden style="margin-top:0.75rem; display:flex; flex-direction:column; gap:0.6rem;">
+            <label style="display:flex; align-items:center; gap:0.55rem; cursor:pointer;">
+                <input type="checkbox" id="notif-sound-enabled">
+                <span>صدای اعلان (چایم کوتاه)</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:0.55rem; cursor:pointer;">
+                <input type="checkbox" id="notif-vibrate-enabled">
+                <span>لرزش هنگام اعلان (اندروید)</span>
+            </label>
+            <button type="button" id="notif-test-sound" style="align-self:flex-start; margin-top:0.1rem;">پخش صدای نمونه</button>
+        </div>
     </div>
 
     <?php if ($canViewWebsiteStats || $canManageGlobalVideoUploads || ($canUseAccountSwitcher && $switchTargetEmail !== '')): ?>
@@ -362,7 +373,7 @@ if ($canViewWebsiteStats) {
             <h2>پنل ادمین</h2>
             <?php if ($canViewWebsiteStats): ?>
                 <div class="settings-admin-stat">
-                    <div class="settings-admin-stat-label">تعداد کاربران سایت</div>
+                    <div class="settings-admin-stat-label">Application users</div>
                     <div class="settings-admin-stat-value"><?=htmlspecialchars((string) $displayWebsiteUserCount)?></div>
                 </div>
                 <div class="settings-admin-stat">
@@ -537,6 +548,8 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         var currentPermission = window.SiteNotifications.permission();
+        var prefsDiv = document.getElementById('notification-prefs');
+        if (prefsDiv) prefsDiv.hidden = currentPermission !== 'granted';
 
         if (currentPermission === 'granted') {
             setStatus('اعلان مرورگر فعال است.', true);
@@ -654,6 +667,52 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 
     refreshNotificationUi();
+
+    // ── Notification sound & vibration preferences ──
+    var soundToggle = document.getElementById('notif-sound-enabled');
+    var vibrateToggle = document.getElementById('notif-vibrate-enabled');
+    var testSoundButton = document.getElementById('notif-test-sound');
+
+    function playChime() {
+        try {
+            var ctx = new (window.AudioContext || window.webkitAudioContext)();
+            [[880, 0], [1174.66, 0.13], [1760, 0.26]].forEach(function(note) {
+                var freq = note[0], delay = note[1];
+                var osc = ctx.createOscillator();
+                var gain = ctx.createGain();
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.type = 'sine';
+                osc.frequency.value = freq;
+                var t = ctx.currentTime + delay;
+                gain.gain.setValueAtTime(0, t);
+                gain.gain.linearRampToValueAtTime(0.32, t + 0.015);
+                gain.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+                osc.start(t);
+                osc.stop(t + 0.42);
+            });
+        } catch (e) {}
+    }
+
+    if (soundToggle) {
+        soundToggle.checked = localStorage.getItem('notif_pref_sound') === '1';
+        soundToggle.addEventListener('change', function() {
+            localStorage.setItem('notif_pref_sound', soundToggle.checked ? '1' : '0');
+        });
+    }
+
+    if (vibrateToggle) {
+        vibrateToggle.checked = localStorage.getItem('notif_pref_vibrate') === '1';
+        vibrateToggle.addEventListener('change', function() {
+            localStorage.setItem('notif_pref_vibrate', vibrateToggle.checked ? '1' : '0');
+        });
+    }
+
+    if (testSoundButton) {
+        testSoundButton.addEventListener('click', function() {
+            playChime();
+        });
+    }
 });
 </script>
 <script nonce="<?=app_csp_nonce()?>">

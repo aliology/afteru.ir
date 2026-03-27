@@ -85,6 +85,36 @@ document.addEventListener('DOMContentLoaded', function() {
     const dateFloatNode = document.getElementById('chat-date-float');
     let dateFloatHideTimer = null;
 
+    function playNotificationChime() {
+        if (localStorage.getItem('notif_pref_sound') !== '1') return;
+        try {
+            const ctx = new (window.AudioContext || window.webkitAudioContext)();
+            [[880, 0], [1174.66, 0.13], [1760, 0.26]].forEach(function(note) {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.type = 'sine';
+                osc.frequency.value = note[0];
+                const t = ctx.currentTime + note[1];
+                gain.gain.setValueAtTime(0, t);
+                gain.gain.linearRampToValueAtTime(0.32, t + 0.015);
+                gain.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+                osc.start(t);
+                osc.stop(t + 0.42);
+            });
+        } catch (e) {}
+    }
+
+    function triggerNotificationVibration() {
+        if (localStorage.getItem('notif_pref_vibrate') !== '1') return;
+        try {
+            if (typeof navigator.vibrate === 'function') {
+                navigator.vibrate([200, 80, 200]);
+            }
+        } catch (e) {}
+    }
+
     let chatWindowFocused = true;
     let lastMsgTime = 0;
     let keepAutoScroll = true;
@@ -4491,12 +4521,16 @@ document.addEventListener('DOMContentLoaded', function() {
         appendMessages(messages, false);
         await applyFetchMeta(payload);
 
-        if (notify && window.SiteNotifications && window.SiteNotifications.permission() === 'granted') {
-            window.SiteNotifications.showNotification('پیام جدید', {
-                body: notifySender + ': ' + notifyMsg,
-                icon: 'icon.png',
-                url: window.location.href
-            });
+        if (notify) {
+            playNotificationChime();
+            triggerNotificationVibration();
+            if (window.SiteNotifications && window.SiteNotifications.permission() === 'granted') {
+                window.SiteNotifications.showNotification('پیام جدید', {
+                    body: notifySender + ': ' + notifyMsg,
+                    icon: 'icon.png',
+                    url: window.location.href
+                });
+            }
         }
     }
 
