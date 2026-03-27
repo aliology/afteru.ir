@@ -742,8 +742,9 @@ document.addEventListener('DOMContentLoaded', function() {
 
     document.addEventListener('visibilitychange', function() {
         if (document.hidden) {
-            // Page is hidden/minimized — hand off polling to the Service Worker
+            // Page is hidden/minimized — stop page poll and hand off to the Service Worker
             // so notifications still arrive even after Android suspends page JS.
+            if (notificationTimer) { window.clearTimeout(notificationTimer); notificationTimer = null; }
             sendToServiceWorker({ type: 'notification-poll-start', apiUrl: apiUrl, snapshot: snapshot });
         } else {
             // Page is visible again — stop SW polling, resume page polling.

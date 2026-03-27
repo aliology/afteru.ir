@@ -399,7 +399,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     const lowBandwidth = !!(window.SitePerformance && window.SitePerformance.isLowBandwidthConnection());
-    const RECENT_CHATS_ACTIVE_MS = lowBandwidth ? 18000 : 8000;
+    const RECENT_CHATS_ACTIVE_MS = lowBandwidth ? 10000 : 3000;
     const RECENT_CHATS_HIDDEN_MS = lowBandwidth ? 40000 : 20000;
     const RECENT_CHATS_ERROR_MS = lowBandwidth ? 90000 : 45000;
     let recentChatsTimer = null;

@@ -5755,8 +5755,9 @@ document.addEventListener('DOMContentLoaded', function() {
             scheduleChatPoll(400);
             sendToServiceWorker({ type: 'notification-poll-stop' });
         } else {
-            // Page hidden — hand off notification polling to the Service Worker
-            // so notifications arrive even after Android suspends page JS.
+            // Page hidden — stop chat poll (prevents marking messages as read on server,
+            // which would hide them from the SW's unread detection) and hand off to SW.
+            if (chatPollTimer) { window.clearTimeout(chatPollTimer); chatPollTimer = null; }
             if (window.API_URL) {
                 let swSnapshot = {};
                 try {
