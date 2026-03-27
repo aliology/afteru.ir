@@ -1362,7 +1362,7 @@ if ($action === 'send') {
         $filename = app_group_storage_path($groupId);
         $existingMessages = json_read_file($filename, []);
         $replyToId = app_resolve_reply_to_message_id($existingMessages, $_POST['reply_to_id'] ?? '');
-        json_update_file($filename, [], function ($messages) use ($myEmail, $payload, $legacyMessage, $image, $video, $voice, $timestamp, $messageId, $replyToId, &$storedMessage) {
+        json_update_file($filename, [], function ($messages) use ($myEmail, $payload, $legacyMessage, $image, $video, $pdf, $voice, $timestamp, $messageId, $replyToId, &$storedMessage) {
             $messages = is_array($messages) ? $messages : [];
             if ($payload !== null) {
                 $storedMessage = [
@@ -1520,7 +1520,7 @@ if ($action === 'send') {
     $filename = conversation_storage_path($chatPair[0], $chatPair[1]);
     $existingMessages = json_read_file($filename, []);
     $replyToId = app_resolve_reply_to_message_id($existingMessages, $_POST['reply_to_id'] ?? '');
-    json_update_file($filename, [], function ($messages) use ($myEmail, $payload, $legacyMessage, $image, $video, $voice, $timestamp, $messageId, $replyToId, &$storedMessage) {
+    json_update_file($filename, [], function ($messages) use ($myEmail, $payload, $legacyMessage, $image, $video, $pdf, $voice, $timestamp, $messageId, $replyToId, &$storedMessage) {
         $messages = is_array($messages) ? $messages : [];
         if ($payload !== null) {
             $storedMessage = [
