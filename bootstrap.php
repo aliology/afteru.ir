@@ -656,6 +656,8 @@ function app_video_upload_allowed_emails() {
         'elizabeth3@gmail.com',
         'leila@gmail.com',
         'admin@afteru.ir',
+        'hyam.azizi@gmail.com', /* Hyam */
+        'Asasinaaziziasasin@gmail.com', /* Hyam */
         'Baharalikhani1991@gmail.com', /* Bahar */
         'omid.alikhanee@gmail.com', /* Bahar */
         'Maryam.tiam@gmail.com', /* Bahar */
