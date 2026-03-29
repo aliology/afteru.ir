@@ -2474,12 +2474,7 @@ if ($action === 'fetch') {
             }
         }
         if ($readKey !== '' && $latestSeenTime > 0) {
-            json_update_file($readFile, [], function ($readMap) use ($readKey, $latestSeenTime) {
-                $readMap = is_array($readMap) ? $readMap : [];
-                $readMap[$readKey] = $latestSeenTime;
-                return $readMap;
-            });
-            app_clear_recent_thread_items_cache($myEmail);
+            app_update_thread_read_timestamp($myEmail, $readKey, $latestSeenTime);
         }
 
         if ($includeMeta) {
@@ -2611,12 +2606,7 @@ if ($action === 'fetch') {
         }
     }
     if ($latestSeenTime > 0) {
-        json_update_file($readFile, [], function ($readMap) use ($cidValue, $latestSeenTime) {
-            $readMap = is_array($readMap) ? $readMap : [];
-            $readMap[$cidValue] = $latestSeenTime;
-            return $readMap;
-        });
-        app_clear_recent_thread_items_cache($myEmail);
+        app_update_thread_read_timestamp($myEmail, $cidValue, $latestSeenTime);
     }
 
     if ($includeMeta) {

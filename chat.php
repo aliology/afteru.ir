@@ -339,13 +339,10 @@ $readDir = APP_STORAGE_DIR . '/read/';
 ensure_directory($readDir);
 $readFile = $readDir . md5($myEmail) . '.json';
 $messages = json_read_file($messageFile, []);
-$threadLastReadBeforeOpen = 0;
-json_update_file($readFile, [], function ($readMap) use ($threadReadKey, $messages, &$threadLastReadBeforeOpen) {
-    $threadLastReadBeforeOpen = max(0, (int) ($readMap[$threadReadKey] ?? 0));
-    $readMap[$threadReadKey] = !empty($messages) ? (int) (end($messages)['time'] ?? 0) : 0;
-    return $readMap;
-});
-app_clear_recent_thread_items_cache($myEmail);
+$readMap = is_file($readFile) ? json_read_file($readFile, []) : [];
+$threadLastReadBeforeOpen = max(0, (int) ($readMap[$threadReadKey] ?? 0));
+$latestThreadMessageTime = !empty($messages) ? (int) (end($messages)['time'] ?? 0) : 0;
+app_update_thread_read_timestamp($myEmail, $threadReadKey, $latestThreadMessageTime);
 $autoAnswerCallSessionId = strtolower(trim((string) ($_GET['auto_answer_call'] ?? '')));
 if ($autoAnswerCallSessionId !== '' && preg_match('/^[a-f0-9]{32}$/', $autoAnswerCallSessionId) !== 1) {
     $autoAnswerCallSessionId = '';

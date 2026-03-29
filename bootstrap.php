@@ -3658,6 +3658,44 @@ function app_clear_recent_thread_items_cache($myEmail) {
     }
 }
 
+function app_update_thread_read_timestamp($myEmail, $threadKey, $nextReadTime) {
+    $myEmail = normalize_email($myEmail);
+    $threadKey = (string) $threadKey;
+    $nextReadTime = max(0, (int) $nextReadTime);
+    if ($myEmail === '' || $threadKey === '' || $nextReadTime <= 0) {
+        return false;
+    }
+
+    $readDir = APP_STORAGE_DIR . '/read/';
+    ensure_directory($readDir);
+    $readFile = $readDir . md5($myEmail) . '.json';
+    $currentReadMap = is_file($readFile) ? json_read_file($readFile, []) : [];
+    $currentReadTime = max(0, (int) ($currentReadMap[$threadKey] ?? 0));
+    if ($nextReadTime <= $currentReadTime) {
+        return false;
+    }
+
+    $changed = false;
+
+    json_update_file($readFile, [], function ($readMap) use ($threadKey, $nextReadTime, &$changed) {
+        $readMap = is_array($readMap) ? $readMap : [];
+        $currentReadTime = max(0, (int) ($readMap[$threadKey] ?? 0));
+        if ($nextReadTime <= $currentReadTime) {
+            return $readMap;
+        }
+
+        $readMap[$threadKey] = $nextReadTime;
+        $changed = true;
+        return $readMap;
+    });
+
+    if ($changed) {
+        app_clear_recent_thread_items_cache($myEmail);
+    }
+
+    return $changed;
+}
+
 function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups = null) {
     $myEmail = normalize_email($myEmail);
     if ($myEmail === '') {
@@ -3684,6 +3722,7 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
         $lastMessageTime = 0;
         $latestUnreadTime = 0;
         $latestUnreadPreview = '';
+        $latestUnreadMessage = null;
 
         foreach ((is_array($messages) ? $messages : []) as $message) {
             if (!is_array($message)) {
@@ -3699,9 +3738,13 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
                 $unreadCount++;
                 if ($messageTime >= $latestUnreadTime) {
                     $latestUnreadTime = $messageTime;
-                    $latestUnreadPreview = app_message_notification_preview($message, $myEmail);
+                    $latestUnreadMessage = $message;
                 }
             }
+        }
+
+        if (is_array($latestUnreadMessage)) {
+            $latestUnreadPreview = app_message_notification_preview($latestUnreadMessage, $myEmail);
         }
 
         $threadItems[] = [
@@ -3733,6 +3776,7 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
         $latestUnreadTime = 0;
         $latestUnreadSender = '';
         $latestUnreadPreview = '';
+        $latestUnreadMessage = null;
 
         foreach ((is_array($messages) ? $messages : []) as $message) {
             if (!is_array($message)) {
@@ -3750,9 +3794,13 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
                 if ($messageTime >= $latestUnreadTime) {
                     $latestUnreadTime = $messageTime;
                     $latestUnreadSender = $messageFrom;
-                    $latestUnreadPreview = app_message_notification_preview($message, $myEmail);
+                    $latestUnreadMessage = $message;
                 }
             }
+        }
+
+        if (is_array($latestUnreadMessage)) {
+            $latestUnreadPreview = app_message_notification_preview($latestUnreadMessage, $myEmail);
         }
 
         $threadItems[] = [
