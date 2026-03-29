@@ -4613,6 +4613,117 @@ body.chat-page::before {
     color: #fff8e8;
 }
 
+.settings-admin-directory {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+}
+
+.settings-admin-directory label {
+    display: block;
+    color: #fff;
+    font-size: 0.95rem;
+}
+
+.settings-admin-directory input {
+    width: 100%;
+    padding: 12px 14px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+    outline: none;
+}
+
+.settings-admin-directory input::placeholder {
+    color: rgba(255, 255, 255, 0.7);
+}
+
+.settings-admin-user-table-wrap {
+    overflow-x: auto;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 14px;
+    background: rgba(8, 15, 24, 0.18);
+}
+
+.settings-admin-user-table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 420px;
+    color: #fff;
+}
+
+.settings-admin-user-table th,
+.settings-admin-user-table td {
+    padding: 12px 14px;
+    text-align: right;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.settings-admin-user-table thead th {
+    color: rgba(247, 241, 230, 0.84);
+    font-size: 0.9rem;
+    font-weight: 700;
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.settings-admin-user-table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.settings-admin-user-avatar-cell {
+    width: 72px;
+}
+
+.settings-admin-user-avatar {
+    width: 42px;
+    height: 42px;
+}
+
+.settings-admin-user-email {
+    direction: ltr;
+    text-align: left;
+    font-variant-ligatures: none;
+}
+
+.settings-admin-user-empty {
+    text-align: center !important;
+    color: rgba(255, 255, 255, 0.82);
+}
+
+.settings-admin-user-pagination {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    justify-content: center;
+}
+
+.settings-admin-page-button {
+    min-width: 42px;
+    padding: 10px 14px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.1);
+    color: #fff;
+    cursor: pointer;
+    transition: background 0.18s ease, border-color 0.18s ease;
+}
+
+.settings-admin-page-button:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.16);
+    border-color: rgba(255, 255, 255, 0.28);
+}
+
+.settings-admin-page-button.is-active {
+    background: linear-gradient(90deg, #06b6d4, #0ea5e9, #38bdf8);
+    border-color: transparent;
+}
+
+.settings-admin-page-button:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
 .settings-message {
     border-radius: 10px;
     padding: 12px 14px;
@@ -4653,6 +4764,10 @@ body.chat-page::before {
 
     .settings-page > .settings-card:first-of-type {
         margin-top: 1rem;
+    }
+
+    .settings-admin-user-table {
+        min-width: 0;
     }
 
     .top-bar-account-email {

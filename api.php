@@ -2709,6 +2709,42 @@ if ($action === 'message_notifications') {
     exit;
 }
 
+if ($action === 'admin_user_directory') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        http_response_code(405);
+        echo json_encode(['ok' => false, 'users' => []], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    if (!app_can_access_settings_admin_panel($myEmail)) {
+        http_response_code(403);
+        echo json_encode(['ok' => false, 'error' => 'DENIED', 'users' => []], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    $directory = app_admin_user_directory_page(
+        $myEmail,
+        $users,
+        (string) ($_GET['q'] ?? ''),
+        max(1, (int) ($_GET['page'] ?? 1)),
+        10
+    );
+
+    echo json_encode([
+        'ok' => true,
+        'users' => $directory['users'] ?? [],
+        'pagination' => $directory['pagination'] ?? [
+            'page' => 1,
+            'per_page' => 10,
+            'total' => 0,
+            'total_pages' => 1,
+            'query' => '',
+        ],
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
 if ($action === 'search') {
     app_send_json_headers();
     if ($_SERVER['REQUEST_METHOD'] !== 'GET') {

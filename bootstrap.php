@@ -679,6 +679,73 @@ function app_video_upload_allowed_emails() {
     ];
 }
 
+function app_settings_admin_emails() {
+    return [
+        normalize_email('aliologys@gmail.com'),
+        normalize_email('admin@afteru.ir'),
+    ];
+}
+
+function app_can_access_settings_admin_panel($email) {
+    $email = normalize_email($email);
+    return $email !== '' && in_array($email, app_settings_admin_emails(), true);
+}
+
+function app_admin_user_directory_page($viewerEmail, $users, $search = '', $page = 1, $perPage = 10) {
+    if (!app_can_access_settings_admin_panel($viewerEmail)) {
+        return null;
+    }
+
+    $search = strtolower(trim((string) $search));
+    $page = max(1, (int) $page);
+    $perPage = max(1, min(100, (int) $perPage));
+    $rows = [];
+
+    foreach ((is_array($users) ? $users : []) as $user) {
+        if (!is_array($user)) {
+            continue;
+        }
+
+        $email = normalize_email($user['email'] ?? '');
+        if ($email === '') {
+            continue;
+        }
+
+        if ($search !== '' && strpos($email, $search) === false) {
+            continue;
+        }
+
+        $name = normalize_name($user['name'] ?? '');
+        $displayLabel = $name !== '' ? $name : $email;
+        $rows[] = [
+            'email' => $email,
+            'name' => $name,
+            'avatar_url' => app_user_profile_image_url($user),
+            'avatar_initial' => app_avatar_initial($displayLabel),
+        ];
+    }
+
+    usort($rows, function ($left, $right) {
+        return strcmp((string) ($left['email'] ?? ''), (string) ($right['email'] ?? ''));
+    });
+
+    $total = count($rows);
+    $totalPages = max(1, (int) ceil($total / $perPage));
+    $page = min($page, $totalPages);
+    $offset = ($page - 1) * $perPage;
+
+    return [
+        'users' => array_slice($rows, $offset, $perPage),
+        'pagination' => [
+            'page' => $page,
+            'per_page' => $perPage,
+            'total' => $total,
+            'total_pages' => $totalPages,
+            'query' => $search,
+        ],
+    ];
+}
+
 function app_site_flags() {
     return json_read_file(APP_SITE_FLAGS_FILE, []);
 }

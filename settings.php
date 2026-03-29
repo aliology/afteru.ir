@@ -33,17 +33,13 @@ $latestAppUpdateParts = $latestAppUpdateText !== '' ? preg_split('/\s+/', trim($
 $latestAppUpdateDate = $latestAppUpdateParts[0] ?? '';
 $latestAppUpdateTime = $latestAppUpdateParts[1] ?? '';
 $noticeAdminAvatarUrl = app_site_notice_admin_avatar_url();
-$ownerAccountEmail = 'aliologys@gmail.com';
-$adminAccountEmail = 'admin@afteru.ir';
-$switchableAccountEmails = [
-    normalize_email($ownerAccountEmail),
-    normalize_email($adminAccountEmail),
-];
+$switchableAccountEmails = app_settings_admin_emails();
 $normalizedMyEmail = normalize_email($myEmail);
-$isAdminUser = normalize_email($myEmail) === normalize_email($adminAccountEmail);
-$canViewWebsiteStats = in_array($normalizedMyEmail, $switchableAccountEmails, true);
-$canUseAccountSwitcher = in_array($normalizedMyEmail, $switchableAccountEmails, true);
-$canManageGlobalVideoUploads = in_array($normalizedMyEmail, $switchableAccountEmails, true);
+$canAccessAdminPanel = app_can_access_settings_admin_panel($myEmail);
+$canViewWebsiteStats = $canAccessAdminPanel;
+$canUseAccountSwitcher = $canAccessAdminPanel;
+$canManageGlobalVideoUploads = $canAccessAdminPanel;
+$canViewUserDirectory = $canAccessAdminPanel;
 $globalVideoUploadsEnabled = app_global_video_upload_enabled();
 $switchTargetEmail = '';
 
@@ -411,6 +407,35 @@ if ($canViewWebsiteStats) {
         </div>
     <?php endif; ?>
 
+    <?php if ($canViewUserDirectory): ?>
+        <div class="settings-card">
+            <h2>فهرست کاربران</h2>
+            <div class="settings-muted">کاربران به‌صورت صفحه‌بندی‌شده و ۱۰ مورد در هر صفحه نمایش داده می‌شوند. جستجو بر اساس ایمیل انجام می‌شود و نتایج بدون رفرش صفحه به‌روزرسانی می‌شوند.</div>
+            <div class="settings-admin-directory" id="admin-user-directory">
+                <label for="admin-user-search">جستجوی ایمیل</label>
+                <input id="admin-user-search" type="search" placeholder="مثلاً user@example.com" autocomplete="off" spellcheck="false">
+                <div class="settings-message" id="admin-user-directory-status">در حال آماده‌سازی فهرست کاربران...</div>
+                <div class="settings-admin-user-table-wrap">
+                    <table class="settings-admin-user-table">
+                        <thead>
+                            <tr>
+                                <th>پروفایل</th>
+                                <th>ایمیل</th>
+                                <th>نام</th>
+                            </tr>
+                        </thead>
+                        <tbody id="admin-user-directory-body">
+                            <tr>
+                                <td colspan="3" class="settings-admin-user-empty">در حال بارگذاری...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="settings-admin-user-pagination" id="admin-user-directory-pagination"></div>
+            </div>
+        </div>
+    <?php endif; ?>
+
     <div class="settings-card">
         <h2>حذف حساب</h2>
         <div class="settings-muted">با حذف حساب، همه اطلاعات مرتبط با شما از سیستم پاک می‌شود: گفتگوهای خصوصی، پیام‌های شما در گروه‌ها، تصاویر آپلودشده، عضویت در گروه‌ها، کلیدهای رمزنگاری و داده‌های جانبی. این عملیات قابل بازگشت نیست.</div>
@@ -433,6 +458,7 @@ window.CSRF_TOKEN = "<?=htmlspecialchars(csrf_token())?>";
 window.API_URL = <?=json_encode(app_url('api'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
 window.MY_EMAIL = "<?=htmlspecialchars($myEmail)?>";
 window.CHAT_CRYPTO_AUTO_INIT = false;
+window.SETTINGS_CAN_VIEW_USER_DIRECTORY = <?=json_encode($canViewUserDirectory)?>;
 window.CURRENT_USER_CRYPTO = <?=json_encode([
     'email' => $myEmail,
     'cryptoVersion' => is_array($myUser) ? ($myUser['crypto_version'] ?? null) : null,
@@ -717,6 +743,208 @@ document.addEventListener('DOMContentLoaded', function() {
             playChime();
         });
     }
+});
+
+document.addEventListener('DOMContentLoaded', function() {
+    if (!window.SETTINGS_CAN_VIEW_USER_DIRECTORY) {
+        return;
+    }
+
+    var searchInput = document.getElementById('admin-user-search');
+    var statusNode = document.getElementById('admin-user-directory-status');
+    var bodyNode = document.getElementById('admin-user-directory-body');
+    var paginationNode = document.getElementById('admin-user-directory-pagination');
+
+    if (!searchInput || !statusNode || !bodyNode || !paginationNode) {
+        return;
+    }
+
+    var activeQuery = '';
+    var requestSerial = 0;
+    var debounceTimer = null;
+
+    function setStatus(message, tone) {
+        statusNode.textContent = message;
+        statusNode.classList.remove('success-message', 'error-message');
+        if (tone === 'success') {
+            statusNode.classList.add('success-message');
+        } else if (tone === 'error') {
+            statusNode.classList.add('error-message');
+        }
+    }
+
+    function clearTable() {
+        while (bodyNode.firstChild) {
+            bodyNode.removeChild(bodyNode.firstChild);
+        }
+    }
+
+    function addEmptyRow(message) {
+        clearTable();
+        var row = document.createElement('tr');
+        var cell = document.createElement('td');
+        cell.colSpan = 3;
+        cell.className = 'settings-admin-user-empty';
+        cell.textContent = message;
+        row.appendChild(cell);
+        bodyNode.appendChild(row);
+    }
+
+    function buildAvatarCell(user) {
+        var cell = document.createElement('td');
+        cell.className = 'settings-admin-user-avatar-cell';
+
+        if (user.avatar_url) {
+            var wrapper = document.createElement('span');
+            wrapper.className = 'app-avatar settings-admin-user-avatar';
+            wrapper.setAttribute('aria-hidden', 'true');
+
+            var image = document.createElement('img');
+            image.className = 'app-avatar-image';
+            image.alt = '';
+            image.src = user.avatar_url;
+            wrapper.appendChild(image);
+            cell.appendChild(wrapper);
+            return cell;
+        }
+
+        var placeholder = document.createElement('span');
+        placeholder.className = 'app-avatar app-avatar-placeholder settings-admin-user-avatar';
+        placeholder.setAttribute('aria-hidden', 'true');
+        placeholder.textContent = user.avatar_initial || '؟';
+        cell.appendChild(placeholder);
+        return cell;
+    }
+
+    function renderRows(users, query) {
+        clearTable();
+        if (!Array.isArray(users) || users.length === 0) {
+            addEmptyRow(query ? 'کاربری با این ایمیل پیدا نشد.' : 'کاربری برای نمایش وجود ندارد.');
+            return;
+        }
+
+        users.forEach(function(user) {
+            var row = document.createElement('tr');
+            row.appendChild(buildAvatarCell(user));
+
+            var emailCell = document.createElement('td');
+            emailCell.className = 'settings-admin-user-email';
+            emailCell.textContent = user.email || '';
+            row.appendChild(emailCell);
+
+            var nameCell = document.createElement('td');
+            nameCell.textContent = user.name || 'بدون نام';
+            row.appendChild(nameCell);
+
+            bodyNode.appendChild(row);
+        });
+    }
+
+    function paginationPages(currentPage, totalPages) {
+        var start = Math.max(1, currentPage - 2);
+        var end = Math.min(totalPages, start + 4);
+        start = Math.max(1, end - 4);
+        var pages = [];
+        for (var page = start; page <= end; page += 1) {
+            pages.push(page);
+        }
+        return pages;
+    }
+
+    function createPageButton(label, page, disabled, active, query) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'settings-admin-page-button';
+        button.textContent = label;
+        button.disabled = !!disabled;
+
+        if (active) {
+            button.classList.add('is-active');
+        } else if (!disabled) {
+            button.addEventListener('click', function() {
+                loadDirectory(query, page);
+            });
+        }
+
+        return button;
+    }
+
+    function renderPagination(pagination, query) {
+        paginationNode.innerHTML = '';
+        var currentPage = Math.max(1, Number(pagination.page || 1));
+        var totalPages = Math.max(1, Number(pagination.total_pages || 1));
+
+        if (totalPages <= 1) {
+            return;
+        }
+
+        paginationNode.appendChild(createPageButton('قبلی', currentPage - 1, currentPage <= 1, false, query));
+        paginationPages(currentPage, totalPages).forEach(function(page) {
+            paginationNode.appendChild(createPageButton(String(page), page, false, page === currentPage, query));
+        });
+        paginationNode.appendChild(createPageButton('بعدی', currentPage + 1, currentPage >= totalPages, false, query));
+    }
+
+    function loadDirectory(query, page) {
+        activeQuery = String(query || '').trim().toLowerCase();
+        requestSerial += 1;
+        var currentRequest = requestSerial;
+
+        setStatus('در حال بارگذاری فهرست کاربران...', '');
+        paginationNode.innerHTML = '';
+        addEmptyRow('در حال بارگذاری...');
+
+        var url = new URL(window.API_URL, window.location.origin);
+        url.searchParams.set('action', 'admin_user_directory');
+        url.searchParams.set('q', activeQuery);
+        url.searchParams.set('page', String(Math.max(1, Number(page || 1))));
+
+        fetch(url.toString(), {
+            credentials: 'same-origin'
+        }).then(function(response) {
+            if (!response.ok) {
+                throw new Error('HTTP_' + response.status);
+            }
+
+            return response.json();
+        }).then(function(payload) {
+            if (currentRequest !== requestSerial) {
+                return;
+            }
+
+            if (!payload || payload.ok !== true) {
+                throw new Error('PAYLOAD');
+            }
+
+            var pagination = payload.pagination || {};
+            renderRows(payload.users || [], activeQuery);
+            renderPagination(pagination, activeQuery);
+            setStatus(
+                'نمایش ' + String(pagination.total || 0) + ' کاربر' + (activeQuery ? ' برای جستجوی فعلی.' : '.'),
+                'success'
+            );
+        }).catch(function() {
+            if (currentRequest !== requestSerial) {
+                return;
+            }
+
+            addEmptyRow('بارگذاری فهرست کاربران انجام نشد.');
+            paginationNode.innerHTML = '';
+            setStatus('دریافت فهرست کاربران با خطا مواجه شد.', 'error');
+        });
+    }
+
+    searchInput.addEventListener('input', function() {
+        if (debounceTimer) {
+            window.clearTimeout(debounceTimer);
+        }
+
+        debounceTimer = window.setTimeout(function() {
+            loadDirectory(searchInput.value, 1);
+        }, 220);
+    });
+
+    loadDirectory('', 1);
 });
 </script>
 <script nonce="<?=app_csp_nonce()?>">
