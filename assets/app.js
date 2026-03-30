@@ -3952,6 +3952,13 @@ document.addEventListener('DOMContentLoaded', function() {
                 const shouldOpen = reactionGrid.hidden;
                 reactionGrid.hidden = !shouldOpen;
                 expandButton.classList.toggle('is-active', shouldOpen);
+                expandButton.innerHTML = shouldOpen
+                    ? '<span aria-hidden="true">×</span>'
+                    : '<span aria-hidden="true">+</span>';
+                expandButton.setAttribute(
+                    'aria-label',
+                    shouldOpen ? 'بستن فهرست ایموجی‌ها' : 'نمایش ایموجی‌های بیشتر'
+                );
             });
             reactionBar.appendChild(expandButton);
 

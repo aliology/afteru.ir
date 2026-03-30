@@ -4026,6 +4026,8 @@ body.chat-page::before {
     -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;
+    max-height: min(76vh, 520px);
+    overflow-y: auto;
     opacity: 0;
     transform: translateY(16px) scale(0.98);
     transition: opacity 1s ease, transform 1s ease;
@@ -4037,6 +4039,10 @@ body.chat-page::before {
     gap: 8px;
     flex-wrap: wrap;
     padding: 4px 4px 10px;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: rgba(248, 250, 252, 0.98);
 }
 
 .chat-action-sheet-reaction-grid {
@@ -4044,6 +4050,9 @@ body.chat-page::before {
     grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
     gap: 8px;
     padding: 0 4px 10px;
+    max-height: min(180px, 32vh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 .chat-action-sheet-reaction-grid[hidden] {
@@ -4069,6 +4078,7 @@ body.chat-page::before {
 .chat-action-sheet-reaction-button.is-expand {
     font-size: 1.1rem;
     font-weight: 700;
+    flex: 0 0 auto;
 }
 
 .chat-action-sheet-overlay.is-open {
