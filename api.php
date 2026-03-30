@@ -1,6 +1,20 @@
 <?php
 require_once __DIR__ . '/bootstrap.php';
 
+// Keep fetch endpoints safe during staggered deploys or stale opcode cache:
+// if api.php is newer than bootstrap.php on production, avoid fatals.
+if (!function_exists('app_message_cursor_time')) {
+    function app_message_cursor_time($messageRow) {
+        if (!is_array($messageRow)) {
+            return 0;
+        }
+
+        $messageTime = max(0, (int) ($messageRow['time'] ?? 0));
+        $reactionUpdatedAt = max(0, (int) ($messageRow['reaction_updated_at'] ?? 0));
+        return max($messageTime, $reactionUpdatedAt);
+    }
+}
+
 app_bootstrap_session();
 $myEmail = require_logged_in_user_or_403();
 $action = $_POST['action'] ?? $_GET['action'] ?? '';
