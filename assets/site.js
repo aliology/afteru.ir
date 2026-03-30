@@ -522,9 +522,9 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     const lowBandwidth = !!(window.SitePerformance && window.SitePerformance.isLowBandwidthConnection());
-    const pollVisibleMs = lowBandwidth ? 30000 : 15000;
-    const pollHiddenMs = lowBandwidth ? 30000 : 15000;
-    const pollErrorMs = lowBandwidth ? 90000 : 45000;
+    const pollVisibleMs = lowBandwidth ? 45000 : 30000;
+    const pollHiddenMs = lowBandwidth ? 60000 : 45000;
+    const pollErrorMs = lowBandwidth ? 120000 : 90000;
     const storageKey = 'message-notification-snapshot:' + myEmail;
     let notificationTimer = null;
     let notificationInFlight = false;
@@ -847,10 +847,10 @@ document.addEventListener('DOMContentLoaded', function() {
 
     const incomingCallUi = createIncomingCallOverlay();
     const lowBandwidth = !!(window.SitePerformance && window.SitePerformance.isLowBandwidthConnection());
-    const incomingVisibleIdleMs = lowBandwidth ? 15000 : 10000;
-    const incomingVisibleActiveMs = lowBandwidth ? 7000 : 4000;
-    const incomingHiddenMs = lowBandwidth ? 30000 : 20000;
-    const incomingErrorMs = lowBandwidth ? 30000 : 20000;
+    const incomingVisibleIdleMs = lowBandwidth ? 30000 : 20000;
+    const incomingVisibleActiveMs = lowBandwidth ? 9000 : 6000;
+    const incomingHiddenMs = lowBandwidth ? 45000 : 30000;
+    const incomingErrorMs = lowBandwidth ? 45000 : 30000;
     const incomingLeaderLeaseMs = lowBandwidth ? 32000 : 24000;
     const incomingStoragePrefix = 'incoming-call-sync:' + String(window.MY_EMAIL || '').trim().toLowerCase();
     const incomingLeaderKey = incomingStoragePrefix + ':leader';

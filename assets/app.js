@@ -1953,7 +1953,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const fileName = String(file.name || '').toLowerCase();
         return mimeType.indexOf('video/') === 0
             || mimeType === 'application/ogg'
-            || /\.(mp4|webm|ogv|ogg|mov)$/i.test(fileName);
+            || /\.(mp4|m4v|webm|ogv|ogg|mov|3gp|3g2|mkv|avi|wmv|mpeg|mpg|ts|m2ts)$/i.test(fileName);
     }
 
     function looksLikePdfFile(file) {
@@ -2144,6 +2144,35 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
+    function withTimeout(promise, timeoutMs, timeoutMessage) {
+        return new Promise(function(resolve, reject) {
+            let settled = false;
+            const timer = window.setTimeout(function() {
+                if (settled) {
+                    return;
+                }
+                settled = true;
+                reject(new Error(timeoutMessage || 'زمان عملیات به پایان رسید.'));
+            }, Math.max(1000, Number(timeoutMs || 0)));
+
+            promise.then(function(value) {
+                if (settled) {
+                    return;
+                }
+                settled = true;
+                window.clearTimeout(timer);
+                resolve(value);
+            }).catch(function(error) {
+                if (settled) {
+                    return;
+                }
+                settled = true;
+                window.clearTimeout(timer);
+                reject(error);
+            });
+        });
+    }
+
     function canvasToBlob(canvas, mimeType, quality) {
         return new Promise(function(resolve, reject) {
             canvas.toBlob(function(blob) {
@@ -2161,7 +2190,12 @@ document.addEventListener('DOMContentLoaded', function() {
             return file;
         }
 
-        if (file.type === 'image/gif') {
+        const normalizedType = String(file.type || '').toLowerCase();
+        const shouldOptimize = normalizedType === 'image/jpeg'
+            || normalizedType === 'image/png'
+            || normalizedType === 'image/webp';
+
+        if (!shouldOptimize) {
             return file;
         }
 
@@ -2173,8 +2207,18 @@ document.addEventListener('DOMContentLoaded', function() {
         const maxDimension = Math.max(320, Number(config.maxDimension || 1920));
         const jpegQuality = Math.min(0.92, Math.max(0.5, Number(config.jpegQuality || 0.82)));
         const webpQuality = Math.min(0.92, Math.max(0.5, Number(config.webpQuality || 0.8)));
+        const optimizationTimeoutMs = 15000;
+        const maxClientOptimizationBytes = 12 * 1024 * 1024;
 
-        const image = await loadImageElementFromFile(file);
+        if (Number(file.size || 0) > maxClientOptimizationBytes) {
+            return file;
+        }
+
+        const image = await withTimeout(
+            loadImageElementFromFile(file),
+            optimizationTimeoutMs,
+            'آماده‌سازی تصویر بیش از حد طول کشید.'
+        );
         const sourceWidth = Math.max(1, Number(image.naturalWidth || image.width || 0));
         const sourceHeight = Math.max(1, Number(image.naturalHeight || image.height || 0));
         const scale = Math.min(1, maxDimension / sourceWidth, maxDimension / sourceHeight);
@@ -2201,7 +2245,11 @@ document.addEventListener('DOMContentLoaded', function() {
 
         let optimizedBlob;
         try {
-            optimizedBlob = await canvasToBlob(canvas, outputType, outputQuality);
+            optimizedBlob = await withTimeout(
+                canvasToBlob(canvas, outputType, outputQuality),
+                optimizationTimeoutMs,
+                'فشرده‌سازی تصویر بیش از حد طول کشید.'
+            );
         } catch (error) {
             return file;
         }
@@ -3447,6 +3495,7 @@ document.addEventListener('DOMContentLoaded', function() {
         return new Promise(function(resolve, reject) {
             const request = new XMLHttpRequest();
             request.open('POST', 'api', true);
+            request.timeout = lowBandwidth ? 300000 : 180000;
 
             request.upload.addEventListener('progress', function(event) {
                 if (!event.lengthComputable || typeof onProgress !== 'function') {
@@ -3471,6 +3520,10 @@ document.addEventListener('DOMContentLoaded', function() {
 
             request.addEventListener('abort', function() {
                 reject(new Error(cancelMessage || 'ارسال فایل لغو شد.'));
+            });
+
+            request.addEventListener('timeout', function() {
+                reject(new Error('پاسخی از سرور دریافت نشد. دوباره تلاش کنید.'));
             });
 
             request.send(body);
@@ -3930,8 +3983,24 @@ document.addEventListener('DOMContentLoaded', function() {
 
         target._chatActionMessage = message;
 
+        function shouldIgnoreClickTarget(sourceTarget) {
+            const node = sourceTarget && sourceTarget.nodeType === 1 ? sourceTarget : null;
+            if (!node) {
+                return false;
+            }
+
+            return !!node.closest(
+                'a, button, input, textarea, select, video, audio, .chat-reply-reference, .chat-voice-message, .chat-video-message, .chat-pdf-message'
+            );
+        }
+
         function openMessageActionSheet(event) {
-            event.preventDefault();
+            if (event && typeof event.preventDefault === 'function' && event.type === 'contextmenu') {
+                event.preventDefault();
+            }
+            if (event && shouldIgnoreClickTarget(event.target)) {
+                return;
+            }
             event.stopPropagation();
             clearTimeout(longPressTimer);
             longPressTimer = null;
@@ -3940,34 +4009,12 @@ document.addEventListener('DOMContentLoaded', function() {
 
         target.oncontextmenu = openMessageActionSheet;
         target.addEventListener('contextmenu', openMessageActionSheet);
-
-        function startLongPress() {
-            clearTimeout(longPressTimer);
-            longPressTimer = window.setTimeout(function() {
-                actionSheet.open(message);
-            }, 450);
-        }
-
-        function cancelLongPress() {
-            clearTimeout(longPressTimer);
-            longPressTimer = null;
-        }
-
-        target.addEventListener('touchstart', startLongPress, { passive: true });
-        target.addEventListener('touchend', cancelLongPress);
-        target.addEventListener('touchcancel', cancelLongPress);
-        target.addEventListener('touchmove', cancelLongPress);
-        target.addEventListener('mousedown', function(event) {
-            if (event.button === 2) {
-                openMessageActionSheet(event);
+        target.addEventListener('click', function(event) {
+            if (window.getSelection && String(window.getSelection() || '').trim() !== '') {
                 return;
             }
-            if (event.button === 0) {
-                startLongPress();
-            }
+            openMessageActionSheet(event);
         });
-        target.addEventListener('mouseup', cancelLongPress);
-        target.addEventListener('mouseleave', cancelLongPress);
     }
 
     function findActionMessageFromEventTarget(target) {

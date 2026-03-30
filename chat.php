@@ -485,7 +485,7 @@ app_close_session_readonly();
 
                 <ul class="site-notice-list">
                     <li>همه پیام‌ها شامل متن، تصویر، PDF و پیام صوتی برای امنیت بیشتر شما در ۳ مرحله رمزنگاری می‌شوند.</li>
-                    <li>تمام تصاویر، ویدیوها، فایل‌های PDF و پیام‌های صوتی  پس از ۲۴ ساعت به‌صورت خودکار حذف می‌شوند. این کار برای آزادسازی منابع سرور و حفظ پایداری و رایگان ماندن سرویس انجام می‌شود.</li>
+                    <li>تمام تصاویر، ویدیوها، فایل‌های PDF و پیام‌های صوتی  پس از ۱۲ ساعت به‌صورت خودکار حذف می‌شوند. این کار برای آزادسازی منابع سرور و حفظ پایداری و رایگان ماندن سرویس انجام می‌شود.</li>
                     <li>بهبود نوتیفیکیشن و افزودن فعال سازی ویبره و صدا.</li>
                     <li>افزایش محدودیت حجم آپلود و افزودن امکان آپلود PDF.</li>
                     <li>آپدیت مهم: افزودن مکانیزم خودتخریبی علاوه بر ۳ لایه امنیتی قبلی جهت امنیت بیشتر در صورت بروز هر گونه مشکل احتمالی که منجر به حذف اتوماتیک تمامی اطلاعات کاربران از کل اپلیکیشن خواهد شد.</li>
@@ -768,7 +768,7 @@ app_close_session_readonly();
             <div class="chat-sticker-grid" id="chat-sticker-grid"></div>
         </div>
         <div id="chat-bar">
-            <input type="file" id="image-input" accept="<?=htmlspecialchars($canUploadVideo ? 'image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/ogg,video/quicktime,application/pdf' : 'image/jpeg,image/png,image/webp,image/gif,application/pdf')?>" hidden>
+            <input type="file" id="image-input" accept="<?=htmlspecialchars($canUploadVideo ? 'image/*,video/*,application/pdf,.pdf' : 'image/*,application/pdf,.pdf')?>" hidden>
             <button type="button" id="chat-sticker-button" class="chat-attach-button chat-sticker-button" title="افزودن ایموجی" aria-label="افزودن ایموجی">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20Zm-3.25-12a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5Zm6.5 0a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5ZM8.8 14.8a1 1 0 1 0-1.6 1.2A6.16 6.16 0 0 0 12 18.3c1.92 0 3.71-.87 4.8-2.3a1 1 0 1 0-1.6-1.2A4.14 4.14 0 0 1 12 16.3a4.14 4.14 0 0 1-3.2-1.5Z"/>

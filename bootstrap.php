@@ -28,8 +28,8 @@ define('APP_IMAGE_UPLOAD_MAX_BYTES', 20971520);
 define('APP_VIDEO_UPLOAD_MAX_BYTES', 314572800);
 define('APP_ELEVATED_MEDIA_UPLOAD_MULTIPLIER', 5);
 define('APP_PROFILE_IMAGE_MAX_BYTES', 3145728);
-define('APP_IMAGE_TTL_SECONDS', 86400);
-define('APP_VIDEO_TTL_SECONDS', 86400);
+define('APP_IMAGE_TTL_SECONDS', 43200);
+define('APP_VIDEO_TTL_SECONDS', 43200);
 define('APP_UPLOAD_CLEANUP_INTERVAL', 300);
 //define('APP_IMAGE_MAX_DIMENSION', 1920);
 define('APP_IMAGE_MAX_DIMENSION', 1600);
@@ -50,7 +50,7 @@ define('APP_IMAGE_WEBP_QUALITY', 72);
 define('APP_IMAGE_PNG_COMPRESSION', 9);
 define('APP_VOICE_UPLOAD_MAX_BYTES', 2097152);
 define('APP_VOICE_DELETE_AFTER_PLAY_SECONDS', 21600);
-define('APP_VOICE_TTL_SECONDS', 86400);
+define('APP_VOICE_TTL_SECONDS', 43200);
 define('APP_VOICE_MAX_DURATION_SECONDS', 90);
 define('APP_VOICE_RECORDING_BITS_PER_SECOND', 24000);
 define('APP_VOICE_AUDIO_BITRATE', '64k');
@@ -60,7 +60,7 @@ define('APP_CALL_AUDIO_TTL_SECONDS', 1800);
 define('APP_CALL_VIDEO_MAX_BYTES', 3145728);
 define('APP_CALL_VIDEO_MAX_DURATION_SECONDS', 4);
 define('APP_CALL_VIDEO_TTL_SECONDS', 1800);
-define('APP_EXTENDED_MEDIA_TTL_SECONDS', 259200);
+define('APP_EXTENDED_MEDIA_TTL_SECONDS', 43200);
 define('APP_MEDIA_EXPIRY_MARKER_OFFSET', 315360000);
 define('APP_JSON_STORAGE_FLAGS', JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 define('APP_USERS_ZIP_BACKUP_INTERVAL', 10800);
@@ -939,7 +939,7 @@ function app_site_notice_updated_timestamp() {
         return $timestamp;
     }
 
-    $updatedAt = new DateTimeImmutable('2026-03-28 02:38:40', new DateTimeZone('Asia/Tehran'));
+    $updatedAt = new DateTimeImmutable('2026-03-30 23:11:00', new DateTimeZone('Asia/Tehran'));
     $timestamp = $updatedAt->getTimestamp();
     return $timestamp;
 }
@@ -1612,10 +1612,18 @@ function app_allowed_image_upload_types() {
 function app_allowed_video_upload_types() {
     return [
         'video/mp4' => 'mp4',
+        'video/x-m4v' => 'm4v',
         'video/webm' => 'webm',
         'video/ogg' => 'ogv',
         'application/ogg' => 'ogv',
         'video/quicktime' => 'mov',
+        'video/3gpp' => '3gp',
+        'video/3gpp2' => '3g2',
+        'video/x-matroska' => 'mkv',
+        'video/x-msvideo' => 'avi',
+        'video/x-ms-wmv' => 'wmv',
+        'video/mpeg' => 'mpeg',
+        'video/mp2t' => 'ts',
     ];
 }
 
@@ -2487,28 +2495,25 @@ function app_store_uploaded_image($file, $readers, $uploaderEmail = '') {
         throw new RuntimeException('فایل تصویر معتبر نیست.');
     }
 
-    $mime = '';
-    if (class_exists('finfo')) {
-        $finfo = new finfo(FILEINFO_MIME_TYPE);
-        $mime = (string) $finfo->file($tmpName);
-    } elseif (function_exists('mime_content_type')) {
-        $mime = (string) mime_content_type($tmpName);
-    }
     $allowedTypes = app_allowed_image_upload_types();
-    if (!isset($allowedTypes[$mime])) {
+    $mime = app_resolve_uploaded_mime($file, $allowedTypes);
+    if ($mime === '') {
         throw new RuntimeException('فرمت تصویر پشتیبانی نمی‌شود.');
     }
 
-    $imageInfo = @getimagesize($tmpName);
-    if ($imageInfo === false) {
-        throw new RuntimeException('فایل انتخاب‌شده تصویر معتبر نیست.');
+    $imageInfo = null;
+    if (app_can_process_image_with_gd($mime, $tmpName)) {
+        $imageInfo = @getimagesize($tmpName);
+        if ($imageInfo === false) {
+            throw new RuntimeException('فایل انتخاب‌شده تصویر معتبر نیست.');
+        }
     }
 
     ensure_directory(APP_UPLOAD_DIR);
     $token = bin2hex(random_bytes(16));
     $ext = $allowedTypes[$mime];
     $path = APP_UPLOAD_DIR . '/' . $token . '.' . $ext;
-    $stored = app_process_uploaded_image($tmpName, $mime, $path, $imageInfo);
+    $stored = is_array($imageInfo) ? app_process_uploaded_image($tmpName, $mime, $path, $imageInfo) : false;
     if ($stored === false && !move_uploaded_file($tmpName, $path)) {
         throw new RuntimeException('ذخیره تصویر انجام نشد.');
     }
@@ -2629,6 +2634,24 @@ function app_resolve_uploaded_mime($file, $allowedTypes) {
     foreach ($candidates as $candidate) {
         if (isset($allowedTypes[$candidate])) {
             return $candidate;
+        }
+    }
+
+    $originalName = (string) ($file['name'] ?? '');
+    $originalExt = strtolower(trim((string) pathinfo($originalName, PATHINFO_EXTENSION)));
+    $extensionAliases = [
+        'jpeg' => 'jpg',
+        'mpg' => 'mpeg',
+        'm2ts' => 'ts',
+    ];
+    if ($originalExt !== '' && isset($extensionAliases[$originalExt])) {
+        $originalExt = $extensionAliases[$originalExt];
+    }
+    if ($originalExt !== '') {
+        foreach ($allowedTypes as $candidateMime => $candidateExt) {
+            if (strtolower((string) $candidateExt) === $originalExt) {
+                return (string) $candidateMime;
+            }
         }
     }
 
@@ -3904,7 +3927,7 @@ function app_recent_thread_items_for_user($myEmail, $users = null, $groups = nul
     }
 
     $cachePath = app_recent_thread_items_cache_path($myEmail);
-    $cacheTtlSeconds = 45;
+    $cacheTtlSeconds = 120;
     if ($cachePath !== '' && is_file($cachePath)) {
         $cachedPayload = json_read_file($cachePath, []);
         $cachedFetchedAt = max(0, (int) ($cachedPayload['fetched_at'] ?? 0));

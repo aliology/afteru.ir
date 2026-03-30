@@ -97,7 +97,7 @@ async function _bgPollLoop() {
     while (_bgPoll.running && _bgPoll.config && _bgPoll.config.apiUrl) {
         await _bgPollOnce().catch(function() {});
         if (!_bgPoll.running) break;
-        await new Promise(function(r) { setTimeout(r, 10000); });
+        await new Promise(function(r) { setTimeout(r, 30000); });
     }
     _bgPoll.running = false;
 }

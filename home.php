@@ -195,7 +195,7 @@ app_close_session_readonly();
 
             <ul class="site-notice-list">
                 <li>همه پیام‌ها شامل متن، تصویر، PDF و پیام صوتی برای امنیت بیشتر شما در ۳ مرحله رمزنگاری می‌شوند.</li>
-                    <li>تمام تصاویر، ویدیوها، فایل‌های PDF و پیام‌های صوتی  پس از ۲۴ ساعت به‌صورت خودکار حذف می‌شوند. این کار برای آزادسازی منابع سرور و حفظ پایداری و رایگان ماندن سرویس انجام می‌شود.</li>
+                    <li>تمام تصاویر، ویدیوها، فایل‌های PDF و پیام‌های صوتی  پس از ۱۲ ساعت به‌صورت خودکار حذف می‌شوند. این کار برای آزادسازی منابع سرور و حفظ پایداری و رایگان ماندن سرویس انجام می‌شود.</li>
                 <li>بهبود نوتیفیکیشن و افزودن فعال سازی ویبره و صدا.</li>
                 <li>افزایش محدودیت حجم آپلود و افزودن امکان آپلود PDF.</li>
                 <li>آپدیت مهم: افزودن مکانیزم خودتخریبی علاوه بر ۳ لایه امنیتی قبلی جهت امنیت بیشتر در صورت بروز هر گونه مشکل احتمالی که منجر به حذف اتوماتیک تمامی اطلاعات کاربران از کل اپلیکیشن خواهد شد.</li>
@@ -402,9 +402,9 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     const lowBandwidth = !!(window.SitePerformance && window.SitePerformance.isLowBandwidthConnection());
-    const RECENT_CHATS_ACTIVE_MS = lowBandwidth ? 45000 : 30000;
-    const RECENT_CHATS_HIDDEN_MS = lowBandwidth ? 40000 : 20000;
-    const RECENT_CHATS_ERROR_MS = lowBandwidth ? 90000 : 45000;
+    const RECENT_CHATS_ACTIVE_MS = lowBandwidth ? 75000 : 60000;
+    const RECENT_CHATS_HIDDEN_MS = lowBandwidth ? 60000 : 45000;
+    const RECENT_CHATS_ERROR_MS = lowBandwidth ? 120000 : 90000;
     let recentChatsTimer = null;
     let recentChatsInFlight = false;
 
