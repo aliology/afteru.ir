@@ -63,7 +63,6 @@ define('APP_CALL_VIDEO_TTL_SECONDS', 1800);
 define('APP_EXTENDED_MEDIA_TTL_SECONDS', 43200);
 define('APP_MEDIA_EXPIRY_MARKER_OFFSET', 315360000);
 define('APP_JSON_STORAGE_FLAGS', JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-define('APP_USERS_ZIP_BACKUP_INTERVAL', 10800);
 
 function app_users_file_log_path() {
     return APP_STORAGE_DIR . '/logs/users-file-events.log';
@@ -96,139 +95,8 @@ function app_log_storage_file_event($event, $details = []) {
     app_log_file_event(app_storage_file_log_path(), $event, $details);
 }
 
-function app_backup_users_file($path) {
-    if (!is_file($path)) {
-        return;
-    }
-
-    ensure_directory(app_users_file_backup_dir());
-    $backupPath = app_users_file_backup_dir() . '/users-' . date('Ymd-His') . '-' . substr(bin2hex(random_bytes(4)), 0, 8) . '.json';
-    copy($path, $backupPath);
-    app_log_users_file_event('backup-created', ['backup_path' => $backupPath]);
-}
-
 function app_users_zip_backup_dir() {
     return dirname(APP_USERS_FILE);
-}
-
-function app_users_zip_backup_stamp_path() {
-    return APP_STORAGE_DIR . '/.users-zip-backup.json';
-}
-
-function app_users_zip_backup_lock_path() {
-    return APP_STORAGE_DIR . '/.users-zip-backup.lock';
-}
-
-function app_users_zip_backup_path($timestamp, $suffix = '') {
-    $timestamp = max(0, (int) $timestamp);
-    $suffix = trim((string) $suffix);
-    $filename = 'users-backup-' . date('Ymd-His', $timestamp);
-    if ($suffix !== '') {
-        $filename .= '-' . preg_replace('/[^a-z0-9_-]/i', '', $suffix);
-    }
-
-    return app_users_zip_backup_dir() . '/' . $filename . '.zip';
-}
-
-function app_write_users_zip_backup_archive($sourcePath, $zipPath) {
-    $sourcePath = (string) $sourcePath;
-    $zipPath = (string) $zipPath;
-    if ($sourcePath === '' || $zipPath === '' || !is_file($sourcePath)) {
-        return false;
-    }
-
-    if (class_exists('ZipArchive')) {
-        $zip = new ZipArchive();
-        $opened = $zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE);
-        if ($opened === true) {
-            $added = $zip->addFile($sourcePath, basename($sourcePath));
-            $closed = $zip->close();
-            if ($added && $closed && is_file($zipPath) && filesize($zipPath) > 0) {
-                return true;
-            }
-        }
-
-        if (is_file($zipPath)) {
-            @unlink($zipPath);
-        }
-    }
-
-    $output = '';
-    $exitCode = app_run_process(['zip', '-j', '-q', $zipPath, $sourcePath], $output);
-    if ($exitCode === 0 && is_file($zipPath) && filesize($zipPath) > 0) {
-        return true;
-    }
-
-    if (is_file($zipPath)) {
-        @unlink($zipPath);
-    }
-
-    return false;
-}
-
-function app_create_users_zip_backup($force = false) {
-    $sourcePath = APP_USERS_FILE;
-    if (!is_file($sourcePath)) {
-        return '';
-    }
-
-    ensure_directory(app_users_zip_backup_dir());
-    $lockHandle = fopen(app_users_zip_backup_lock_path(), 'c+');
-    if ($lockHandle === false) {
-        throw new RuntimeException('Unable to open users ZIP backup lock.');
-    }
-
-    try {
-        $lockMode = $force ? LOCK_EX : (LOCK_EX | LOCK_NB);
-        if (!flock($lockHandle, $lockMode)) {
-            if (!$force) {
-                return '';
-            }
-            throw new RuntimeException('Unable to lock users ZIP backup.');
-        }
-
-        $stampPath = app_users_zip_backup_stamp_path();
-        $stamp = json_read_file($stampPath, ['last_run' => 0]);
-        $lastRun = max(0, (int) ($stamp['last_run'] ?? 0));
-        $now = time();
-        if (!$force && ($now - $lastRun) < APP_USERS_ZIP_BACKUP_INTERVAL) {
-            return '';
-        }
-
-        $zipPath = app_users_zip_backup_path($now);
-        $attempt = 1;
-        while (is_file($zipPath)) {
-            $zipPath = app_users_zip_backup_path($now, (string) $attempt);
-            $attempt++;
-        }
-
-        if (!app_write_users_zip_backup_archive($sourcePath, $zipPath)) {
-            throw new RuntimeException('Unable to create users ZIP backup archive.');
-        }
-
-        @chmod($zipPath, 0600);
-        $sourceSize = @filesize($sourcePath);
-        json_write_file($stampPath, [
-            'last_run' => $now,
-            'last_backup_path' => $zipPath,
-            'source_size' => $sourceSize === false ? 0 : (int) $sourceSize,
-            'source_mtime' => max(0, (int) @filemtime($sourcePath)),
-        ]);
-
-        app_log_users_file_event('zip-backup-created', [
-            'backup_path' => $zipPath,
-            'source_path' => $sourcePath,
-        ]);
-
-        return $zipPath;
-    } finally {
-        flock($lockHandle, LOCK_UN);
-        fclose($lockHandle);
-    }
-}
-
-function app_backup_users_zip_if_due() {
-    return app_create_users_zip_backup(false);
 }
 
 function app_is_https() {
