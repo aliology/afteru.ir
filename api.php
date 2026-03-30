@@ -1747,6 +1747,85 @@ if ($action === 'edit_own_message') {
     exit('OK');
 }
 
+if ($action === 'react_message') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        echo json_encode(['ok' => false], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    verify_csrf_or_abort($_POST['csrf_token'] ?? '');
+
+    $groupId = normalize_group_id($_POST['gid'] ?? '');
+    $chatPair = normalize_chat_pair_from_cid($_POST['cid'] ?? '');
+    $messageId = normalize_message_id($_POST['message_id'] ?? '');
+    if (($groupId === '' && ($chatPair === null || !in_array($myEmail, $chatPair, true))) || $messageId === '') {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'error' => 'REQUEST'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    $queryParams = [];
+    $includeDirectMeta = false;
+    if ($groupId !== '') {
+        $group = app_group_record($groupId);
+        if (!is_array($group) || !app_group_has_member($group, $myEmail)) {
+            http_response_code(404);
+            echo json_encode(['ok' => false, 'error' => 'CHAT'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            exit;
+        }
+
+        $filename = app_group_storage_path($groupId);
+        $queryParams = ['gid' => $groupId];
+    } else {
+        if (!app_direct_chat_is_accessible($chatPair, $users)) {
+            http_response_code(404);
+            echo json_encode(['ok' => false, 'error' => 'CHAT'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            exit;
+        }
+
+        $filename = conversation_storage_path($chatPair[0], $chatPair[1]);
+        $queryParams = ['cid' => $_POST['cid'] ?? ''];
+        $includeDirectMeta = true;
+    }
+
+    $updated = false;
+    $updatedMessage = null;
+    $emoji = (string) ($_POST['emoji'] ?? '');
+    json_update_file($filename, [], function ($messages) use ($myEmail, $messageId, $emoji, &$updated, &$updatedMessage) {
+        $messages = is_array($messages) ? $messages : [];
+        foreach ($messages as $index => &$msg) {
+            if (app_message_id($msg, $index) !== $messageId || !is_array($msg)) {
+                continue;
+            }
+
+            $msg = app_apply_message_reaction($msg, $myEmail, $emoji);
+            if (normalize_message_id($msg['id'] ?? '') === '') {
+                $msg['id'] = $messageId;
+            }
+            $updated = true;
+            $updatedMessage = $msg;
+            return $messages;
+        }
+        unset($msg);
+
+        return $messages;
+    });
+
+    if (!$updated || !is_array($updatedMessage)) {
+        http_response_code(404);
+        echo json_encode(['ok' => false, 'error' => 'MESSAGE'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    echo json_encode([
+        'ok' => true,
+        'message' => app_build_sent_message_response_row($updatedMessage, $messageId, $myEmail, $queryParams, $includeDirectMeta),
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
 if ($action === 'clear_chat_for_me') {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
         http_response_code(405);
@@ -2421,7 +2500,8 @@ if ($action === 'fetch') {
 
         foreach ($messages as $index => $msg) {
             $messageTime = isset($msg['time']) ? (int) $msg['time'] : 0;
-            if ($messageTime <= $lastTime) {
+            $messageCursorTime = app_message_cursor_time($msg);
+            if ($messageCursorTime <= $lastTime) {
                 continue;
             }
 
@@ -2526,7 +2606,8 @@ if ($action === 'fetch') {
 
     foreach ($messages as $index => $msg) {
         $messageTime = isset($msg['time']) ? (int) $msg['time'] : 0;
-        if ($messageTime <= $lastTime) {
+        $messageCursorTime = app_message_cursor_time($msg);
+        if ($messageCursorTime <= $lastTime) {
             continue;
         }
 

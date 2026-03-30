@@ -4664,6 +4664,145 @@ function app_find_message_row_by_id($messages, $messageId) {
     return null;
 }
 
+function app_normalize_reaction_emoji($value) {
+    $value = trim((string) $value);
+    if ($value === '') {
+        return '';
+    }
+
+    $value = preg_replace('/\s+/u', '', $value);
+    if (!is_string($value) || $value === '') {
+        return '';
+    }
+
+    if (function_exists('mb_strlen')) {
+        return mb_strlen($value, 'UTF-8') <= 8 ? $value : '';
+    }
+
+    return strlen($value) <= 32 ? $value : '';
+}
+
+function app_normalize_message_reactions($reactions) {
+    if (!is_array($reactions)) {
+        return [];
+    }
+
+    $normalized = [];
+    foreach ($reactions as $key => $value) {
+        $email = '';
+        $emoji = '';
+
+        if (is_int($key) && is_array($value)) {
+            $email = normalize_email($value['email'] ?? '');
+            $emoji = app_normalize_reaction_emoji($value['emoji'] ?? '');
+        } else {
+            $email = normalize_email($key);
+            $emoji = app_normalize_reaction_emoji($value);
+        }
+
+        if ($email === '' || $emoji === '') {
+            continue;
+        }
+
+        $normalized[$email] = $emoji;
+    }
+
+    ksort($normalized, SORT_STRING);
+    return $normalized;
+}
+
+function app_message_reaction_summary($messageRow, $readerEmail = '') {
+    $readerEmail = normalize_email($readerEmail);
+    $reactions = app_normalize_message_reactions(is_array($messageRow) ? ($messageRow['reactions'] ?? []) : []);
+    if (empty($reactions)) {
+        return [
+            'items' => [],
+            'own_reaction' => '',
+        ];
+    }
+
+    $counts = [];
+    $ownReaction = '';
+    foreach ($reactions as $email => $emoji) {
+        if (!isset($counts[$emoji])) {
+            $counts[$emoji] = [
+                'emoji' => $emoji,
+                'count' => 0,
+                'reacted' => false,
+            ];
+        }
+
+        $counts[$emoji]['count']++;
+        if ($readerEmail !== '' && $email === $readerEmail) {
+            $counts[$emoji]['reacted'] = true;
+            $ownReaction = $emoji;
+        }
+    }
+
+    $items = array_values($counts);
+    usort($items, function ($left, $right) {
+        $leftReacted = !empty($left['reacted']) ? 1 : 0;
+        $rightReacted = !empty($right['reacted']) ? 1 : 0;
+        if ($leftReacted !== $rightReacted) {
+            return $rightReacted <=> $leftReacted;
+        }
+
+        $leftCount = max(0, (int) ($left['count'] ?? 0));
+        $rightCount = max(0, (int) ($right['count'] ?? 0));
+        if ($leftCount !== $rightCount) {
+            return $rightCount <=> $leftCount;
+        }
+
+        return strcmp((string) ($left['emoji'] ?? ''), (string) ($right['emoji'] ?? ''));
+    });
+
+    return [
+        'items' => $items,
+        'own_reaction' => $ownReaction,
+    ];
+}
+
+function app_message_cursor_time($messageRow) {
+    if (!is_array($messageRow)) {
+        return 0;
+    }
+
+    $messageTime = max(0, (int) ($messageRow['time'] ?? 0));
+    $reactionUpdatedAt = max(0, (int) ($messageRow['reaction_updated_at'] ?? 0));
+    return max($messageTime, $reactionUpdatedAt);
+}
+
+function app_apply_message_reaction($messageRow, $email, $emoji) {
+    if (!is_array($messageRow)) {
+        return $messageRow;
+    }
+
+    $email = normalize_email($email);
+    if ($email === '') {
+        return $messageRow;
+    }
+
+    $emoji = app_normalize_reaction_emoji($emoji);
+    $reactions = app_normalize_message_reactions($messageRow['reactions'] ?? []);
+
+    if ($emoji === '' || (($reactions[$email] ?? '') === $emoji)) {
+        unset($reactions[$email]);
+    } else {
+        $reactions[$email] = $emoji;
+        ksort($reactions, SORT_STRING);
+    }
+
+    if (empty($reactions)) {
+        unset($messageRow['reactions']);
+    } else {
+        $messageRow['reactions'] = $reactions;
+    }
+
+    $messageRow['reaction_updated_at'] = time();
+
+    return $messageRow;
+}
+
 function app_append_image_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail) {
     $row = is_array($row) ? $row : [];
     $image = app_normalize_message_image($messageRow['image'] ?? null);
@@ -4775,6 +4914,22 @@ function app_append_reply_fields_to_row($row, $messageRow) {
     return $row;
 }
 
+function app_append_reaction_fields_to_row($row, $messageRow, $readerEmail) {
+    $row = is_array($row) ? $row : [];
+    $cursorTime = app_message_cursor_time($messageRow);
+    if ($cursorTime > 0) {
+        $row['cursor_time'] = $cursorTime;
+    }
+    $summary = app_message_reaction_summary($messageRow, $readerEmail);
+    if (!empty($summary['items'])) {
+        $row['reactions'] = $summary['items'];
+    }
+    if (($summary['own_reaction'] ?? '') !== '') {
+        $row['own_reaction'] = $summary['own_reaction'];
+    }
+    return $row;
+}
+
 function app_append_pdf_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail) {
     $row = is_array($row) ? $row : [];
     $pdf = app_normalize_message_pdf($messageRow['pdf'] ?? null);
@@ -4812,6 +4967,7 @@ function app_append_pdf_fields_to_row($row, $messageRow, $messageId, $queryParam
 
 function app_append_attachment_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail) {
     $row = app_append_reply_fields_to_row($row, $messageRow);
+    $row = app_append_reaction_fields_to_row($row, $messageRow, $readerEmail);
     $row = app_append_image_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail);
     $row = app_append_video_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail);
     $row = app_append_voice_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail);

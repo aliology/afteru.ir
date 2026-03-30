@@ -410,11 +410,8 @@ if ($canViewWebsiteStats) {
     <?php if ($canViewUserDirectory): ?>
         <div class="settings-card">
             <h2>فهرست کاربران</h2>
-            <div class="settings-muted">کاربران به‌صورت صفحه‌بندی‌شده و ۱۰ مورد در هر صفحه نمایش داده می‌شوند. جستجو بر اساس ایمیل انجام می‌شود و نتایج بدون رفرش صفحه به‌روزرسانی می‌شوند.</div>
             <div class="settings-admin-directory" id="admin-user-directory">
-                <label for="admin-user-search">جستجوی ایمیل</label>
-                <input id="admin-user-search" type="search" placeholder="مثلاً user@example.com" autocomplete="off" spellcheck="false">
-                <div class="settings-message" id="admin-user-directory-status">در حال آماده‌سازی فهرست کاربران...</div>
+                <input id="admin-user-search" type="search" autocomplete="off" spellcheck="false">
                 <div class="settings-admin-user-table-wrap">
                     <table class="settings-admin-user-table">
                         <thead>
@@ -751,27 +748,16 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     var searchInput = document.getElementById('admin-user-search');
-    var statusNode = document.getElementById('admin-user-directory-status');
     var bodyNode = document.getElementById('admin-user-directory-body');
     var paginationNode = document.getElementById('admin-user-directory-pagination');
 
-    if (!searchInput || !statusNode || !bodyNode || !paginationNode) {
+    if (!searchInput || !bodyNode || !paginationNode) {
         return;
     }
 
     var activeQuery = '';
     var requestSerial = 0;
     var debounceTimer = null;
-
-    function setStatus(message, tone) {
-        statusNode.textContent = message;
-        statusNode.classList.remove('success-message', 'error-message');
-        if (tone === 'success') {
-            statusNode.classList.add('success-message');
-        } else if (tone === 'error') {
-            statusNode.classList.add('error-message');
-        }
-    }
 
     function clearTable() {
         while (bodyNode.firstChild) {
@@ -833,7 +819,7 @@ document.addEventListener('DOMContentLoaded', function() {
             row.appendChild(emailCell);
 
             var nameCell = document.createElement('td');
-            nameCell.textContent = user.name || 'بدون نام';
+            nameCell.textContent = user.name || '';
             row.appendChild(nameCell);
 
             bodyNode.appendChild(row);
@@ -890,7 +876,6 @@ document.addEventListener('DOMContentLoaded', function() {
         requestSerial += 1;
         var currentRequest = requestSerial;
 
-        setStatus('در حال بارگذاری فهرست کاربران...', '');
         paginationNode.innerHTML = '';
         addEmptyRow('در حال بارگذاری...');
 
@@ -919,10 +904,6 @@ document.addEventListener('DOMContentLoaded', function() {
             var pagination = payload.pagination || {};
             renderRows(payload.users || [], activeQuery);
             renderPagination(pagination, activeQuery);
-            setStatus(
-                'نمایش ' + String(pagination.total || 0) + ' کاربر' + (activeQuery ? ' برای جستجوی فعلی.' : '.'),
-                'success'
-            );
         }).catch(function() {
             if (currentRequest !== requestSerial) {
                 return;
@@ -930,7 +911,6 @@ document.addEventListener('DOMContentLoaded', function() {
 
             addEmptyRow('بارگذاری فهرست کاربران انجام نشد.');
             paginationNode.innerHTML = '';
-            setStatus('دریافت فهرست کاربران با خطا مواجه شد.', 'error');
         });
     }
 

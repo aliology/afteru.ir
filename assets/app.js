@@ -210,6 +210,7 @@ document.addEventListener('DOMContentLoaded', function() {
     let hasFrozenRemoteFrame = false;
     let localVideoDragState = null;
     let stickerPickerCloseTimer = null;
+    const quickReactionEmojis = ['❤️', '👍', '😂', '🔥', '😮', '😢'];
     const stickerPack = [
         { emoji: '😀', label: 'خنده' },
         { emoji: '😁', label: 'شاد' },
@@ -3273,6 +3274,32 @@ document.addEventListener('DOMContentLoaded', function() {
         await throwIfNotOk(response, 'ویرایش پیام انجام نشد.');
     }
 
+    async function setMessageReaction(messageId, emoji) {
+        if (!messageId) {
+            throw new Error('پیام معتبر نیست.');
+        }
+
+        const body = new URLSearchParams({
+            action: 'react_message',
+            csrf_token: window.CSRF_TOKEN || '',
+            message_id: String(messageId),
+            emoji: String(emoji || '')
+        });
+
+        if (isGroupChat) {
+            body.set('gid', window.GROUP_ID || '');
+        } else {
+            body.set('cid', window.CHAT_CID || '');
+        }
+
+        const response = await fetch('api', {
+            method: 'POST',
+            body: body
+        });
+
+        return parseJsonResponseOrThrow(response, 'ثبت واکنش انجام نشد.');
+    }
+
     async function clearChatForMe() {
         if (isGroupChat) {
             return;
@@ -3713,6 +3740,58 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
+    function syncRenderedMessageState(message) {
+        const messageId = String(message && message.id || '');
+        if (messageId === '') {
+            return;
+        }
+
+        lastMsgTime = Math.max(lastMsgTime, Number(message.cursorTime || message.time || 0));
+
+        rememberMessageForReply(message);
+
+        const wrapper = findMessageNodeById(messageId);
+        if (!wrapper) {
+            return;
+        }
+
+        const bubble = wrapper.querySelector('.chat-bubble');
+        const metaNode = bubble ? bubble.querySelector('.chat-message-meta') : null;
+        if (!bubble || !metaNode) {
+            return;
+        }
+
+        const previousReactionNode = metaNode.querySelector('.chat-message-reactions');
+        if (previousReactionNode) {
+            previousReactionNode.remove();
+        }
+
+        const reactionNode = buildMessageReactionNode(message);
+        if (reactionNode) {
+            metaNode.insertBefore(reactionNode, metaNode.firstChild || null);
+        }
+
+        bubble._chatActionMessage = {
+            id: messageId,
+            from: String(message.from || ''),
+            text: String(message.text || ''),
+            imageUrl: String(message.imageUrl || ''),
+            imageExpired: !!message.imageExpired,
+            videoUrl: String(message.videoUrl || ''),
+            videoExpired: !!message.videoExpired,
+            voiceUrl: String(message.voiceUrl || ''),
+            voiceExpired: !!message.voiceExpired,
+            pdfUrl: String(message.pdfUrl || ''),
+            pdfExpired: !!message.pdfExpired,
+            reactions: normalizeReactionItems(message.reactions),
+            ownReaction: String(message.ownReaction || ''),
+            canDelete: !!message.canDelete,
+            canEdit: !!message.canEdit
+        };
+
+        refreshReplyReferenceNodes();
+    }
+
     function setEditingState(message) {
         if (!editBar || !editLabel) {
             return;
@@ -3764,9 +3843,18 @@ document.addEventListener('DOMContentLoaded', function() {
         overlay.className = 'chat-action-sheet-overlay';
         overlay.hidden = true;
         let closeTimer = null;
+        let currentMessage = null;
 
         const panel = document.createElement('div');
         panel.className = 'chat-action-sheet';
+
+        const reactionBar = document.createElement('div');
+        reactionBar.className = 'chat-action-sheet-reactions';
+        reactionBar.hidden = true;
+
+        const reactionGrid = document.createElement('div');
+        reactionGrid.className = 'chat-action-sheet-reaction-grid';
+        reactionGrid.hidden = true;
 
         const replyButton = document.createElement('button');
         replyButton.type = 'button';
@@ -3793,6 +3881,8 @@ document.addEventListener('DOMContentLoaded', function() {
         cancelButton.className = 'chat-action-sheet-item is-cancel';
         cancelButton.textContent = 'انصراف';
 
+        panel.appendChild(reactionBar);
+        panel.appendChild(reactionGrid);
         panel.appendChild(replyButton);
         panel.appendChild(editButton);
         panel.appendChild(deleteButton);
@@ -3801,9 +3891,94 @@ document.addEventListener('DOMContentLoaded', function() {
         overlay.appendChild(panel);
         document.body.appendChild(overlay);
 
+        function createReactionButton(emoji, active) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'chat-action-sheet-reaction-button' + (active ? ' is-active' : '');
+            button.textContent = emoji;
+            button.setAttribute('aria-label', 'واکنش ' + emoji);
+            return button;
+        }
+
+        async function applyReactionSelection(emoji) {
+            if (!currentMessage || !currentMessage.id) {
+                return;
+            }
+
+            const targetMessage = currentMessage;
+            close();
+
+            try {
+                const payload = await setMessageReaction(targetMessage.id, emoji);
+                const updatedRows = await decryptRows([payload.message || {}]);
+                if (!updatedRows[0] || !updatedRows[0].id) {
+                    await loadAllMessages(false);
+                    return;
+                }
+
+                syncRenderedMessageState(updatedRows[0]);
+            } catch (error) {
+                window.ChatCrypto.setStatus(error.message || 'ثبت واکنش انجام نشد.', true);
+            }
+        }
+
+        function renderReactionChoices(message) {
+            reactionBar.innerHTML = '';
+            reactionGrid.innerHTML = '';
+            reactionGrid.hidden = true;
+
+            if (!message || !message.id) {
+                reactionBar.hidden = true;
+                return;
+            }
+
+            const currentReaction = String(message.ownReaction || '');
+            reactionBar.hidden = false;
+
+            quickReactionEmojis.forEach(function(emoji) {
+                const button = createReactionButton(emoji, currentReaction === emoji);
+                button.addEventListener('click', function() {
+                    applyReactionSelection(emoji);
+                });
+                reactionBar.appendChild(button);
+            });
+
+            const expandButton = document.createElement('button');
+            expandButton.type = 'button';
+            expandButton.className = 'chat-action-sheet-reaction-button is-expand';
+            expandButton.innerHTML = '<span aria-hidden="true">+</span>';
+            expandButton.setAttribute('aria-label', 'نمایش ایموجی‌های بیشتر');
+            expandButton.addEventListener('click', function() {
+                const shouldOpen = reactionGrid.hidden;
+                reactionGrid.hidden = !shouldOpen;
+                expandButton.classList.toggle('is-active', shouldOpen);
+            });
+            reactionBar.appendChild(expandButton);
+
+            const seenEmojis = [];
+            stickerPack.forEach(function(sticker) {
+                const emoji = String(sticker && sticker.emoji || '');
+                if (emoji === '' || seenEmojis.indexOf(emoji) !== -1) {
+                    return;
+                }
+                seenEmojis.push(emoji);
+
+                const button = createReactionButton(emoji, currentReaction === emoji);
+                button.addEventListener('click', function() {
+                    applyReactionSelection(emoji);
+                });
+                reactionGrid.appendChild(button);
+            });
+        }
+
         function close() {
             overlay.classList.remove('is-open');
             overlay.classList.add('is-closing');
+            currentMessage = null;
+            reactionBar.innerHTML = '';
+            reactionBar.hidden = true;
+            reactionGrid.innerHTML = '';
+            reactionGrid.hidden = true;
             replyButton.onclick = null;
             editButton.onclick = null;
             deleteButton.onclick = null;
@@ -3831,6 +4006,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     return;
                 }
 
+                currentMessage = message;
                 overlay.hidden = false;
                 overlay.classList.remove('is-closing');
                 if (closeTimer) {
@@ -3840,6 +4016,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 window.requestAnimationFrame(function() {
                     overlay.classList.add('is-open');
                 });
+                renderReactionChoices(message);
                 replyButton.hidden = false;
                 editButton.hidden = !message.canEdit;
                 deleteButton.hidden = !message.canDelete;
@@ -4004,7 +4181,7 @@ document.addEventListener('DOMContentLoaded', function() {
             event.stopPropagation();
             clearTimeout(longPressTimer);
             longPressTimer = null;
-            actionSheet.open(message);
+            actionSheet.open(target._chatActionMessage || message);
         }
 
         target.oncontextmenu = openMessageActionSheet;
@@ -4346,6 +4523,49 @@ document.addEventListener('DOMContentLoaded', function() {
         return card;
     }
 
+    function normalizeReactionItems(reactions) {
+        return (Array.isArray(reactions) ? reactions : []).map(function(item) {
+            return {
+                emoji: String(item && item.emoji || ''),
+                count: Math.max(0, Number(item && item.count || 0)),
+                reacted: !!(item && item.reacted),
+            };
+        }).filter(function(item) {
+            return item.emoji !== '' && item.count > 0;
+        });
+    }
+
+    function buildMessageReactionNode(message) {
+        const items = normalizeReactionItems(message && message.reactions);
+        if (items.length === 0) {
+            return null;
+        }
+
+        const container = document.createElement('div');
+        container.className = 'chat-message-reactions';
+
+        items.forEach(function(item) {
+            const chip = document.createElement('span');
+            chip.className = 'chat-message-reaction' + (item.reacted ? ' is-reacted' : '');
+
+            const emojiNode = document.createElement('span');
+            emojiNode.className = 'chat-message-reaction-emoji';
+            emojiNode.textContent = item.emoji;
+            chip.appendChild(emojiNode);
+
+            if (item.count > 1) {
+                const countNode = document.createElement('span');
+                countNode.className = 'chat-message-reaction-count';
+                countNode.textContent = String(item.count);
+                chip.appendChild(countNode);
+            }
+
+            container.appendChild(chip);
+        });
+
+        return container;
+    }
+
     function timestampToDateString(ts) {
         const d = new Date(Number(ts || 0) * 1000);
         const y = d.getFullYear();
@@ -4417,7 +4637,17 @@ document.addEventListener('DOMContentLoaded', function() {
             }
             const messageId = String(m.id || '');
             const isNewById = messageId !== '' && !renderedMessageIds.has(messageId);
-            if (isNewById || m.time > lastMsgTime) {
+            const messageCursorTime = Number(m.cursorTime || m.time || 0);
+
+            if (!isNewById && messageId !== '') {
+                if (messageCursorTime > lastMsgTime) {
+                    syncRenderedMessageState(m);
+                }
+                lastMsgTime = Math.max(lastMsgTime, messageCursorTime);
+                continue;
+            }
+
+            if (isNewById || messageCursorTime > lastMsgTime) {
                 const mine = m.from === window.MY_EMAIL;
                 const displayName = mine
                     ? 'من'
@@ -4525,6 +4755,11 @@ document.addEventListener('DOMContentLoaded', function() {
                 const metaNode = document.createElement('div');
                 metaNode.className = 'chat-message-meta';
 
+                const reactionNode = buildMessageReactionNode(m);
+                if (reactionNode) {
+                    metaNode.appendChild(reactionNode);
+                }
+
                 if (mine && !isGroupChat) {
                     metaNode.appendChild(createReadReceiptNode(!!m.seenByPeer));
                 }
@@ -4547,6 +4782,8 @@ document.addEventListener('DOMContentLoaded', function() {
                     voiceExpired: !!m.voiceExpired,
                     pdfUrl: m.pdfUrl || '',
                     pdfExpired: !!m.pdfExpired,
+                    reactions: normalizeReactionItems(m.reactions),
+                    ownReaction: m.ownReaction || '',
                     canDelete: !!m.canDelete,
                     canEdit: !!m.canEdit
                 });
@@ -4561,7 +4798,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (!hasAppliedInitialScrollPosition && firstUnreadNode === null && Number(m.time || 0) > initialThreadLastRead) {
                     firstUnreadNode = wrapper;
                 }
-                lastMsgTime = Math.max(lastMsgTime, Number(m.time || 0));
+                lastMsgTime = Math.max(lastMsgTime, messageCursorTime);
                 added = true;
             }
         }
@@ -4591,6 +4828,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 id: row.id || '',
                 from: row.from,
                 time: row.time,
+                cursorTime: Number(row.cursor_time || row.time || 0),
                 text: text,
                 imageUrl: row.image_url || '',
                 imageDownloadUrl: row.image_download_url || '',
@@ -4611,6 +4849,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 pdfExpired: !!row.pdf_expired,
                 voiceNeedsRecipientPlayAck: !!row.voice_needs_recipient_play_ack,
                 replyToId: row.reply_to_id || '',
+                reactions: normalizeReactionItems(row.reactions),
+                ownReaction: String(row.own_reaction || ''),
                 seenByPeer: !!row.seen_by_peer,
                 canDelete: !!row.can_delete,
                 canEdit: !!row.can_edit
