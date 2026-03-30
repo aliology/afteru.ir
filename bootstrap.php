@@ -1294,16 +1294,38 @@ function app_users_file_state() {
     return app_json_file_state(APP_USERS_FILE);
 }
 
-function app_has_nonempty_json_backup() {
+function app_has_nonempty_json_backup($path = '') {
+    $path = (string) $path;
+
+    if ($path === APP_USERS_FILE) {
+        foreach (glob(app_users_file_backup_dir() . '/users-*.json') ?: [] as $backupPath) {
+            if (is_file($backupPath) && max(0, (int) @filesize($backupPath)) > 0) {
+                return true;
+            }
+        }
+
+        foreach (glob(app_users_zip_backup_dir() . '/users-backup-*.zip') ?: [] as $backupPath) {
+            if (is_file($backupPath) && max(0, (int) @filesize($backupPath)) > 0) {
+                return true;
+            }
+        }
+    }
+
     return false;
 }
 
 function app_has_nonempty_users_backup() {
-    return app_has_nonempty_json_backup();
+    return app_has_nonempty_json_backup(APP_USERS_FILE);
 }
 
-function app_backup_guarded_json_file() {
-    return;
+function app_backup_guarded_json_file($path) {
+    $path = (string) $path;
+    if ($path !== APP_USERS_FILE || !is_file($path) || max(0, (int) @filesize($path)) <= 0) {
+        return;
+    }
+
+    app_backup_users_file($path);
+    app_backup_users_zip_if_due();
 }
 
 function app_assert_guarded_json_file_safe_to_modify($path, $operation) {
