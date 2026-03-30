@@ -15,6 +15,40 @@ if (!function_exists('app_message_cursor_time')) {
     }
 }
 
+if (!function_exists('app_update_thread_read_timestamp')) {
+    function app_update_thread_read_timestamp($myEmail, $threadKey, $nextReadTime) {
+        $myEmail = normalize_email($myEmail);
+        $threadKey = (string) $threadKey;
+        $nextReadTime = max(0, (int) $nextReadTime);
+        if ($myEmail === '' || $threadKey === '' || $nextReadTime <= 0) {
+            return false;
+        }
+
+        $readDir = APP_STORAGE_DIR . '/read/';
+        ensure_directory($readDir);
+        $readFile = $readDir . md5($myEmail) . '.json';
+        $changed = false;
+
+        json_update_file($readFile, [], function ($readMap) use ($threadKey, $nextReadTime, &$changed) {
+            $readMap = is_array($readMap) ? $readMap : [];
+            $currentReadTime = max(0, (int) ($readMap[$threadKey] ?? 0));
+            if ($nextReadTime <= $currentReadTime) {
+                return $readMap;
+            }
+
+            $readMap[$threadKey] = $nextReadTime;
+            $changed = true;
+            return $readMap;
+        });
+
+        if ($changed && function_exists('app_clear_recent_thread_items_cache')) {
+            app_clear_recent_thread_items_cache($myEmail);
+        }
+
+        return $changed;
+    }
+}
+
 app_bootstrap_session();
 $myEmail = require_logged_in_user_or_403();
 $action = $_POST['action'] ?? $_GET['action'] ?? '';

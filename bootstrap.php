@@ -1396,8 +1396,13 @@ function app_write_json_file_atomically($path, $encodedContents) {
         }
 
         @chmod($tempPath, $existingMode);
+        ensure_directory(dirname($path));
         if (!rename($tempPath, $path)) {
-            throw new RuntimeException('Unable to replace JSON file atomically.');
+            clearstatcache(false, dirname($path));
+            ensure_directory(dirname($path));
+            if (!rename($tempPath, $path)) {
+                throw new RuntimeException('Unable to replace JSON file atomically.');
+            }
         }
     } finally {
         if (is_file($tempPath)) {
@@ -1427,7 +1432,17 @@ function json_read_file($path, $default = []) {
         return $default;
     }
 
-    $contents = file_get_contents($path);
+    $contents = @file_get_contents($path);
+    if (!is_string($contents)) {
+        $cache[$path] = [
+            'mtime' => $mtime,
+            'size' => $size,
+            'is_valid' => false,
+            'data' => null,
+        ];
+
+        return $default;
+    }
     $decoded = json_decode($contents, true);
     $isValid = is_array($decoded);
 
