@@ -1319,13 +1319,7 @@ function app_has_nonempty_users_backup() {
 }
 
 function app_backup_guarded_json_file($path) {
-    $path = (string) $path;
-    if ($path !== APP_USERS_FILE || !is_file($path) || max(0, (int) @filesize($path)) <= 0) {
-        return;
-    }
-
-    app_backup_users_file($path);
-    app_backup_users_zip_if_due();
+    return;
 }
 
 function app_assert_guarded_json_file_safe_to_modify($path, $operation) {
