@@ -9,7 +9,17 @@
     const MESSAGE_VERSION = 'e2ee-v1';
     const USER_CRYPTO_VERSION = 'e2ee-rsa-oaep-aes-gcm-v1';
     const textEncoder = new TextEncoder();
-    const textDecoder = new TextDecoder();
+    const textDecoder = (() => {
+        try {
+            return new TextDecoder('utf-8', { fatal: true });
+        } catch (error) {
+            return new TextDecoder();
+        }
+    })();
+    const BASE64_PATTERN = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+    const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
+    const MIN_PBKDF2_ITERATIONS = 100000;
+    const MAX_PBKDF2_ITERATIONS = 1000000;
 
     let readyPromise = null;
 
@@ -90,6 +100,128 @@
         removeSession(PENDING_AUTH_KEY);
     }
 
+    function createCryptoError(code, message) {
+        const error = new Error(message);
+        error.code = String(code || 'crypto-error');
+        return error;
+    }
+
+    function isRecord(value) {
+        return !!value && typeof value === 'object' && !Array.isArray(value);
+    }
+
+    function isBase64(value, maxLength) {
+        const normalized = String(value || '').trim();
+        if (!normalized || normalized.length > maxLength || normalized.length % 4 !== 0) {
+            return false;
+        }
+
+        return BASE64_PATTERN.test(normalized);
+    }
+
+    function isBase64Url(value, maxLength) {
+        const normalized = String(value || '').trim();
+        if (!normalized || normalized.length > maxLength) {
+            return false;
+        }
+
+        return BASE64URL_PATTERN.test(normalized);
+    }
+
+    function normalizeIterations(value) {
+        const iterations = Number(value);
+        if (!Number.isInteger(iterations) || iterations < MIN_PBKDF2_ITERATIONS || iterations > MAX_PBKDF2_ITERATIONS) {
+            return 0;
+        }
+
+        return iterations;
+    }
+
+    function validatePublicJwkShape(jwk) {
+        if (!isRecord(jwk)) {
+            return null;
+        }
+
+        if (String(jwk.kty || '') !== 'RSA') {
+            return null;
+        }
+
+        if (!isBase64Url(jwk.n, 12000) || !isBase64Url(jwk.e, 128)) {
+            return null;
+        }
+
+        return jwk;
+    }
+
+    function validatePrivateJwkShape(jwk) {
+        if (!validatePublicJwkShape(jwk)) {
+            return null;
+        }
+
+        const requiredFields = ['d', 'p', 'q', 'dp', 'dq', 'qi'];
+        for (const field of requiredFields) {
+            if (!isBase64Url(jwk[field], 12000)) {
+                return null;
+            }
+        }
+
+        return jwk;
+    }
+
+    function validatePrivateKeyBoxShape(box) {
+        if (!isRecord(box)) {
+            return null;
+        }
+
+        const iterations = normalizeIterations(box.iterations);
+        if (
+            String(box.version || '') !== PRIVATE_BOX_VERSION
+            || !iterations
+            || !isBase64(box.salt, 256)
+            || !isBase64(box.iv, 256)
+            || !isBase64(box.ciphertext, 40000)
+        ) {
+            return null;
+        }
+
+        let saltBytes;
+        let ivBytes;
+        try {
+            saltBytes = base64ToBytes(box.salt);
+            ivBytes = base64ToBytes(box.iv);
+        } catch (error) {
+            return null;
+        }
+
+        if (saltBytes.length < 16 || ivBytes.length !== 12) {
+            return null;
+        }
+
+        return {
+            version: PRIVATE_BOX_VERSION,
+            salt: String(box.salt),
+            iv: String(box.iv),
+            ciphertext: String(box.ciphertext),
+            iterations: iterations
+        };
+    }
+
+    function derivePublicJwkFromPrivate(privateJwk) {
+        const normalizedPrivateJwk = validatePrivateJwkShape(privateJwk);
+        if (!normalizedPrivateJwk) {
+            return null;
+        }
+
+        return {
+            kty: 'RSA',
+            n: normalizedPrivateJwk.n,
+            e: normalizedPrivateJwk.e,
+            alg: normalizedPrivateJwk.alg || 'RSA-OAEP-256',
+            ext: true,
+            key_ops: ['encrypt']
+        };
+    }
+
     function savePendingPassword(email, password) {
         if (!email || !password) {
             return;
@@ -114,19 +246,20 @@
                 return parsed.password;
             }
         } catch (error) {
-            // Ignore malformed session data.
+            removeSession(PENDING_AUTH_KEY);
         }
 
         return '';
     }
 
     function saveUnlockedPrivateJwk(email, jwk) {
-        if (!email || !jwk) {
+        const normalizedJwk = validatePrivateJwkShape(jwk);
+        if (!email || !normalizedJwk) {
             return;
         }
 
         writeSession(PRIVATE_EMAIL_KEY, normalizeEmail(email));
-        writeSession(PRIVATE_JWK_KEY, JSON.stringify(jwk));
+        writeSession(PRIVATE_JWK_KEY, JSON.stringify(normalizedJwk));
     }
 
     function loadUnlockedPrivateJwk(email) {
@@ -137,8 +270,16 @@
         }
 
         try {
-            return JSON.parse(rawJwk);
+            const parsed = JSON.parse(rawJwk);
+            if (!validatePrivateJwkShape(parsed)) {
+                removeSession(PRIVATE_JWK_KEY);
+                removeSession(PRIVATE_EMAIL_KEY);
+                return null;
+            }
+            return parsed;
         } catch (error) {
+            removeSession(PRIVATE_JWK_KEY);
+            removeSession(PRIVATE_EMAIL_KEY);
             return null;
         }
     }
@@ -189,27 +330,37 @@
     }
 
     async function importPublicKey(jwk) {
+        const normalizedJwk = validatePublicJwkShape(jwk);
+        if (!normalizedJwk) {
+            throw createCryptoError('invalid-public-key', 'کلید عمومی گفتگو معتبر نیست.');
+        }
+
         return window.crypto.subtle.importKey(
             'jwk',
-            jwk,
+            normalizedJwk,
             {
                 name: 'RSA-OAEP',
                 hash: 'SHA-256'
             },
-            true,
+            false,
             ['encrypt']
         );
     }
 
     async function importPrivateKey(jwk) {
+        const normalizedJwk = validatePrivateJwkShape(jwk);
+        if (!normalizedJwk) {
+            throw createCryptoError('invalid-private-key', 'کلید خصوصی گفتگو معتبر نیست.');
+        }
+
         return window.crypto.subtle.importKey(
             'jwk',
-            jwk,
+            normalizedJwk,
             {
                 name: 'RSA-OAEP',
                 hash: 'SHA-256'
             },
-            true,
+            false,
             ['decrypt']
         );
     }
@@ -237,18 +388,44 @@
     }
 
     async function openPrivateKeyBox(password, box) {
-        const iterations = Number(box && box.iterations) || PBKDF2_ITERATIONS;
-        const wrappingKey = await derivePasswordKey(password, base64ToBytes(box.salt), iterations, ['decrypt']);
-        const plaintext = await window.crypto.subtle.decrypt(
-            {
-                name: 'AES-GCM',
-                iv: base64ToBytes(box.iv)
-            },
-            wrappingKey,
-            base64ToBytes(box.ciphertext)
+        const normalizedBox = validatePrivateKeyBoxShape(box);
+        if (!normalizedBox) {
+            throw createCryptoError('invalid-private-key-box', 'کلید خصوصی ذخیره‌شده معتبر نیست.');
+        }
+
+        const wrappingKey = await derivePasswordKey(
+            password,
+            base64ToBytes(normalizedBox.salt),
+            normalizedBox.iterations,
+            ['decrypt']
         );
 
-        return JSON.parse(textDecoder.decode(plaintext));
+        let plaintext;
+        try {
+            plaintext = await window.crypto.subtle.decrypt(
+                {
+                    name: 'AES-GCM',
+                    iv: base64ToBytes(normalizedBox.iv)
+                },
+                wrappingKey,
+                base64ToBytes(normalizedBox.ciphertext)
+            );
+        } catch (error) {
+            throw createCryptoError('private-key-auth-failed', 'رمز عبور برای باز کردن کلید خصوصی گفتگو صحیح نیست.');
+        }
+
+        let privateJwk;
+        try {
+            privateJwk = JSON.parse(textDecoder.decode(plaintext));
+        } catch (error) {
+            throw createCryptoError('invalid-private-key-box', 'کلید خصوصی ذخیره‌شده قابل خواندن نیست.');
+        }
+
+        if (!validatePrivateJwkShape(privateJwk)) {
+            throw createCryptoError('invalid-private-key-box', 'کلید خصوصی ذخیره‌شده معتبر نیست.');
+        }
+
+        return privateJwk;
     }
 
     async function generateUserKeys(password) {
@@ -371,9 +548,11 @@
             }
 
             let privateJwk = loadUnlockedPrivateJwk(email);
-            const hasStoredKeys = !!(currentUser.publicKey && currentUser.privateKeyBox);
+            const storedPublicJwk = validatePublicJwkShape(currentUser.publicKey);
+            const storedPrivateKeyBox = validatePrivateKeyBoxShape(currentUser.privateKeyBox);
+            const hasAnyStoredKeyMaterial = !!(currentUser.publicKey || currentUser.privateKeyBox);
 
-            if (!hasStoredKeys) {
+            if (!hasAnyStoredKeyMaterial) {
                 setStatus('در حال ساخت کلیدهای رمزنگاری گفتگوها...');
                 const password = await requestVerifiedPassword(email, 'برای فعال‌سازی رمزنگاری گفتگوها، رمز عبور حساب را وارد کنید:');
 
@@ -396,13 +575,21 @@
                 };
             }
 
+            if (!storedPrivateKeyBox) {
+                throw new Error('کلید خصوصی ذخیره‌شده این حساب معتبر نیست. برای جلوگیری از از دست رفتن پیام‌های قبلی، بازسازی خودکار متوقف شد.');
+            }
+
             if (!privateJwk) {
                 setStatus('در حال باز کردن کلید خصوصی گفتگوها...');
                 const password = await requestVerifiedPassword(email, 'برای باز کردن گفتگوهای رمزنگاری‌شده، رمز عبور حساب را وارد کنید:');
 
                 try {
-                    privateJwk = await openPrivateKeyBox(password, currentUser.privateKeyBox);
+                    privateJwk = await openPrivateKeyBox(password, storedPrivateKeyBox);
                 } catch (error) {
+                    if (error && error.code !== 'private-key-auth-failed') {
+                        throw error;
+                    }
+
                     const shouldReset = window.confirm('کلید خصوصی با این رمز عبور باز نشد. احتمالاً هنگام راه‌اندازی اولیه رمز عبور اشتباه وارد شده است. اگر کلیدها را از نو بسازید، پیام‌های رمزنگاری‌شده قبلی دیگر قابل خواندن نخواهند بود. آیا بازسازی انجام شود؟');
                     if (!shouldReset) {
                         throw new Error('رمز عبور برای باز کردن کلید خصوصی صحیح نیست.');
@@ -415,12 +602,17 @@
                 saveUnlockedPrivateJwk(email, privateJwk);
             }
 
+            const effectivePublicJwk = storedPublicJwk || derivePublicJwkFromPrivate(privateJwk);
+            if (!effectivePublicJwk) {
+                throw new Error('کلید عمومی گفتگو برای این حساب معتبر نیست.');
+            }
+
             setStatus('رمزنگاری مرورگر فعال است.', false);
             return {
                 email: email,
-                publicKey: await importPublicKey(currentUser.publicKey),
+                publicKey: await importPublicKey(effectivePublicJwk),
                 privateKey: await importPrivateKey(privateJwk),
-                publicJwk: currentUser.publicKey,
+                publicJwk: effectivePublicJwk,
                 privateJwk: privateJwk
             };
         })().catch((error) => {
@@ -449,7 +641,7 @@
                 return;
             }
 
-            if (!publicJwk) {
+            if (!validatePublicJwkShape(publicJwk)) {
                 throw new Error('کلید عمومی یکی از اعضای گفتگو هنوز در دسترس نیست.');
             }
 
@@ -482,13 +674,12 @@
             textEncoder.encode(String(plaintext))
         ));
 
-        const keys = {
-            [ready.email]: bytesToBase64(new Uint8Array(await window.crypto.subtle.encrypt(
+        const keys = Object.create(null);
+        keys[ready.email] = bytesToBase64(new Uint8Array(await window.crypto.subtle.encrypt(
                 { name: 'RSA-OAEP' },
                 ready.publicKey,
                 rawContentKey
-            )))
-        };
+            )));
 
         for (const recipient of recipients) {
             const publicKey = await importPublicKey(recipient.publicJwk);
@@ -509,9 +700,22 @@
 
     async function decryptMessage(messageRow) {
         const ready = await ensureCurrentUserReady();
-        const wrappedKey = messageRow && messageRow.keys ? messageRow.keys[ready.email] : null;
+        const wrappedKey = messageRow && isRecord(messageRow.keys) ? messageRow.keys[ready.email] : null;
+        if (
+            !messageRow
+            || String(messageRow.version || '') !== MESSAGE_VERSION
+            || !isBase64(messageRow.iv, 512)
+            || !isBase64(messageRow.ciphertext, 40000)
+        ) {
+            return 'پیام رمزگشایی نشد';
+        }
+
         if (!wrappedKey) {
             return 'کلید این پیام برای حساب شما موجود نیست.';
+        }
+
+        if (!isBase64(wrappedKey, 12000)) {
+            return 'پیام رمزگشایی نشد';
         }
 
         try {
@@ -573,11 +777,11 @@
         encryptMessageForMany: encryptMessageForMany,
         ensureCurrentUserReady: ensureCurrentUserReady,
         hasPeerPublicKey: function(otherPublicJwk) {
-            return !!otherPublicJwk;
+            return !!validatePublicJwkShape(otherPublicJwk);
         },
         hasAllPeerPublicKeys: function(publicKeyMap) {
-            const values = Object.keys(publicKeyMap || {}).map((email) => publicKeyMap[email]);
-            return values.length > 0 && values.every(Boolean);
+            const peerEmails = Object.keys(publicKeyMap || {}).filter((email) => normalizeEmail(email) !== normalizeEmail(window.MY_EMAIL));
+            return peerEmails.length > 0 && peerEmails.every((email) => !!validatePublicJwkShape(publicKeyMap[email]));
         },
         preparePrivateKeyBoxForPassword: preparePrivateKeyBoxForPassword,
         cryptoUnavailableMessage: cryptoUnavailableMessage,
