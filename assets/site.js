@@ -507,17 +507,17 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 document.addEventListener('DOMContentLoaded', function() {
-    if (!window.SiteNotifications || !window.SiteNotifications.isSupported() || !window.API_URL || !window.MY_EMAIL) {
+    if (!window.API_URL || !window.MY_EMAIL) {
         return;
     }
 
     const apiUrl = String(window.API_URL || 'api');
     const myEmail = String(window.MY_EMAIL || '').trim().toLowerCase();
+    const notificationsSupported = !!(window.SiteNotifications && typeof window.SiteNotifications.permission === 'function' && typeof window.SiteNotifications.showNotification === 'function');
+    const desktopTabAttentionEnabled = !(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    const originalDocumentTitle = String(document.title || '');
+    const faviconDefaultHref = 'icon.png';
     if (!myEmail) {
-        return;
-    }
-
-    if (window.SiteNotifications.permission() !== 'granted') {
         return;
     }
 
@@ -530,6 +530,8 @@ document.addEventListener('DOMContentLoaded', function() {
     let notificationInFlight = false;
     let hasPrimedSnapshot = false;
     let snapshot = {};
+    let faviconLinkNode = null;
+    let baseFaviconImagePromise = null;
 
     try {
         const savedSnapshot = window.localStorage.getItem(storageKey);
@@ -544,6 +546,126 @@ document.addEventListener('DOMContentLoaded', function() {
         snapshot = {};
         hasPrimedSnapshot = false;
     }
+
+    function ensureFaviconLinkNode() {
+        if (faviconLinkNode && faviconLinkNode.parentNode) {
+            return faviconLinkNode;
+        }
+
+        faviconLinkNode = document.querySelector('link[rel~="icon"]');
+        if (faviconLinkNode) {
+            return faviconLinkNode;
+        }
+
+        faviconLinkNode = document.createElement('link');
+        faviconLinkNode.rel = 'icon';
+        faviconLinkNode.href = faviconDefaultHref;
+        document.head.appendChild(faviconLinkNode);
+        return faviconLinkNode;
+    }
+
+    function loadBaseFaviconImage() {
+        if (baseFaviconImagePromise) {
+            return baseFaviconImagePromise;
+        }
+
+        baseFaviconImagePromise = new Promise(function(resolve) {
+            const image = new Image();
+            image.onload = function() {
+                resolve(image);
+            };
+            image.onerror = function() {
+                resolve(null);
+            };
+            image.src = faviconDefaultHref;
+        });
+
+        return baseFaviconImagePromise;
+    }
+
+    function tabAttentionState(threads) {
+        let unreadCount = 0;
+        let hasReactionOnlyActivity = false;
+
+        Object.keys(threads || {}).forEach(function(threadId) {
+            const thread = threads[threadId] || {};
+            const threadUnread = Math.max(0, Number(thread.unread || 0));
+            unreadCount += threadUnread;
+            if (threadUnread <= 0 && !!thread.has_unseen_reaction) {
+                hasReactionOnlyActivity = true;
+            }
+        });
+
+        return {
+            unreadCount: unreadCount,
+            hasActivity: unreadCount > 0 || hasReactionOnlyActivity,
+        };
+    }
+
+    function buildAttentionTitle(attention) {
+        if (!attention || !attention.hasActivity) {
+            return originalDocumentTitle;
+        }
+
+        if (attention.unreadCount > 0) {
+            return '(' + attention.unreadCount + ') ' + originalDocumentTitle;
+        }
+
+        return '(•) ' + originalDocumentTitle;
+    }
+
+    function drawAttentionFavicon(attention) {
+        if (!desktopTabAttentionEnabled) {
+            return;
+        }
+
+        const faviconNode = ensureFaviconLinkNode();
+        if (!attention || !attention.hasActivity) {
+            faviconNode.href = faviconDefaultHref;
+            return;
+        }
+
+        loadBaseFaviconImage().then(function(baseImage) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 32;
+            canvas.height = 32;
+            const context = canvas.getContext('2d');
+            if (!context) {
+                faviconNode.href = faviconDefaultHref;
+                return;
+            }
+
+            if (baseImage) {
+                context.drawImage(baseImage, 0, 0, 32, 32);
+            }
+
+            context.fillStyle = '#dc2626';
+            context.beginPath();
+            context.arc(24, 8, 7, 0, Math.PI * 2);
+            context.fill();
+
+            if (attention.unreadCount > 0) {
+                const countLabel = attention.unreadCount > 9 ? '9+' : String(attention.unreadCount);
+                context.fillStyle = '#ffffff';
+                context.font = attention.unreadCount > 9 ? 'bold 8px sans-serif' : 'bold 10px sans-serif';
+                context.textAlign = 'center';
+                context.textBaseline = 'middle';
+                context.fillText(countLabel, 24, 8.5);
+            }
+
+            faviconNode.href = canvas.toDataURL('image/png');
+        }).catch(function() {
+            faviconNode.href = faviconDefaultHref;
+        });
+    }
+
+    function updateTabAttention(nextSnapshot) {
+        const attention = tabAttentionState(nextSnapshot);
+        document.title = buildAttentionTitle(attention);
+        drawAttentionFavicon(attention);
+    }
+
+    updateTabAttention(snapshot);
 
     function notificationPollInterval(hasError) {
         if (hasError) {
@@ -628,7 +750,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function shouldShowBrowserNotification() {
-        if (window.SiteNotifications.permission() !== 'granted') {
+        if (!notificationsSupported || window.SiteNotifications.permission() !== 'granted') {
             return false;
         }
 
@@ -721,11 +843,11 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
 
-        if (hasNew) {
-            playNotificationChime();
-            triggerNotificationVibration();
-            // If the home page is open, immediately refresh the recent-chats list
-            // instead of waiting for its slow baseline poll timer.
+            if (hasNew) {
+                playNotificationChime();
+                triggerNotificationVibration();
+                // If the home page is open, immediately refresh the recent-chats list
+                // instead of waiting for its slow baseline poll timer.
             if (typeof window.refreshRecentChatsNow === 'function') {
                 window.refreshRecentChatsNow();
             }
@@ -757,6 +879,7 @@ document.addEventListener('DOMContentLoaded', function() {
             snapshot = nextSnapshot;
             hasPrimedSnapshot = true;
             persistSnapshot(snapshot);
+            updateTabAttention(snapshot);
             scheduleNotificationPoll(notificationPollInterval(false));
         } catch (error) {
             scheduleNotificationPoll(notificationPollInterval(true));
