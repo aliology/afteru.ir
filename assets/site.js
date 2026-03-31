@@ -694,6 +694,20 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    function applyNotificationSnapshot(nextSnapshot, options) {
+        const normalizedSnapshot = nextSnapshot && typeof nextSnapshot === 'object' ? nextSnapshot : {};
+        const settings = options && typeof options === 'object' ? options : {};
+
+        snapshot = normalizedSnapshot;
+        hasPrimedSnapshot = true;
+
+        if (!settings.skipPersist) {
+            persistSnapshot(snapshot);
+        }
+
+        updateTabAttention(snapshot);
+    }
+
     function normalizeThreadSnapshot(threads) {
         const nextSnapshot = {};
 
@@ -854,6 +868,51 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    function currentNotificationSnapshot() {
+        return snapshot && typeof snapshot === 'object' ? snapshot : {};
+    }
+
+    function markThreadRead(threadId) {
+        const normalizedThreadId = String(threadId || '').trim();
+        if (!normalizedThreadId) {
+            return false;
+        }
+
+        const currentSnapshot = currentNotificationSnapshot();
+        if (!Object.prototype.hasOwnProperty.call(currentSnapshot, normalizedThreadId)) {
+            return false;
+        }
+
+        const currentThread = currentSnapshot[normalizedThreadId] || {};
+        if (Math.max(0, Number(currentThread.unread || 0)) <= 0 && !currentThread.has_unseen_reaction) {
+            return false;
+        }
+
+        const nextSnapshot = Object.assign({}, currentSnapshot);
+        nextSnapshot[normalizedThreadId] = Object.assign({}, currentThread, {
+            unread: 0,
+            latest_unread_at: 0,
+            latest_reaction_at: 0,
+            has_unseen_reaction: false,
+        });
+
+        applyNotificationSnapshot(nextSnapshot);
+        return true;
+    }
+
+    function refreshMessageNotificationSnapshotNow() {
+        if (notificationInFlight) {
+            scheduleNotificationPoll(900);
+            return Promise.resolve(false);
+        }
+
+        return runNotificationPollCycle().then(function() {
+            return true;
+        }).catch(function() {
+            return false;
+        });
+    }
+
     async function runNotificationPollCycle() {
         if (notificationInFlight) {
             scheduleNotificationPoll(notificationPollInterval(false));
@@ -876,10 +935,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 notifyForSnapshotChanges(snapshot, nextSnapshot);
             }
 
-            snapshot = nextSnapshot;
-            hasPrimedSnapshot = true;
-            persistSnapshot(snapshot);
-            updateTabAttention(snapshot);
+            applyNotificationSnapshot(nextSnapshot);
             scheduleNotificationPoll(notificationPollInterval(false));
         } catch (error) {
             scheduleNotificationPoll(notificationPollInterval(true));
@@ -909,6 +965,30 @@ document.addEventListener('DOMContentLoaded', function() {
             scheduleNotificationPoll(1200);
         }
     });
+
+    window.addEventListener('storage', function(event) {
+        if (event.key !== storageKey) {
+            return;
+        }
+
+        let nextSnapshot = {};
+        if (event.newValue) {
+            try {
+                const parsedSnapshot = JSON.parse(event.newValue);
+                if (parsedSnapshot && typeof parsedSnapshot === 'object') {
+                    nextSnapshot = parsedSnapshot;
+                }
+            } catch (error) {
+            }
+        }
+
+        applyNotificationSnapshot(nextSnapshot, { skipPersist: true });
+    });
+
+    window.SiteTabAttention = {
+        markThreadRead: markThreadRead,
+        refreshNow: refreshMessageNotificationSnapshotNow,
+    };
 
     window.addEventListener('beforeunload', function() {
         if (notificationTimer) {

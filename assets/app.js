@@ -178,6 +178,30 @@ document.addEventListener('DOMContentLoaded', function() {
     let callAudioPollTimer = null;
     let callAudioPollInFlight = false;
     let lastCallAudioSeq = 0;
+
+    function currentNotificationThreadId() {
+        if (isGroupChat) {
+            const groupId = String(window.GROUP_ID || '').trim();
+            return groupId ? 'group:' + groupId : '';
+        }
+
+        const otherEmail = String(window.OTHER_EMAIL || '').trim().toLowerCase();
+        return otherEmail ? 'direct:' + otherEmail : '';
+    }
+
+    function clearCurrentThreadTabAttention() {
+        if (!window.SiteTabAttention || typeof window.SiteTabAttention.markThreadRead !== 'function') {
+            return;
+        }
+
+        const threadId = currentNotificationThreadId();
+        if (!threadId) {
+            return;
+        }
+
+        window.SiteTabAttention.markThreadRead(threadId);
+    }
+
     let currentCallAudioSessionId = '';
     let callPlaybackQueue = [];
     let playedCallChunkIds = new Set();
@@ -4877,6 +4901,7 @@ document.addEventListener('DOMContentLoaded', function() {
         messageLookup = new Map();
         appendMessages(messages, forceScroll);
         await applyFetchMeta(payload);
+        clearCurrentThreadTabAttention();
     }
 
     async function pollNewMessages() {
@@ -4904,6 +4929,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         appendMessages(messages, false);
         await applyFetchMeta(payload);
+        clearCurrentThreadTabAttention();
 
         if (notify) {
             playNotificationChime();
