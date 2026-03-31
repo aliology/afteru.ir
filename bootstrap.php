@@ -533,6 +533,7 @@ function app_video_upload_allowed_emails() {
         'omid.alikhanee@gmail.com', /* Bahar */
         'Maryam.tiam@gmail.com', /* Bahar */
         'maryamahmadiaws@gmail.com', /* Maryam */
+        'monnymoghadam@hotmail.com' /* Monny */,
         'mahsa_shakooie@yahoo.com', /* Mahsa */
         'vakiliyanmaryam@gmail.com', /* Mahsa */
         'ssd.ghf@yahoo.com', /* Laleh */
