@@ -43,7 +43,7 @@ $canManageGlobalVideoUploads = $canAccessAdminPanel;
 $canManageVideoUploadAllowlist = $canAccessAdminPanel;
 $canViewUserDirectory = $canAccessAdminPanel;
 $globalVideoUploadsEnabled = app_global_video_upload_enabled();
-$managedVideoUploadEmails = $canManageVideoUploadAllowlist ? app_video_upload_allowed_emails() : [];
+$managedVideoUploadEntries = $canManageVideoUploadAllowlist ? app_video_upload_allowed_email_entries() : [];
 $switchTargetEmail = '';
 
 if ($canUseAccountSwitcher) {
@@ -205,12 +205,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $videoUploadAllowlistError = 'مدیریت فهرست مجاز فقط برای حساب‌های ادمین فعال است.';
         } else {
             $emailToAdd = normalize_email($_POST['video_upload_email'] ?? '');
+            $noteToAdd = app_normalize_admin_note($_POST['video_upload_note'] ?? '');
             if ($emailToAdd === '') {
                 $videoUploadAllowlistError = 'ایمیل واردشده معتبر نیست.';
             } elseif (in_array($emailToAdd, app_video_upload_allowed_emails(), true)) {
                 $videoUploadAllowlistError = 'این ایمیل از قبل در فهرست مجاز وجود دارد.';
             } else {
-                app_add_video_upload_allowed_email($emailToAdd);
+                app_add_video_upload_allowed_email($emailToAdd, $noteToAdd);
                 app_flash_set('settings_notice', 'ایمیل با موفقیت به فهرست مجاز ویدیو اضافه شد.');
                 app_redirect('settings');
             }
@@ -231,6 +232,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     }
+
+    if ($action === 'update_video_upload_email_note') {
+        if (!$canManageVideoUploadAllowlist) {
+            $videoUploadAllowlistError = 'مدیریت فهرست مجاز فقط برای حساب‌های ادمین فعال است.';
+        } else {
+            $emailToUpdate = normalize_email($_POST['video_upload_email'] ?? '');
+            $noteToUpdate = app_normalize_admin_note($_POST['video_upload_note'] ?? '');
+            if ($emailToUpdate === '') {
+                $videoUploadAllowlistError = 'ایمیل انتخاب‌شده معتبر نیست.';
+            } elseif (!app_update_video_upload_allowed_email_note($emailToUpdate, $noteToUpdate)) {
+                $videoUploadAllowlistError = 'بروزرسانی یادداشت انجام نشد.';
+            } else {
+                app_flash_set('settings_notice', $noteToUpdate !== ''
+                    ? 'یادداشت این ایمیل بروزرسانی شد.'
+                    : 'یادداشت این ایمیل حذف شد.');
+                app_redirect('settings');
+            }
+        }
+    }
 }
 
 app_close_session_readonly();
@@ -244,7 +264,7 @@ $myProfileInitial = app_avatar_initial($myDisplayLabel);
 $websiteUserCount = 0;
 $displayWebsiteUserCount = 0;
 $globalVideoUploadsEnabled = app_global_video_upload_enabled();
-$managedVideoUploadEmails = $canManageVideoUploadAllowlist ? app_video_upload_allowed_emails() : [];
+$managedVideoUploadEntries = $canManageVideoUploadAllowlist ? app_video_upload_allowed_email_entries() : [];
 
 if ($canViewWebsiteStats) {
     foreach ($users as $userRecord) {
@@ -445,15 +465,13 @@ if ($canViewWebsiteStats) {
 
     <?php if ($canManageVideoUploadAllowlist): ?>
         <div class="settings-card">
-            <h2>فهرست مجاز ویدیو</h2>
-            <div class="settings-muted">این بخش همان فهرست استثناها را مدیریت می‌کند که هنگام خاموش بودن آپلود سراسری، اجازه آپلود ویدیو و نگهداری طولانی‌تر مدیا را می‌دهد.</div>
-            <div class="settings-muted">تعداد ایمیل‌های مجاز: <?=htmlspecialchars((string) count($managedVideoUploadEmails))?></div>
+            <h2>لیست استثنا</h2>
             <form method="POST" class="settings-form settings-admin-inline-form settings-admin-email-add-form">
                 <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
                 <input type="hidden" name="action" value="add_video_upload_email">
-                <label for="video-upload-email">افزودن ایمیل جدید</label>
                 <div class="settings-admin-inline-row">
                     <input id="video-upload-email" type="email" name="video_upload_email" autocomplete="off" dir="ltr" placeholder="name@example.com">
+                    <input type="text" name="video_upload_note" autocomplete="off" dir="rtl" placeholder="یادداشت">
                     <button type="submit">افزودن</button>
                 </div>
                 <?php if ($videoUploadAllowlistError !== ''): ?>
@@ -461,16 +479,39 @@ if ($canViewWebsiteStats) {
                 <?php endif; ?>
             </form>
             <div class="settings-admin-email-list">
-                <?php if (!empty($managedVideoUploadEmails)): ?>
-                    <?php foreach ($managedVideoUploadEmails as $allowedEmail): ?>
+                <?php if (!empty($managedVideoUploadEntries)): ?>
+                    <form method="POST" id="video-upload-note-form" class="settings-admin-inline-form" hidden>
+                        <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
+                        <input type="hidden" name="action" value="update_video_upload_email_note">
+                        <input type="hidden" name="video_upload_email" id="video-upload-note-email" value="">
+                        <input type="hidden" name="video_upload_note" id="video-upload-note-value" value="">
+                    </form>
+                    <?php foreach ($managedVideoUploadEntries as $allowedEntry): ?>
+                        <?php $allowedEmail = (string) ($allowedEntry['email'] ?? ''); ?>
+                        <?php $allowedNote = (string) ($allowedEntry['note'] ?? ''); ?>
                         <div class="settings-admin-email-item">
+                            <div class="settings-admin-email-actions">
+                                <button
+                                    type="button"
+                                    class="settings-admin-icon-button settings-admin-note-button<?= $allowedNote !== '' ? '' : ' is-empty' ?>"
+                                    data-email="<?=htmlspecialchars($allowedEmail)?>"
+                                    data-note="<?=htmlspecialchars($allowedNote)?>"
+                                    aria-label="مدیریت یادداشت"
+                                    title="مدیریت یادداشت"
+                                >!</button>
+                                <form method="POST" class="settings-admin-inline-form settings-admin-delete-form">
+                                    <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
+                                    <input type="hidden" name="action" value="remove_video_upload_email">
+                                    <input type="hidden" name="video_upload_email" value="<?=htmlspecialchars($allowedEmail)?>">
+                                    <button
+                                        type="submit"
+                                        class="settings-admin-icon-button settings-admin-remove-button"
+                                        aria-label="حذف"
+                                        title="حذف"
+                                    >-</button>
+                                </form>
+                            </div>
                             <span class="settings-admin-email-value"><?=htmlspecialchars($allowedEmail)?></span>
-                            <form method="POST" class="settings-admin-inline-form">
-                                <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
-                                <input type="hidden" name="action" value="remove_video_upload_email">
-                                <input type="hidden" name="video_upload_email" value="<?=htmlspecialchars($allowedEmail)?>">
-                                <button type="submit" class="settings-admin-remove-button">حذف</button>
-                            </form>
                         </div>
                     <?php endforeach; ?>
                 <?php else: ?>
@@ -594,6 +635,39 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         deleteConfirmInput.value = 'yes';
+    });
+});
+
+document.addEventListener('DOMContentLoaded', function() {
+    var noteForm = document.getElementById('video-upload-note-form');
+    var noteEmailInput = document.getElementById('video-upload-note-email');
+    var noteValueInput = document.getElementById('video-upload-note-value');
+
+    Array.prototype.forEach.call(document.querySelectorAll('.settings-admin-delete-form'), function(form) {
+        form.addEventListener('submit', function(event) {
+            if (!window.confirm('آیا حذف این ایمیل از لیست استثنا را تأیید می‌کنید؟')) {
+                event.preventDefault();
+            }
+        });
+    });
+
+    Array.prototype.forEach.call(document.querySelectorAll('.settings-admin-note-button'), function(button) {
+        button.addEventListener('click', function() {
+            if (!noteForm || !noteEmailInput || !noteValueInput) {
+                return;
+            }
+
+            var email = String(button.getAttribute('data-email') || '').trim();
+            var note = String(button.getAttribute('data-note') || '').trim();
+            var nextNote = window.prompt('یادداشت این ایمیل را وارد یا ویرایش کنید:', note);
+            if (nextNote === null) {
+                return;
+            }
+
+            noteEmailInput.value = email;
+            noteValueInput.value = nextNote;
+            noteForm.submit();
+        });
     });
 });
 

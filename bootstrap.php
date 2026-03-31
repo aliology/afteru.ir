@@ -556,36 +556,170 @@ function app_default_video_upload_allowed_emails() {
     ];
 }
 
-function app_managed_email_list($path, $defaultEmails = []) {
-    $state = app_json_file_state($path);
-    if (($state['state'] ?? '') === 'ok') {
-        return normalize_email_list($state['data'] ?? []);
+function app_normalize_admin_note($value, $maxLength = 160) {
+    $value = trim((string) $value);
+    if ($value === '') {
+        return '';
     }
 
-    return normalize_email_list($defaultEmails);
+    $value = preg_replace('/\s+/u', ' ', $value);
+    if (function_exists('mb_substr')) {
+        return mb_substr($value, 0, max(1, (int) $maxLength));
+    }
+
+    return substr($value, 0, max(1, (int) $maxLength));
 }
 
-function app_store_managed_email_list($path, $emails) {
-    json_write_file((string) $path, array_values(normalize_email_list($emails)));
+function app_default_video_upload_allowed_email_entries() {
+    $entries = [];
+    foreach (app_default_video_upload_allowed_emails() as $email) {
+        $normalizedEmail = normalize_email($email);
+        if ($normalizedEmail === '') {
+            continue;
+        }
+
+        $entries[] = [
+            'email' => $normalizedEmail,
+            'note' => '',
+        ];
+    }
+
+    return $entries;
+}
+
+function app_normalize_managed_email_entries($items) {
+    $items = is_array($items) ? $items : [];
+    $entries = [];
+    $seen = [];
+
+    foreach ($items as $item) {
+        $email = '';
+        $note = '';
+
+        if (is_array($item)) {
+            $email = normalize_email($item['email'] ?? '');
+            $note = app_normalize_admin_note($item['note'] ?? '');
+        } else {
+            $email = normalize_email($item);
+        }
+
+        if ($email === '' || isset($seen[$email])) {
+            continue;
+        }
+
+        $entries[] = [
+            'email' => $email,
+            'note' => $note,
+        ];
+        $seen[$email] = true;
+    }
+
+    usort($entries, function ($left, $right) {
+        return strcmp((string) ($left['email'] ?? ''), (string) ($right['email'] ?? ''));
+    });
+
+    return $entries;
+}
+
+function app_managed_email_entries($path, $defaultEntries = []) {
+    $state = app_json_file_state($path);
+    if (($state['state'] ?? '') === 'ok') {
+        return app_normalize_managed_email_entries($state['data'] ?? []);
+    }
+
+    return app_normalize_managed_email_entries($defaultEntries);
+}
+
+function app_store_managed_email_entries($path, $entries) {
+    json_write_file((string) $path, app_normalize_managed_email_entries($entries));
+}
+
+function app_video_upload_allowed_email_entries() {
+    return app_managed_email_entries(
+        app_video_upload_allowed_emails_file(),
+        app_default_video_upload_allowed_email_entries()
+    );
+}
+
+function app_set_video_upload_allowed_email_entries($entries) {
+    app_store_managed_email_entries(app_video_upload_allowed_emails_file(), $entries);
 }
 
 function app_set_video_upload_allowed_emails($emails) {
-    app_store_managed_email_list(app_video_upload_allowed_emails_file(), $emails);
+    $entries = [];
+    foreach (normalize_email_list($emails) as $email) {
+        $entries[] = [
+            'email' => $email,
+            'note' => '',
+        ];
+    }
+
+    app_set_video_upload_allowed_email_entries($entries);
 }
 
-function app_add_video_upload_allowed_email($email) {
+function app_add_video_upload_allowed_email($email, $note = '') {
     $email = normalize_email($email);
+    $note = app_normalize_admin_note($note);
     if ($email === '') {
         return false;
     }
 
-    $emails = app_video_upload_allowed_emails();
-    if (in_array($email, $emails, true)) {
+    $entries = app_video_upload_allowed_email_entries();
+    foreach ($entries as $entry) {
+        if (($entry['email'] ?? '') === $email) {
+            return false;
+        }
+    }
+
+    $entries[] = [
+        'email' => $email,
+        'note' => $note,
+    ];
+    app_set_video_upload_allowed_email_entries($entries);
+    return true;
+}
+
+function app_video_upload_allowed_email_note($email) {
+    $email = normalize_email($email);
+    if ($email === '') {
+        return '';
+    }
+
+    foreach (app_video_upload_allowed_email_entries() as $entry) {
+        if (($entry['email'] ?? '') === $email) {
+            return (string) ($entry['note'] ?? '');
+        }
+    }
+
+    return '';
+}
+
+function app_update_video_upload_allowed_email_note($email, $note) {
+    $email = normalize_email($email);
+    $note = app_normalize_admin_note($note);
+    if ($email === '') {
         return false;
     }
 
-    $emails[] = $email;
-    app_set_video_upload_allowed_emails($emails);
+    $entries = app_video_upload_allowed_email_entries();
+    $updated = false;
+
+    foreach ($entries as &$entry) {
+        if (normalize_email($entry['email'] ?? '') !== $email) {
+            continue;
+        }
+
+        $entry['note'] = $note;
+        $updated = true;
+        break;
+    }
+    unset($entry);
+
+    if (!$updated) {
+        return false;
+    }
+
+    app_set_video_upload_allowed_email_entries($entries);
     return true;
 }
 
@@ -595,19 +729,24 @@ function app_remove_video_upload_allowed_email($email) {
         return false;
     }
 
-    $emails = array_values(array_filter(app_video_upload_allowed_emails(), function ($candidate) use ($email) {
-        return $candidate !== $email;
+    $entries = array_values(array_filter(app_video_upload_allowed_email_entries(), function ($entry) use ($email) {
+        return normalize_email($entry['email'] ?? '') !== $email;
     }));
 
-    app_set_video_upload_allowed_emails($emails);
+    app_set_video_upload_allowed_email_entries($entries);
     return true;
 }
 
 function app_video_upload_allowed_emails() {
-    return app_managed_email_list(
-        app_video_upload_allowed_emails_file(),
-        app_default_video_upload_allowed_emails()
-    );
+    $emails = [];
+    foreach (app_video_upload_allowed_email_entries() as $entry) {
+        $email = normalize_email($entry['email'] ?? '');
+        if ($email !== '') {
+            $emails[] = $email;
+        }
+    }
+
+    return $emails;
 }
 
 function app_settings_admin_emails() {

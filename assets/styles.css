@@ -4761,18 +4761,32 @@ body.chat-page::before {
 }
 
 .settings-admin-email-item {
+    position: relative;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 0.9rem;
-    padding: 12px 14px;
+    min-height: 3.5rem;
+    padding: 0.6rem 4.2rem 0.6rem 0.9rem;
     border: 1px solid rgba(255, 255, 255, 0.14);
     border-radius: 12px;
     background: rgba(8, 15, 24, 0.18);
 }
 
+.settings-admin-email-actions {
+    position: absolute;
+    top: 50%;
+    right: 0.65rem;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 0.45rem;
+    transform: translateY(-50%);
+}
+
 .settings-admin-email-value {
     flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    min-height: 100%;
     direction: ltr;
     text-align: left;
     color: #fff;
@@ -4780,8 +4794,37 @@ body.chat-page::before {
     word-break: break-all;
 }
 
+.settings-admin-icon-button {
+    width: 1.7rem;
+    height: 1.7rem;
+    border: none;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: #fff;
+    cursor: pointer;
+    line-height: 1;
+    padding: 0;
+}
+
+.settings-admin-note-button {
+    background: rgba(59, 130, 246, 0.92);
+}
+
+.settings-admin-note-button.is-empty {
+    background: rgba(148, 163, 184, 0.72);
+}
+
 .settings-admin-remove-button {
-    min-width: 72px;
+    background: rgba(220, 38, 38, 0.94);
+}
+
+.settings-admin-note-button:hover,
+.settings-admin-remove-button:hover {
+    filter: brightness(1.08);
 }
 
 .settings-admin-directory label {
@@ -4941,8 +4984,14 @@ body.chat-page::before {
         align-items: stretch;
     }
 
+    .settings-admin-email-actions {
+        top: 50%;
+        right: 0.55rem;
+        flex-direction: row;
+    }
+
     .settings-admin-remove-button {
-        width: 100%;
+        width: 1.7rem;
     }
 
     .top-bar-account-email {
