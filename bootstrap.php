@@ -13,6 +13,7 @@ define('APP_LOGIN_ATTEMPT_WINDOW', 900);
 define('APP_SESSION_LIFETIME', 2592000);
 define('APP_SESSION_SAVE_PATH', APP_STORAGE_DIR . '/sessions');
 define('APP_CHAT_VISIBILITY_DIR', APP_STORAGE_DIR . '/visibility');
+define('APP_MEDIA_UPLOAD_RESOURCE_DIR', APP_STORAGE_DIR . '/media-upload-slots');
 define('APP_UPLOAD_DIR', APP_STORAGE_DIR . '/uploads');
 define('APP_VIDEO_DIR', APP_STORAGE_DIR . '/videos');
 define('APP_PDF_DIR', APP_STORAGE_DIR . '/pdfs');
@@ -63,6 +64,8 @@ define('APP_CALL_VIDEO_MAX_DURATION_SECONDS', 4);
 define('APP_CALL_VIDEO_TTL_SECONDS', 1800);
 define('APP_EXTENDED_MEDIA_TTL_SECONDS', 43200);
 define('APP_MEDIA_EXPIRY_MARKER_OFFSET', 315360000);
+define('APP_MEDIA_UPLOAD_RESOURCE_USER_MAX_ACTIVE', 1);
+define('APP_MEDIA_UPLOAD_RESOURCE_SLOT_STALE_SECONDS', 3600);
 define('APP_JSON_STORAGE_FLAGS', JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
 function app_users_file_log_path() {
@@ -857,6 +860,133 @@ function app_can_user_upload_video($email) {
     }
 
     return in_array($email, normalize_email_list(app_video_upload_allowed_emails()), true);
+}
+
+function app_media_upload_resource_limit_exempt_emails() {
+    return app_video_upload_allowed_emails();
+}
+
+function app_is_media_upload_resource_limit_exempt($email) {
+    $email = normalize_email($email);
+    return $email !== '' && in_array($email, normalize_email_list(app_media_upload_resource_limit_exempt_emails()), true);
+}
+
+function app_media_upload_resource_user_key($email) {
+    $email = normalize_email($email);
+    return $email === '' ? '' : sha1($email);
+}
+
+function app_media_upload_resource_lock_path($email) {
+    $userKey = app_media_upload_resource_user_key($email);
+    if ($userKey === '') {
+        return '';
+    }
+
+    return APP_MEDIA_UPLOAD_RESOURCE_DIR . '/' . $userKey . '.lock';
+}
+
+function app_media_upload_resource_slot_glob($email) {
+    $userKey = app_media_upload_resource_user_key($email);
+    if ($userKey === '') {
+        return '';
+    }
+
+    return APP_MEDIA_UPLOAD_RESOURCE_DIR . '/' . $userKey . '-*.slot';
+}
+
+function app_cleanup_media_upload_resource_slots($email, $now = null) {
+    $globPattern = app_media_upload_resource_slot_glob($email);
+    if ($globPattern === '') {
+        return [];
+    }
+
+    $now = $now === null ? time() : max(0, (int) $now);
+    $activeSlots = [];
+
+    foreach (glob($globPattern) ?: [] as $path) {
+        $modifiedAt = @filemtime($path);
+        if ($modifiedAt === false) {
+            @unlink($path);
+            continue;
+        }
+
+        if (($now - $modifiedAt) > APP_MEDIA_UPLOAD_RESOURCE_SLOT_STALE_SECONDS) {
+            @unlink($path);
+            continue;
+        }
+
+        $activeSlots[] = $path;
+    }
+
+    return $activeSlots;
+}
+
+function app_acquire_media_upload_resource_slot($email) {
+    $email = normalize_email($email);
+    if ($email === '' || app_is_media_upload_resource_limit_exempt($email)) {
+        return null;
+    }
+
+    ensure_directory(APP_MEDIA_UPLOAD_RESOURCE_DIR);
+    $lockPath = app_media_upload_resource_lock_path($email);
+    if ($lockPath === '') {
+        return null;
+    }
+
+    $lockHandle = fopen($lockPath, 'c+');
+    if ($lockHandle === false) {
+        throw new RuntimeException('بررسی محدودیت آپلود انجام نشد.');
+    }
+
+    $slotPath = '';
+
+    try {
+        if (!flock($lockHandle, LOCK_EX)) {
+            throw new RuntimeException('بررسی محدودیت آپلود انجام نشد.');
+        }
+
+        $activeSlots = app_cleanup_media_upload_resource_slots($email);
+        if (count($activeSlots) >= APP_MEDIA_UPLOAD_RESOURCE_USER_MAX_ACTIVE) {
+            throw new RuntimeException('در حال حاضر یک آپلود رسانه‌ای دیگر برای این حساب در حال پردازش است. لطفاً پس از پایان آن دوباره تلاش کنید.');
+        }
+
+        $slotPath = APP_MEDIA_UPLOAD_RESOURCE_DIR . '/' . app_media_upload_resource_user_key($email) . '-' . bin2hex(random_bytes(12)) . '.slot';
+        if (@file_put_contents($slotPath, (string) time(), LOCK_EX) === false) {
+            throw new RuntimeException('ثبت محدودیت آپلود انجام نشد.');
+        }
+
+        @chmod($slotPath, 0600);
+        return [
+            'path' => $slotPath,
+            'lock_handle' => $lockHandle,
+        ];
+    } catch (Throwable $error) {
+        if ($slotPath !== '' && is_file($slotPath)) {
+            @unlink($slotPath);
+        }
+
+        flock($lockHandle, LOCK_UN);
+        fclose($lockHandle);
+        throw $error;
+    }
+}
+
+function app_release_media_upload_resource_slot($slot) {
+    if (!is_array($slot)) {
+        return;
+    }
+
+    $slotPath = (string) ($slot['path'] ?? '');
+    $lockHandle = $slot['lock_handle'] ?? null;
+
+    if ($slotPath !== '' && is_file($slotPath)) {
+        @unlink($slotPath);
+    }
+
+    if (is_resource($lockHandle)) {
+        flock($lockHandle, LOCK_UN);
+        fclose($lockHandle);
+    }
 }
 
 function app_has_elevated_media_upload_limits($email) {
@@ -2602,43 +2732,49 @@ function app_store_uploaded_image($file, $readers, $uploaderEmail = '') {
         throw new RuntimeException('فرمت تصویر پشتیبانی نمی‌شود.');
     }
 
-    $imageInfo = null;
-    if (app_can_process_image_with_gd($mime, $tmpName)) {
-        $imageInfo = @getimagesize($tmpName);
-        if ($imageInfo === false) {
-            throw new RuntimeException('فایل انتخاب‌شده تصویر معتبر نیست.');
+    $resourceSlot = app_acquire_media_upload_resource_slot($uploaderEmail);
+
+    try {
+        $imageInfo = null;
+        if (app_can_process_image_with_gd($mime, $tmpName)) {
+            $imageInfo = @getimagesize($tmpName);
+            if ($imageInfo === false) {
+                throw new RuntimeException('فایل انتخاب‌شده تصویر معتبر نیست.');
+            }
         }
+
+        ensure_directory(APP_UPLOAD_DIR);
+        $token = bin2hex(random_bytes(16));
+        $ext = $allowedTypes[$mime];
+        $path = APP_UPLOAD_DIR . '/' . $token . '.' . $ext;
+        $stored = is_array($imageInfo) ? app_process_uploaded_image($tmpName, $mime, $path, $imageInfo) : false;
+        if ($stored === false && !move_uploaded_file($tmpName, $path)) {
+            throw new RuntimeException('ذخیره تصویر انجام نشد.');
+        }
+
+        @chmod($path, 0600);
+
+        $storedSize = @filesize($path);
+        if ($storedSize === false || $storedSize <= 0 || $storedSize > $maxBytes) {
+            @unlink($path);
+            throw new RuntimeException('ذخیره تصویر انجام نشد.');
+        }
+
+        $uploadedAt = time();
+        $expiresAt = $uploadedAt + app_effective_media_ttl_seconds($uploaderEmail);
+        app_mark_media_file_expiration($path, $expiresAt);
+        return [
+            'token' => $token,
+            'mime' => $mime,
+            'ext' => $ext,
+            'size' => (int) $storedSize,
+            'uploaded_at' => $uploadedAt,
+            'expires_at' => $expiresAt,
+            'readers' => $readers,
+        ];
+    } finally {
+        app_release_media_upload_resource_slot($resourceSlot);
     }
-
-    ensure_directory(APP_UPLOAD_DIR);
-    $token = bin2hex(random_bytes(16));
-    $ext = $allowedTypes[$mime];
-    $path = APP_UPLOAD_DIR . '/' . $token . '.' . $ext;
-    $stored = is_array($imageInfo) ? app_process_uploaded_image($tmpName, $mime, $path, $imageInfo) : false;
-    if ($stored === false && !move_uploaded_file($tmpName, $path)) {
-        throw new RuntimeException('ذخیره تصویر انجام نشد.');
-    }
-
-    @chmod($path, 0600);
-
-    $storedSize = @filesize($path);
-    if ($storedSize === false || $storedSize <= 0 || $storedSize > $maxBytes) {
-        @unlink($path);
-        throw new RuntimeException('ذخیره تصویر انجام نشد.');
-    }
-
-    $uploadedAt = time();
-    $expiresAt = $uploadedAt + app_effective_media_ttl_seconds($uploaderEmail);
-    app_mark_media_file_expiration($path, $expiresAt);
-    return [
-        'token' => $token,
-        'mime' => $mime,
-        'ext' => $ext,
-        'size' => (int) $storedSize,
-        'uploaded_at' => $uploadedAt,
-        'expires_at' => $expiresAt,
-        'readers' => $readers,
-    ];
 }
 
 function app_store_uploaded_video($file, $readers, $uploaderEmail = '') {
@@ -2673,44 +2809,50 @@ function app_store_uploaded_video($file, $readers, $uploaderEmail = '') {
         throw new RuntimeException('فرمت ویدیو پشتیبانی نمی‌شود.');
     }
 
-    ensure_directory(APP_VIDEO_DIR);
-    $token = bin2hex(random_bytes(16));
-    $ext = 'mp4';
-    $mime = 'video/mp4';
-    $path = APP_VIDEO_DIR . '/' . $token . '.' . $ext;
+    $resourceSlot = app_acquire_media_upload_resource_slot($uploaderEmail);
 
-    if (!app_optimize_uploaded_video($tmpName, $path)) {
-        $mime = app_resolve_uploaded_mime($file, $allowedTypes);
-        if ($mime === '') {
-            throw new RuntimeException('فرمت ویدیو پشتیبانی نمی‌شود.');
+    try {
+        ensure_directory(APP_VIDEO_DIR);
+        $token = bin2hex(random_bytes(16));
+        $ext = 'mp4';
+        $mime = 'video/mp4';
+        $path = APP_VIDEO_DIR . '/' . $token . '.' . $ext;
+
+        if (!app_optimize_uploaded_video($tmpName, $path)) {
+            $mime = app_resolve_uploaded_mime($file, $allowedTypes);
+            if ($mime === '') {
+                throw new RuntimeException('فرمت ویدیو پشتیبانی نمی‌شود.');
+            }
+
+            $ext = $allowedTypes[$mime];
+            $path = APP_VIDEO_DIR . '/' . $token . '.' . $ext;
+            if (!move_uploaded_file($tmpName, $path)) {
+                throw new RuntimeException('ذخیره ویدیو انجام نشد.');
+            }
+            @chmod($path, 0600);
         }
 
-        $ext = $allowedTypes[$mime];
-        $path = APP_VIDEO_DIR . '/' . $token . '.' . $ext;
-        if (!move_uploaded_file($tmpName, $path)) {
+        $storedSize = @filesize($path);
+        if ($storedSize === false || $storedSize <= 0 || $storedSize > $maxBytes) {
+            @unlink($path);
             throw new RuntimeException('ذخیره ویدیو انجام نشد.');
         }
-        @chmod($path, 0600);
-    }
 
-    $storedSize = @filesize($path);
-    if ($storedSize === false || $storedSize <= 0 || $storedSize > $maxBytes) {
-        @unlink($path);
-        throw new RuntimeException('ذخیره ویدیو انجام نشد.');
+        $uploadedAt = time();
+        $expiresAt = $uploadedAt + app_effective_media_ttl_seconds($uploaderEmail);
+        app_mark_media_file_expiration($path, $expiresAt);
+        return [
+            'token' => $token,
+            'mime' => $mime,
+            'ext' => $ext,
+            'size' => (int) $storedSize,
+            'uploaded_at' => $uploadedAt,
+            'expires_at' => $expiresAt,
+            'readers' => $readers,
+        ];
+    } finally {
+        app_release_media_upload_resource_slot($resourceSlot);
     }
-
-    $uploadedAt = time();
-    $expiresAt = $uploadedAt + app_effective_media_ttl_seconds($uploaderEmail);
-    app_mark_media_file_expiration($path, $expiresAt);
-    return [
-        'token' => $token,
-        'mime' => $mime,
-        'ext' => $ext,
-        'size' => (int) $storedSize,
-        'uploaded_at' => $uploadedAt,
-        'expires_at' => $expiresAt,
-        'readers' => $readers,
-    ];
 }
 
 function app_resolve_uploaded_mime($file, $allowedTypes) {
@@ -2957,52 +3099,58 @@ function app_store_uploaded_voice($file, $readers, $recipientEmail, $durationMs,
         throw new RuntimeException('فرمت پیام صوتی پشتیبانی نمی‌شود.');
     }
 
-    ensure_directory(APP_VOICE_DIR);
-    $token = bin2hex(random_bytes(16));
-    $storedMime = $mime;
-    $storedExt = $allowedTypes[$mime];
-    $path = APP_VOICE_DIR . '/' . $token . '.' . $storedExt;
+    $resourceSlot = app_acquire_media_upload_resource_slot($uploaderEmail);
 
-    $optimized = false;
-    if (app_should_optimize_uploaded_voice($mime)) {
-        $optimizedPath = APP_VOICE_DIR . '/' . $token . '.m4a';
-        if (app_optimize_uploaded_voice($tmpName, $optimizedPath)) {
-            $path = $optimizedPath;
-            $storedMime = 'audio/mp4';
-            $storedExt = 'm4a';
-            $optimized = true;
+    try {
+        ensure_directory(APP_VOICE_DIR);
+        $token = bin2hex(random_bytes(16));
+        $storedMime = $mime;
+        $storedExt = $allowedTypes[$mime];
+        $path = APP_VOICE_DIR . '/' . $token . '.' . $storedExt;
+
+        $optimized = false;
+        if (app_should_optimize_uploaded_voice($mime)) {
+            $optimizedPath = APP_VOICE_DIR . '/' . $token . '.m4a';
+            if (app_optimize_uploaded_voice($tmpName, $optimizedPath)) {
+                $path = $optimizedPath;
+                $storedMime = 'audio/mp4';
+                $storedExt = 'm4a';
+                $optimized = true;
+            }
         }
+
+        if (!$optimized && !move_uploaded_file($tmpName, $path)) {
+            throw new RuntimeException('ذخیره پیام صوتی انجام نشد.');
+        }
+
+        @chmod($path, 0600);
+
+        $storedSize = @filesize($path);
+        if ($storedSize === false || $storedSize <= 0 || $storedSize > APP_VOICE_UPLOAD_MAX_BYTES) {
+            @unlink($path);
+            throw new RuntimeException('ذخیره پیام صوتی انجام نشد.');
+        }
+
+        $uploadedAt = time();
+        $expiresAt = $uploadedAt + app_effective_voice_ttl_seconds($uploaderEmail);
+        app_mark_media_file_expiration($path, $expiresAt);
+        return [
+            'token' => $token,
+            'mime' => $storedMime,
+            'ext' => $storedExt,
+            'size' => (int) $storedSize,
+            'uploaded_at' => $uploadedAt,
+            'duration_ms' => $durationMs,
+            'readers' => $readers,
+            'recipient_email' => $recipientEmail,
+            'recipient_seen_at' => 0,
+            'recipient_played_at' => 0,
+            'delete_after' => 0,
+            'expires_at' => $expiresAt,
+        ];
+    } finally {
+        app_release_media_upload_resource_slot($resourceSlot);
     }
-
-    if (!$optimized && !move_uploaded_file($tmpName, $path)) {
-        throw new RuntimeException('ذخیره پیام صوتی انجام نشد.');
-    }
-
-    @chmod($path, 0600);
-
-    $storedSize = @filesize($path);
-    if ($storedSize === false || $storedSize <= 0 || $storedSize > APP_VOICE_UPLOAD_MAX_BYTES) {
-        @unlink($path);
-        throw new RuntimeException('ذخیره پیام صوتی انجام نشد.');
-    }
-
-    $uploadedAt = time();
-    $expiresAt = $uploadedAt + app_effective_voice_ttl_seconds($uploaderEmail);
-    app_mark_media_file_expiration($path, $expiresAt);
-    return [
-        'token' => $token,
-        'mime' => $storedMime,
-        'ext' => $storedExt,
-        'size' => (int) $storedSize,
-        'uploaded_at' => $uploadedAt,
-        'duration_ms' => $durationMs,
-        'readers' => $readers,
-        'recipient_email' => $recipientEmail,
-        'recipient_seen_at' => 0,
-        'recipient_played_at' => 0,
-        'delete_after' => 0,
-        'expires_at' => $expiresAt,
-    ];
 }
 
 function app_normalize_message_pdf($pdf) {
@@ -3154,36 +3302,42 @@ function app_store_uploaded_pdf($file, $readers, $uploaderEmail = '') {
 
     $originalName = trim(basename((string) ($file['name'] ?? '')));
 
-    ensure_directory(APP_PDF_DIR);
-    $token = bin2hex(random_bytes(16));
-    $path = APP_PDF_DIR . '/' . $token . '.pdf';
+    $resourceSlot = app_acquire_media_upload_resource_slot($uploaderEmail);
 
-    if (!move_uploaded_file($tmpName, $path)) {
-        throw new RuntimeException('ذخیره فایل PDF انجام نشد.');
+    try {
+        ensure_directory(APP_PDF_DIR);
+        $token = bin2hex(random_bytes(16));
+        $path = APP_PDF_DIR . '/' . $token . '.pdf';
+
+        if (!move_uploaded_file($tmpName, $path)) {
+            throw new RuntimeException('ذخیره فایل PDF انجام نشد.');
+        }
+
+        @chmod($path, 0600);
+
+        $storedSize = @filesize($path);
+        if ($storedSize === false || $storedSize <= 0 || $storedSize > $maxBytes) {
+            @unlink($path);
+            throw new RuntimeException('ذخیره فایل PDF انجام نشد.');
+        }
+
+        $uploadedAt = time();
+        $expiresAt = $uploadedAt + app_effective_media_ttl_seconds($uploaderEmail);
+        app_mark_media_file_expiration($path, $expiresAt);
+
+        return [
+            'token' => $token,
+            'mime' => 'application/pdf',
+            'ext' => 'pdf',
+            'size' => (int) $storedSize,
+            'name' => $originalName,
+            'uploaded_at' => $uploadedAt,
+            'expires_at' => $expiresAt,
+            'readers' => $readers,
+        ];
+    } finally {
+        app_release_media_upload_resource_slot($resourceSlot);
     }
-
-    @chmod($path, 0600);
-
-    $storedSize = @filesize($path);
-    if ($storedSize === false || $storedSize <= 0 || $storedSize > $maxBytes) {
-        @unlink($path);
-        throw new RuntimeException('ذخیره فایل PDF انجام نشد.');
-    }
-
-    $uploadedAt = time();
-    $expiresAt = $uploadedAt + app_effective_media_ttl_seconds($uploaderEmail);
-    app_mark_media_file_expiration($path, $expiresAt);
-
-    return [
-        'token' => $token,
-        'mime' => 'application/pdf',
-        'ext' => 'pdf',
-        'size' => (int) $storedSize,
-        'name' => $originalName,
-        'uploaded_at' => $uploadedAt,
-        'expires_at' => $expiresAt,
-        'readers' => $readers,
-    ];
 }
 
 function normalize_chat_pair_from_cid($cid) {
