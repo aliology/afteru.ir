@@ -803,9 +803,12 @@ window.MY_EMAIL = "<?=htmlspecialchars($myEmail)?>";
 window.EMAIL_NAME_MAP = <?=json_encode($emailMap, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
 window.EMAIL_AVATAR_MAP = <?=json_encode($emailAvatarMap, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
 window.CHAT_IMAGE_MAX_BYTES = <?=json_encode(app_effective_image_upload_max_bytes($myEmail))?>;
+window.CHAT_IMAGE_MAX_LABEL = <?=json_encode(app_format_upload_limit_label(app_effective_image_upload_max_bytes($myEmail)), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
 window.CHAT_ENABLE_VIDEO_UPLOADS = <?=json_encode($canUploadVideo)?>;
 window.CHAT_VIDEO_MAX_BYTES = <?=json_encode(app_effective_video_upload_max_bytes($myEmail))?>;
+window.CHAT_VIDEO_MAX_LABEL = <?=json_encode(app_format_upload_limit_label(app_effective_video_upload_max_bytes($myEmail)), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
 window.CHAT_PDF_MAX_BYTES = <?=json_encode(APP_PDF_UPLOAD_MAX_BYTES)?>;
+window.CHAT_PDF_MAX_LABEL = <?=json_encode(app_format_upload_limit_label(APP_PDF_UPLOAD_MAX_BYTES), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
 window.CHAT_IMAGE_OPTIMIZE_CONFIG = <?=json_encode([
     'maxDimension' => APP_IMAGE_MAX_DIMENSION,
     'jpegQuality' => APP_IMAGE_JPEG_QUALITY / 100,

@@ -2002,13 +2002,18 @@ document.addEventListener('DOMContentLoaded', function() {
         return megabytes.toFixed(1) + 'MB';
     }
 
+    function uploadLimitLabel(label, bytes) {
+        const normalizedLabel = String(label || '').trim();
+        return normalizedLabel !== '' ? normalizedLabel : formatUploadLimit(bytes);
+    }
+
     function attachmentLimitNoteText() {
         const parts = [
-            'حداکثر تصویر: ' + formatUploadLimit(window.CHAT_IMAGE_MAX_BYTES || 0)
+            'حداکثر تصویر: ' + uploadLimitLabel(window.CHAT_IMAGE_MAX_LABEL || '', window.CHAT_IMAGE_MAX_BYTES || 0)
         ];
 
         if (canUploadVideo) {
-            parts.push('حداکثر ویدیو: ' + formatUploadLimit(window.CHAT_VIDEO_MAX_BYTES || 0));
+            parts.push('حداکثر ویدیو: ' + uploadLimitLabel(window.CHAT_VIDEO_MAX_LABEL || '', window.CHAT_VIDEO_MAX_BYTES || 0));
         }
 
         parts.push('فایل شما پس از ' + String(window.CHAT_MEDIA_RETENTION_HOURS || 24) + ' ساعت از سرور حذف می‌شود.');
@@ -5687,7 +5692,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         const maxBytes = Number(window.CHAT_IMAGE_MAX_BYTES || 0);
         if (maxBytes > 0 && Number(file.size || 0) > maxBytes) {
-            return 'حجم تصویر بیشتر از حد مجاز است. حداکثر ' + formatUploadLimit(maxBytes) + '.';
+            return 'حجم تصویر بیشتر از حد مجاز است. حداکثر ' + uploadLimitLabel(window.CHAT_IMAGE_MAX_LABEL || '', maxBytes) + '.';
         }
 
         return '';
@@ -5708,7 +5713,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         const maxBytes = Math.max(0, Number(window.CHAT_VIDEO_MAX_BYTES || 0));
         if (maxBytes > 0 && Number(file.size || 0) > maxBytes) {
-            return 'حجم ویدیو بیشتر از حد مجاز است. حداکثر ' + formatUploadLimit(maxBytes) + '.';
+            return 'حجم ویدیو بیشتر از حد مجاز است. حداکثر ' + uploadLimitLabel(window.CHAT_VIDEO_MAX_LABEL || '', maxBytes) + '.';
         }
 
         return '';
@@ -5725,7 +5730,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         const maxBytes = Math.max(0, Number(window.CHAT_PDF_MAX_BYTES || 0));
         if (maxBytes > 0 && Number(file.size || 0) > maxBytes) {
-            return 'حجم فایل PDF بیشتر از حد مجاز است. حداکثر ' + formatUploadLimit(maxBytes) + '.';
+            return 'حجم فایل PDF بیشتر از حد مجاز است. حداکثر ' + uploadLimitLabel(window.CHAT_PDF_MAX_LABEL || '', maxBytes) + '.';
         }
 
         return '';
