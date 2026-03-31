@@ -4810,7 +4810,14 @@ function app_validate_public_key_jwk($jwk) {
         return null;
     }
 
-    return $jwk;
+    return [
+        'kty' => 'RSA',
+        'n' => $n,
+        'e' => $e,
+        'alg' => 'RSA-OAEP-256',
+        'ext' => true,
+        'key_ops' => ['encrypt'],
+    ];
 }
 
 function app_validate_private_key_box($box) {
