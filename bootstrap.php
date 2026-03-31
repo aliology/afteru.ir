@@ -4,6 +4,7 @@ define('APP_STORAGE_DIR', rtrim((string) (getenv('CHAT_STORAGE_DIR') ?: (__DIR__
 define('APP_USERS_FILE', APP_STORAGE_DIR . '/users.json');
 define('APP_GROUPS_FILE', APP_STORAGE_DIR . '/groups.json');
 define('APP_SITE_FLAGS_FILE', APP_STORAGE_DIR . '/site-flags.json');
+define('APP_VIDEO_UPLOAD_ALLOWED_EMAILS_FILE', APP_STORAGE_DIR . '/video-upload-allowed-emails.json');
 define('APP_MESSAGE_MAX_LENGTH', 4000);
 define('APP_NAME_MAX_LENGTH', 80);
 define('APP_GROUP_NAME_MAX_LENGTH', 120);
@@ -517,7 +518,11 @@ function app_user_agent() {
     return (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
 }
 
-function app_video_upload_allowed_emails() {
+function app_video_upload_allowed_emails_file() {
+    return APP_VIDEO_UPLOAD_ALLOWED_EMAILS_FILE;
+}
+
+function app_default_video_upload_allowed_emails() {
     return [
         'aliologys@gmail.com',
         'mehrnaznozari7@gmail.com',
@@ -549,6 +554,60 @@ function app_video_upload_allowed_emails() {
         'hoseinzadehmohammad20@gmail.com', /* Mohammad (Jan Fada) */
         'r.bokaiean88@gmail.com', /* Raz Bokaeian */
     ];
+}
+
+function app_managed_email_list($path, $defaultEmails = []) {
+    $state = app_json_file_state($path);
+    if (($state['state'] ?? '') === 'ok') {
+        return normalize_email_list($state['data'] ?? []);
+    }
+
+    return normalize_email_list($defaultEmails);
+}
+
+function app_store_managed_email_list($path, $emails) {
+    json_write_file((string) $path, array_values(normalize_email_list($emails)));
+}
+
+function app_set_video_upload_allowed_emails($emails) {
+    app_store_managed_email_list(app_video_upload_allowed_emails_file(), $emails);
+}
+
+function app_add_video_upload_allowed_email($email) {
+    $email = normalize_email($email);
+    if ($email === '') {
+        return false;
+    }
+
+    $emails = app_video_upload_allowed_emails();
+    if (in_array($email, $emails, true)) {
+        return false;
+    }
+
+    $emails[] = $email;
+    app_set_video_upload_allowed_emails($emails);
+    return true;
+}
+
+function app_remove_video_upload_allowed_email($email) {
+    $email = normalize_email($email);
+    if ($email === '') {
+        return false;
+    }
+
+    $emails = array_values(array_filter(app_video_upload_allowed_emails(), function ($candidate) use ($email) {
+        return $candidate !== $email;
+    }));
+
+    app_set_video_upload_allowed_emails($emails);
+    return true;
+}
+
+function app_video_upload_allowed_emails() {
+    return app_managed_email_list(
+        app_video_upload_allowed_emails_file(),
+        app_default_video_upload_allowed_emails()
+    );
 }
 
 function app_settings_admin_emails() {
@@ -3651,6 +3710,12 @@ function app_clear_recent_thread_items_cache($myEmail) {
     }
 }
 
+function app_clear_recent_thread_items_cache_for_emails($emails) {
+    foreach (normalize_email_list($emails) as $email) {
+        app_clear_recent_thread_items_cache($email);
+    }
+}
+
 function app_update_thread_read_timestamp($myEmail, $threadKey, $nextReadTime) {
     $myEmail = normalize_email($myEmail);
     $threadKey = (string) $threadKey;
@@ -3712,10 +3777,11 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
         $readKey = direct_thread_read_key($myEmail, $recent);
         $lastRead = (int) ($readMap[$readKey] ?? 0);
         $unreadCount = 0;
-        $lastMessageTime = 0;
+        $lastActivityTime = 0;
         $latestUnreadTime = 0;
         $latestUnreadPreview = '';
         $latestUnreadMessage = null;
+        $latestReactionTime = 0;
 
         foreach ((is_array($messages) ? $messages : []) as $message) {
             if (!is_array($message)) {
@@ -3723,8 +3789,9 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
             }
 
             $messageTime = (int) ($message['time'] ?? 0);
-            if ($messageTime > $lastMessageTime) {
-                $lastMessageTime = $messageTime;
+            $messageCursorTime = app_message_cursor_time($message);
+            if ($messageCursorTime > $lastActivityTime) {
+                $lastActivityTime = $messageCursorTime;
             }
 
             if (($message['from'] ?? '') === $recent && $messageTime > $lastRead) {
@@ -3733,6 +3800,11 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
                     $latestUnreadTime = $messageTime;
                     $latestUnreadMessage = $message;
                 }
+            }
+
+            $reactionTime = app_message_unseen_reaction_activity_time($message, $myEmail, $lastRead);
+            if ($reactionTime >= $latestReactionTime) {
+                $latestReactionTime = $reactionTime;
             }
         }
 
@@ -3748,10 +3820,12 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
             'avatar_url' => app_user_profile_image_url($userRecord),
             'avatar_initial' => app_avatar_initial($label),
             'unread' => $unreadCount,
-            'updated_at' => $lastMessageTime,
+            'updated_at' => $lastActivityTime,
             'latest_unread_at' => $latestUnreadTime,
+            'latest_reaction_at' => $latestReactionTime,
+            'has_unseen_reaction' => $latestReactionTime > 0,
             'notification_sender_label' => $label,
-            'notification_preview' => $latestUnreadPreview !== '' ? $latestUnreadPreview : 'پیام جدید',
+            'notification_preview' => $latestUnreadPreview !== '' ? $latestUnreadPreview : ($latestReactionTime > 0 ? 'واکنش جدید' : 'پیام جدید'),
         ];
     }
 
@@ -3765,11 +3839,12 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
         $readKey = group_thread_read_key($group['id']);
         $lastRead = (int) ($readMap[$readKey] ?? 0);
         $unreadCount = 0;
-        $lastMessageTime = max(0, (int) ($group['updated_at'] ?? 0));
+        $lastActivityTime = max(0, (int) ($group['updated_at'] ?? 0));
         $latestUnreadTime = 0;
         $latestUnreadSender = '';
         $latestUnreadPreview = '';
         $latestUnreadMessage = null;
+        $latestReactionTime = 0;
 
         foreach ((is_array($messages) ? $messages : []) as $message) {
             if (!is_array($message)) {
@@ -3777,9 +3852,10 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
             }
 
             $messageTime = (int) ($message['time'] ?? 0);
+            $messageCursorTime = app_message_cursor_time($message);
             $messageFrom = normalize_email($message['from'] ?? '');
-            if ($messageTime > $lastMessageTime) {
-                $lastMessageTime = $messageTime;
+            if ($messageCursorTime > $lastActivityTime) {
+                $lastActivityTime = $messageCursorTime;
             }
 
             if ($messageFrom !== '' && $messageFrom !== $myEmail && $messageTime > $lastRead) {
@@ -3789,6 +3865,11 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
                     $latestUnreadSender = $messageFrom;
                     $latestUnreadMessage = $message;
                 }
+            }
+
+            $reactionTime = app_message_unseen_reaction_activity_time($message, $myEmail, $lastRead);
+            if ($reactionTime >= $latestReactionTime) {
+                $latestReactionTime = $reactionTime;
             }
         }
 
@@ -3804,10 +3885,12 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
             'avatar_url' => app_group_avatar_url($group),
             'avatar_initial' => app_avatar_initial($group['name'], 'گ'),
             'unread' => $unreadCount,
-            'updated_at' => $lastMessageTime,
+            'updated_at' => $lastActivityTime,
             'latest_unread_at' => $latestUnreadTime,
+            'latest_reaction_at' => $latestReactionTime,
+            'has_unseen_reaction' => $latestReactionTime > 0,
             'notification_sender_label' => $latestUnreadSender !== '' ? ($emailMap[$latestUnreadSender] ?? email_local_part($latestUnreadSender)) : '',
-            'notification_preview' => $latestUnreadPreview !== '' ? $latestUnreadPreview : 'پیام جدید',
+            'notification_preview' => $latestUnreadPreview !== '' ? $latestUnreadPreview : ($latestReactionTime > 0 ? 'واکنش جدید' : 'پیام جدید'),
         ];
     }
 
@@ -4702,8 +4785,42 @@ function app_apply_message_reaction($messageRow, $email, $emoji) {
     }
 
     $messageRow['reaction_updated_at'] = time();
+    $messageRow['reaction_updated_by'] = $email;
 
     return $messageRow;
+}
+
+function app_message_unseen_reaction_activity_time($messageRow, $readerEmail, $lastRead = 0) {
+    if (!is_array($messageRow)) {
+        return 0;
+    }
+
+    $readerEmail = normalize_email($readerEmail);
+    $lastRead = max(0, (int) $lastRead);
+    $reactionUpdatedAt = max(0, (int) ($messageRow['reaction_updated_at'] ?? 0));
+    if ($readerEmail === '' || $reactionUpdatedAt <= $lastRead) {
+        return 0;
+    }
+
+    $reactions = app_normalize_message_reactions($messageRow['reactions'] ?? []);
+    $hasReactionFromOtherUser = false;
+    foreach ($reactions as $reactionEmail => $reactionEmoji) {
+        if ($reactionEmail !== '' && $reactionEmail !== $readerEmail && $reactionEmoji !== '') {
+            $hasReactionFromOtherUser = true;
+            break;
+        }
+    }
+
+    if (!$hasReactionFromOtherUser) {
+        return 0;
+    }
+
+    $reactionUpdatedBy = normalize_email($messageRow['reaction_updated_by'] ?? '');
+    if ($reactionUpdatedBy !== '' && $reactionUpdatedBy === $readerEmail) {
+        return 0;
+    }
+
+    return $reactionUpdatedAt;
 }
 
 function app_append_image_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail) {

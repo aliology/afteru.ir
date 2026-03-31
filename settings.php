@@ -19,6 +19,7 @@ $passwordError = '';
 $deleteError = '';
 $switchAccountError = '';
 $globalVideoUploadError = '';
+$videoUploadAllowlistError = '';
 $successMessage = app_flash_pull('settings_notice', '');
 $noticeUpdatedText = app_format_persian_datetime(app_site_notice_updated_timestamp());
 $noticeUpdatedParts = $noticeUpdatedText !== '' ? preg_split('/\s+/', trim($noticeUpdatedText), 2) : [];
@@ -39,8 +40,10 @@ $canAccessAdminPanel = app_can_access_settings_admin_panel($myEmail);
 $canViewWebsiteStats = $canAccessAdminPanel;
 $canUseAccountSwitcher = $canAccessAdminPanel;
 $canManageGlobalVideoUploads = $canAccessAdminPanel;
+$canManageVideoUploadAllowlist = $canAccessAdminPanel;
 $canViewUserDirectory = $canAccessAdminPanel;
 $globalVideoUploadsEnabled = app_global_video_upload_enabled();
+$managedVideoUploadEmails = $canManageVideoUploadAllowlist ? app_video_upload_allowed_emails() : [];
 $switchTargetEmail = '';
 
 if ($canUseAccountSwitcher) {
@@ -196,6 +199,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             app_redirect('settings');
         }
     }
+
+    if ($action === 'add_video_upload_email') {
+        if (!$canManageVideoUploadAllowlist) {
+            $videoUploadAllowlistError = 'مدیریت فهرست مجاز فقط برای حساب‌های ادمین فعال است.';
+        } else {
+            $emailToAdd = normalize_email($_POST['video_upload_email'] ?? '');
+            if ($emailToAdd === '') {
+                $videoUploadAllowlistError = 'ایمیل واردشده معتبر نیست.';
+            } elseif (in_array($emailToAdd, app_video_upload_allowed_emails(), true)) {
+                $videoUploadAllowlistError = 'این ایمیل از قبل در فهرست مجاز وجود دارد.';
+            } else {
+                app_add_video_upload_allowed_email($emailToAdd);
+                app_flash_set('settings_notice', 'ایمیل با موفقیت به فهرست مجاز ویدیو اضافه شد.');
+                app_redirect('settings');
+            }
+        }
+    }
+
+    if ($action === 'remove_video_upload_email') {
+        if (!$canManageVideoUploadAllowlist) {
+            $videoUploadAllowlistError = 'مدیریت فهرست مجاز فقط برای حساب‌های ادمین فعال است.';
+        } else {
+            $emailToRemove = normalize_email($_POST['video_upload_email'] ?? '');
+            if ($emailToRemove === '') {
+                $videoUploadAllowlistError = 'ایمیل انتخاب‌شده معتبر نیست.';
+            } else {
+                app_remove_video_upload_allowed_email($emailToRemove);
+                app_flash_set('settings_notice', 'ایمیل از فهرست مجاز ویدیو حذف شد.');
+                app_redirect('settings');
+            }
+        }
+    }
 }
 
 app_close_session_readonly();
@@ -209,6 +244,7 @@ $myProfileInitial = app_avatar_initial($myDisplayLabel);
 $websiteUserCount = 0;
 $displayWebsiteUserCount = 0;
 $globalVideoUploadsEnabled = app_global_video_upload_enabled();
+$managedVideoUploadEmails = $canManageVideoUploadAllowlist ? app_video_upload_allowed_emails() : [];
 
 if ($canViewWebsiteStats) {
     foreach ($users as $userRecord) {
@@ -402,6 +438,43 @@ if ($canViewWebsiteStats) {
                         <?php endif; ?>
                         <button type="submit">ورود سریع به <?=htmlspecialchars($switchTargetEmail)?></button>
                     </form>
+                <?php endif; ?>
+            </div>
+        </div>
+    <?php endif; ?>
+
+    <?php if ($canManageVideoUploadAllowlist): ?>
+        <div class="settings-card">
+            <h2>فهرست مجاز ویدیو</h2>
+            <div class="settings-muted">این بخش همان فهرست استثناها را مدیریت می‌کند که هنگام خاموش بودن آپلود سراسری، اجازه آپلود ویدیو و نگهداری طولانی‌تر مدیا را می‌دهد.</div>
+            <div class="settings-muted">تعداد ایمیل‌های مجاز: <?=htmlspecialchars((string) count($managedVideoUploadEmails))?></div>
+            <form method="POST" class="settings-form settings-admin-inline-form settings-admin-email-add-form">
+                <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
+                <input type="hidden" name="action" value="add_video_upload_email">
+                <label for="video-upload-email">افزودن ایمیل جدید</label>
+                <div class="settings-admin-inline-row">
+                    <input id="video-upload-email" type="email" name="video_upload_email" autocomplete="off" dir="ltr" placeholder="name@example.com">
+                    <button type="submit">افزودن</button>
+                </div>
+                <?php if ($videoUploadAllowlistError !== ''): ?>
+                    <div class="settings-message error-message"><?=htmlspecialchars($videoUploadAllowlistError)?></div>
+                <?php endif; ?>
+            </form>
+            <div class="settings-admin-email-list">
+                <?php if (!empty($managedVideoUploadEmails)): ?>
+                    <?php foreach ($managedVideoUploadEmails as $allowedEmail): ?>
+                        <div class="settings-admin-email-item">
+                            <span class="settings-admin-email-value"><?=htmlspecialchars($allowedEmail)?></span>
+                            <form method="POST" class="settings-admin-inline-form">
+                                <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
+                                <input type="hidden" name="action" value="remove_video_upload_email">
+                                <input type="hidden" name="video_upload_email" value="<?=htmlspecialchars($allowedEmail)?>">
+                                <button type="submit" class="settings-admin-remove-button">حذف</button>
+                            </form>
+                        </div>
+                    <?php endforeach; ?>
+                <?php else: ?>
+                    <div class="settings-admin-user-empty">در حال حاضر ایمیلی در این فهرست وجود ندارد.</div>
                 <?php endif; ?>
             </div>
         </div>

@@ -587,6 +587,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 url: String(thread.url || ''),
                 unread: Math.max(0, Number(thread.unread || 0)),
                 latest_unread_at: Math.max(0, Number(thread.latest_unread_at || 0)),
+                latest_reaction_at: Math.max(0, Number(thread.latest_reaction_at || 0)),
+                has_unseen_reaction: !!thread.has_unseen_reaction,
                 notification_sender_label: String(thread.notification_sender_label || ''),
                 notification_preview: String(thread.notification_preview || 'پیام جدید'),
             };
@@ -639,6 +641,19 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function buildNotificationTitle(thread) {
         const senderLabel = String(thread.notification_sender_label || '').trim();
+        const isReactionOnly = Math.max(0, Number(thread.unread || 0)) <= 0 && !!thread.has_unseen_reaction;
+        if (isReactionOnly) {
+            if (thread.type === 'group') {
+                return 'واکنش جدید در ' + String(thread.label || 'گروه');
+            }
+
+            if (senderLabel !== '') {
+                return 'واکنش جدید در چت با ' + senderLabel;
+            }
+
+            return 'واکنش جدید';
+        }
+
         if (thread.type === 'group') {
             return 'پیام جدید در ' + String(thread.label || 'گروه');
         }
@@ -653,6 +668,11 @@ document.addEventListener('DOMContentLoaded', function() {
     function buildNotificationBody(thread) {
         const senderLabel = String(thread.notification_sender_label || '').trim();
         const preview = String(thread.notification_preview || 'پیام جدید').trim() || 'پیام جدید';
+        const isReactionOnly = Math.max(0, Number(thread.unread || 0)) <= 0 && !!thread.has_unseen_reaction;
+
+        if (isReactionOnly) {
+            return preview;
+        }
 
         if (thread.type === 'group' && senderLabel !== '') {
             return senderLabel + ': ' + preview;
@@ -677,12 +697,21 @@ document.addEventListener('DOMContentLoaded', function() {
             const nextThread = nextSnapshot[threadId];
             const previousThread = previousSnapshot[threadId] || null;
             const previousUnreadTime = previousThread ? Math.max(0, Number(previousThread.latest_unread_at || 0)) : 0;
+            const previousReactionTime = previousThread ? Math.max(0, Number(previousThread.latest_reaction_at || 0)) : 0;
+            const nextUnreadCount = Math.max(0, Number(nextThread.unread || 0));
+            const nextUnreadTime = Math.max(0, Number(nextThread.latest_unread_at || 0));
+            const nextReactionTime = Math.max(0, Number(nextThread.latest_reaction_at || 0));
+            const hasReactionOnlyActivity = nextUnreadCount <= 0 && !!nextThread.has_unseen_reaction;
 
-            if (Math.max(0, Number(nextThread.unread || 0)) <= 0) {
-                return;
-            }
-
-            if (Math.max(0, Number(nextThread.latest_unread_at || 0)) <= previousUnreadTime) {
+            if (nextUnreadCount > 0) {
+                if (nextUnreadTime <= previousUnreadTime) {
+                    return;
+                }
+            } else if (hasReactionOnlyActivity) {
+                if (nextReactionTime <= previousReactionTime) {
+                    return;
+                }
+            } else {
                 return;
             }
 

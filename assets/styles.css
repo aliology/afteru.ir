@@ -1836,6 +1836,17 @@ form {
     box-shadow: 0 12px 32px rgba(127, 29, 29, 0.32), inset 0 0 0 1px rgba(254, 202, 202, 0.16);
 }
 
+.recent-chat-thread-reacted {
+    background: linear-gradient(135deg, rgba(95, 33, 76, 0.32), rgba(190, 24, 93, 0.2));
+    border-color: rgba(253, 164, 175, 0.42);
+    box-shadow: 0 10px 30px rgba(136, 19, 55, 0.2), inset 0 0 0 1px rgba(253, 164, 175, 0.08);
+}
+
+.recent-chat-thread-reacted:hover {
+    background: linear-gradient(135deg, rgba(95, 33, 76, 0.4), rgba(190, 24, 93, 0.26));
+    box-shadow: 0 12px 32px rgba(136, 19, 55, 0.24), inset 0 0 0 1px rgba(253, 164, 175, 0.12);
+}
+
 .recent-chat-thread-content {
     display: flex;
     align-items: center;
@@ -2069,6 +2080,25 @@ form {
     justify-content: center;
     font-size: 0.93rem;
     font-weight: bold;
+    z-index: 3;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.13);
+    border: 2px solid #fff;
+}
+
+.reaction-badge {
+    position: absolute;
+    top: -15px;
+    left: 2px;
+    background: linear-gradient(135deg, #be185d, #e11d48);
+    color: #fff;
+    border-radius: 999px;
+    min-width: 24px;
+    height: 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.9rem;
+    font-weight: 700;
     z-index: 3;
     box-shadow: 0 2px 8px rgba(0,0,0,0.13);
     border: 2px solid #fff;
@@ -4701,6 +4731,59 @@ body.chat-page::before {
     gap: 0.9rem;
 }
 
+.settings-admin-inline-form {
+    margin: 0;
+}
+
+.settings-admin-inline-row {
+    display: flex;
+    align-items: stretch;
+    gap: 0.75rem;
+}
+
+.settings-admin-inline-row input {
+    flex: 1 1 auto;
+}
+
+.settings-admin-inline-row button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+
+.settings-admin-email-add-form {
+    margin-bottom: 1rem;
+}
+
+.settings-admin-email-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.settings-admin-email-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.9rem;
+    padding: 12px 14px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 12px;
+    background: rgba(8, 15, 24, 0.18);
+}
+
+.settings-admin-email-value {
+    flex: 1 1 auto;
+    direction: ltr;
+    text-align: left;
+    color: #fff;
+    font-variant-ligatures: none;
+    word-break: break-all;
+}
+
+.settings-admin-remove-button {
+    min-width: 72px;
+}
+
 .settings-admin-directory label {
     display: block;
     color: #fff;
@@ -4850,6 +4933,16 @@ body.chat-page::before {
 
     .settings-admin-user-table {
         min-width: 0;
+    }
+
+    .settings-admin-inline-row,
+    .settings-admin-email-item {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .settings-admin-remove-button {
+        width: 100%;
     }
 
     .top-bar-account-email {

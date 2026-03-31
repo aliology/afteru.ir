@@ -1467,6 +1467,10 @@ if ($action === 'send') {
             // even if the metadata file is currently protected from unsafe rewrites.
         }
 
+        if (function_exists('app_clear_recent_thread_items_cache_for_emails')) {
+            app_clear_recent_thread_items_cache_for_emails($participants);
+        }
+
         if (app_send_wants_json_response()) {
             app_send_json_headers();
             echo json_encode([
@@ -1620,6 +1624,10 @@ if ($action === 'send') {
 
             return array_slice($recentChats, 0, 200);
         });
+    }
+
+    if (function_exists('app_clear_recent_thread_items_cache_for_emails')) {
+        app_clear_recent_thread_items_cache_for_emails($chatPair);
     }
 
     if (app_send_wants_json_response()) {
@@ -1867,10 +1875,19 @@ if ($action === 'react_message') {
         exit;
     }
 
+    if (function_exists('app_clear_recent_thread_items_cache_for_emails')) {
+        if ($groupId !== '') {
+            app_clear_recent_thread_items_cache_for_emails(app_group_member_emails($group));
+        } else {
+            app_clear_recent_thread_items_cache_for_emails($chatPair);
+        }
+    }
+
     echo json_encode([
         'ok' => true,
         'message' => app_build_sent_message_response_row($updatedMessage, $messageId, $myEmail, $queryParams, $includeDirectMeta),
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
     exit;
 }
 
@@ -2597,8 +2614,9 @@ if ($action === 'fetch') {
         $readKey = group_thread_read_key($groupId);
         $latestSeenTime = $lastTime;
         foreach ($result as $row) {
-            if (($row['time'] ?? 0) > $latestSeenTime) {
-                $latestSeenTime = (int) $row['time'];
+            $rowCursorTime = max(0, (int) ($row['cursor_time'] ?? ($row['time'] ?? 0)));
+            if ($rowCursorTime > $latestSeenTime) {
+                $latestSeenTime = $rowCursorTime;
             }
         }
         if ($readKey !== '' && $latestSeenTime > 0) {
@@ -2730,8 +2748,9 @@ if ($action === 'fetch') {
     $cidValue = $threadKey;
     $latestSeenTime = $lastTime;
     foreach ($result as $row) {
-        if ($row['time'] > $latestSeenTime) {
-            $latestSeenTime = $row['time'];
+        $rowCursorTime = max(0, (int) ($row['cursor_time'] ?? ($row['time'] ?? 0)));
+        if ($rowCursorTime > $latestSeenTime) {
+            $latestSeenTime = $rowCursorTime;
         }
     }
     if ($latestSeenTime > 0) {
@@ -2826,6 +2845,8 @@ if ($action === 'message_notifications') {
             'unread' => max(0, (int) ($thread['unread'] ?? 0)),
             'updated_at' => max(0, (int) ($thread['updated_at'] ?? 0)),
             'latest_unread_at' => max(0, (int) ($thread['latest_unread_at'] ?? 0)),
+            'latest_reaction_at' => max(0, (int) ($thread['latest_reaction_at'] ?? 0)),
+            'has_unseen_reaction' => !empty($thread['has_unseen_reaction']),
             'notification_sender_label' => (string) ($thread['notification_sender_label'] ?? ''),
             'notification_preview' => (string) ($thread['notification_preview'] ?? 'پیام جدید'),
         ];
