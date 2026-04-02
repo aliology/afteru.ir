@@ -443,13 +443,11 @@ function app_close_session_readonly() {
 }
 
 function app_bootstrap() {
-    app_sync_extended_media_retention_if_needed();
     app_enable_output_compression();
     app_send_security_headers();
 }
 
 function app_bootstrap_session() {
-    app_sync_extended_media_retention_if_needed();
     app_enable_output_compression();
     app_send_security_headers();
     app_send_no_cache_headers();
@@ -976,111 +974,6 @@ function app_effective_voice_ttl_seconds($email = '') {
 
 function app_effective_media_retention_hours($email = '') {
     return (int) round(app_effective_media_ttl_seconds($email) / 3600);
-}
-
-function app_extended_media_retention_sync_path() {
-    return APP_STORAGE_DIR . '/.extended-media-retention-sync.json';
-}
-
-function app_extended_media_retention_sync_signature() {
-    return hash('sha256', json_encode([
-        'ttl' => APP_EXTENDED_MEDIA_TTL_SECONDS,
-        'emails' => normalize_email_list(app_extended_media_retention_allowed_emails()),
-    ], APP_JSON_STORAGE_FLAGS));
-}
-
-function app_sync_message_attachment_expiration(&$messageRow, $attachmentKey, $ttlSeconds, callable $pathResolver) {
-    if (!is_array($messageRow) || !isset($messageRow[$attachmentKey]) || !is_array($messageRow[$attachmentKey])) {
-        return false;
-    }
-
-    $attachment = $messageRow[$attachmentKey];
-    $uploadedAt = max(0, (int) ($attachment['uploaded_at'] ?? 0));
-    $ttlSeconds = max(1, (int) $ttlSeconds);
-    if ($uploadedAt <= 0) {
-        return false;
-    }
-
-    $targetExpiresAt = $uploadedAt + $ttlSeconds;
-    $currentExpiresAt = max(0, (int) ($attachment['expires_at'] ?? 0));
-    if ($currentExpiresAt >= $targetExpiresAt) {
-        return false;
-    }
-
-    $attachment['expires_at'] = $targetExpiresAt;
-    $messageRow[$attachmentKey] = $attachment;
-
-    $path = $pathResolver($attachment);
-    if ($path !== '' && is_file($path)) {
-        $explicitExpiresAt = app_media_file_explicit_expiration_timestamp($path);
-        if ($explicitExpiresAt < $targetExpiresAt) {
-            app_mark_media_file_expiration($path, $targetExpiresAt);
-        }
-    }
-
-    return true;
-}
-
-function app_sync_extended_media_retention_if_needed() {
-    static $synced = false;
-    if ($synced) {
-        return;
-    }
-    $synced = true;
-
-    $syncPath = app_extended_media_retention_sync_path();
-    $signature = app_extended_media_retention_sync_signature();
-    $state = json_read_file($syncPath, []);
-    if ((string) ($state['signature'] ?? '') === $signature) {
-        return;
-    }
-
-    $extendedEmails = normalize_email_list(app_extended_media_retention_allowed_emails());
-    foreach (glob(APP_STORAGE_DIR . '/messages/*.json') ?: [] as $messagePath) {
-        if (!is_file($messagePath)) {
-            continue;
-        }
-
-        $messages = json_read_file($messagePath, []);
-        if (!is_array($messages) || empty($messages)) {
-            continue;
-        }
-
-        $changed = false;
-        foreach ($messages as &$messageRow) {
-            if (!is_array($messageRow)) {
-                continue;
-            }
-
-            $senderEmail = normalize_email($messageRow['from'] ?? '');
-            if ($senderEmail === '' || !in_array($senderEmail, $extendedEmails, true)) {
-                continue;
-            }
-
-            if (app_sync_message_attachment_expiration($messageRow, 'image', app_effective_media_ttl_seconds($senderEmail), 'app_message_image_path')) {
-                $changed = true;
-            }
-            if (app_sync_message_attachment_expiration($messageRow, 'video', app_effective_media_ttl_seconds($senderEmail), 'app_message_video_path')) {
-                $changed = true;
-            }
-            if (app_sync_message_attachment_expiration($messageRow, 'pdf', app_effective_media_ttl_seconds($senderEmail), 'app_message_pdf_path')) {
-                $changed = true;
-            }
-            if (app_sync_message_attachment_expiration($messageRow, 'voice', app_effective_voice_ttl_seconds($senderEmail), 'app_message_voice_path')) {
-                $changed = true;
-            }
-        }
-        unset($messageRow);
-
-        if ($changed) {
-            json_write_file($messagePath, $messages);
-        }
-    }
-
-    json_write_file($syncPath, [
-        'signature' => $signature,
-        'synced_at' => time(),
-    ]);
 }
 
 function app_media_expiry_sidecar_path($path) {
