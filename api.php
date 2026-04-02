@@ -63,7 +63,8 @@ function app_send_wants_json_response() {
 }
 
 function app_build_sent_message_response_row($messageRow, $messageId, $readerEmail, $queryParams, $includeDirectMeta = false) {
-    $payload = app_extract_message_for_reader($messageRow, $readerEmail);
+    $threadType = $includeDirectMeta ? 'direct' : 'group';
+    $payload = app_extract_message_for_reader($messageRow, $readerEmail, $threadType);
     if ($payload !== null) {
         $payload['id'] = $messageId;
         $payload['can_delete'] = true;
@@ -2575,7 +2576,7 @@ if ($action === 'fetch') {
                 continue;
             }
 
-            $payload = app_extract_message_for_reader($msg, $myEmail);
+            $payload = app_extract_message_for_reader($msg, $myEmail, 'group');
             if ($payload !== null) {
                 $payload['id'] = $messageId;
                 $payload['can_delete'] = true;
@@ -2688,7 +2689,7 @@ if ($action === 'fetch') {
             $msg['voice'] = app_message_voice_mark_seen($voice, $myEmail);
         }
 
-        $payload = app_extract_message_for_reader($msg, $myEmail);
+        $payload = app_extract_message_for_reader($msg, $myEmail, 'direct');
         if ($payload !== null) {
             $payload['id'] = $messageId;
             $payload['can_delete'] = true;

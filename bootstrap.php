@@ -4860,8 +4860,9 @@ function app_validate_message_payload($payload, $participants) {
     ];
 }
 
-function app_extract_message_for_reader($messageRow, $readerEmail) {
+function app_extract_message_for_reader($messageRow, $readerEmail, $threadType = '') {
     $readerEmail = normalize_email($readerEmail);
+    $threadType = strtolower(trim((string) $threadType));
     if ($readerEmail === '' || !is_array($messageRow)) {
         return null;
     }
@@ -4881,10 +4882,17 @@ function app_extract_message_for_reader($messageRow, $readerEmail) {
 
     $wrapped = $keys[$readerEmail] ?? null;
     if (!app_is_valid_base64($wrapped, 12000)) {
+        $fallbackText = 'این پیام برای حساب شما قابل خواندن نیست.';
+        if ($threadType === 'group') {
+            $fallbackText = 'این پیام قبل از اضافه شدن شما به گروه ارسال شده و برای حساب شما قابل خواندن نیست.';
+        } elseif ($threadType === 'direct' && normalize_email($messageRow['from'] ?? '') === $readerEmail) {
+            $fallbackText = 'کلید خواندن این پیام برای حساب شما ذخیره نشده است.';
+        }
+
         return [
             'from' => normalize_email($messageRow['from'] ?? ''),
             'time' => isset($messageRow['time']) ? (int) $messageRow['time'] : 0,
-            'text' => 'این پیام قبل از اضافه شدن شما به گروه ارسال شده و برای حساب شما قابل خواندن نیست.',
+            'text' => $fallbackText,
         ];
     }
 
