@@ -14,7 +14,6 @@ $showAppDownload = !$isEmbeddedApp;
 $noticeUpdatedText = app_format_persian_datetime(app_site_notice_updated_timestamp());
 $noticeUpdatedParts = $noticeUpdatedText !== '' ? preg_split('/\s+/', trim($noticeUpdatedText), 2) : [];
 $noticeUpdatedDate = $noticeUpdatedParts[0] ?? '';
-$noticeUpdatedTime = $noticeUpdatedParts[1] ?? '';
 $latestAppUpdateTimestamp = app_latest_app_update_timestamp();
 if ($latestAppUpdateTimestamp <= 0) {
     $latestAppUpdateTimestamp = time();
@@ -22,7 +21,6 @@ if ($latestAppUpdateTimestamp <= 0) {
 $latestAppUpdateText = app_format_persian_datetime($latestAppUpdateTimestamp);
 $latestAppUpdateParts = $latestAppUpdateText !== '' ? preg_split('/\s+/', trim($latestAppUpdateText), 2) : [];
 $latestAppUpdateDate = $latestAppUpdateParts[0] ?? '';
-$latestAppUpdateTime = $latestAppUpdateParts[1] ?? '';
 $noticeAdminAvatarUrl = app_site_notice_admin_avatar_url();
 $groupStorageErrorMessage = 'فایل گروه‌ها در وضعیت امنی برای بروزرسانی نیست. لطفاً بکاپ را بررسی کنید.';
 
@@ -157,10 +155,18 @@ app_close_session_readonly();
     </div>
     <details class="site-notice">
         <summary class="site-notice-summary">
-            اطلاعیه
-            <?php if ($noticeUpdatedDate !== ''): ?>
-                (آخرین آپدیت: <?=htmlspecialchars($noticeUpdatedDate)?><?php if ($noticeUpdatedTime !== ''): ?> ساعت <?=htmlspecialchars($noticeUpdatedTime)?><?php endif; ?>)
-            <?php endif; ?>
+            <span class="site-notice-summary-main">
+                <span class="site-notice-summary-title">اطلاعیه</span>
+                <?php if ($noticeUpdatedDate !== ''): ?>
+                    <span class="site-notice-summary-date">آخرین آپدیت: <?=htmlspecialchars($noticeUpdatedDate)?></span>
+                <?php endif; ?>
+                <span class="site-notice-summary-hint">برای دیدن جزئیات بزنید</span>
+            </span>
+            <span class="site-notice-summary-icon" aria-hidden="true">
+                <svg viewBox="0 0 20 20" fill="currentColor">
+                    <path d="M5.3 7.8a1 1 0 0 1 1.4 0L10 11l3.3-3.2a1 1 0 1 1 1.4 1.4l-4 3.9a1 1 0 0 1-1.4 0l-4-3.9a1 1 0 0 1 0-1.4z"/>
+                </svg>
+            </span>
         </summary>
         <div class="site-notice-panel">
             <div class="site-notice-action-row">
@@ -182,9 +188,6 @@ app_close_session_readonly();
                     <span class="site-notice-inline-update">
                         آخرین به روز رسانی اپلیکیشن:
                         <?=htmlspecialchars($latestAppUpdateDate)?>
-                        <?php if ($latestAppUpdateTime !== ''): ?>
-                            ساعت <?=htmlspecialchars($latestAppUpdateTime)?>
-                        <?php endif; ?>
                     </span>
                 <?php endif; ?>
             </p>
