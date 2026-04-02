@@ -531,6 +531,7 @@ body.home-page #particles-js {
     right: 0;
     left: 0;
     z-index: 25;
+    direction: rtl;
 }
 
 .site-notice-summary {
@@ -547,6 +548,8 @@ body.home-page #particles-js {
     cursor: pointer;
     box-shadow: 0 10px 24px rgba(127, 29, 29, 0.24);
     transition: background 0.2s ease, transform 0.2s ease;
+    direction: rtl;
+    text-align: right;
 }
 
 .site-notice-summary:hover {

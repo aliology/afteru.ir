@@ -22,6 +22,7 @@ $latestAppUpdateText = app_format_persian_datetime($latestAppUpdateTimestamp);
 $latestAppUpdateParts = $latestAppUpdateText !== '' ? preg_split('/\s+/', trim($latestAppUpdateText), 2) : [];
 $latestAppUpdateDate = $latestAppUpdateParts[0] ?? '';
 $noticeAdminAvatarUrl = app_site_notice_admin_avatar_url();
+$noticeAdminChatUrl = app_url('chat', ['cid' => build_cid($myEmail, 'admin@afteru.ir')]);
 $groupStorageErrorMessage = 'فایل گروه‌ها در وضعیت امنی برای بروزرسانی نیست. لطفاً بکاپ را بررسی کنید.';
 
 $emailMap = app_email_name_map($users);
@@ -149,62 +150,11 @@ app_close_session_readonly();
         <?php endif; ?>
         <?php if ($myDisplayLabel !== ''): ?>
         <span class="top-bar-account-label">
-            <span class="top-bar-account-name"><?=htmlspecialchars($myDisplayLabel)?></span>
+        <span class="top-bar-account-name"><?=htmlspecialchars($myDisplayLabel)?></span>
         </span>
         <?php endif; ?>
     </div>
-    <details class="site-notice">
-        <summary class="site-notice-summary">
-            <span class="site-notice-summary-main">
-                <span class="site-notice-summary-title">اطلاعیه</span>
-                <?php if ($noticeUpdatedDate !== ''): ?>
-                    <span class="site-notice-summary-date">آخرین آپدیت: <?=htmlspecialchars($noticeUpdatedDate)?></span>
-                <?php endif; ?>
-                <span class="site-notice-summary-hint">برای دیدن جزئیات بزنید</span>
-            </span>
-            <span class="site-notice-summary-icon" aria-hidden="true">
-                <svg viewBox="0 0 20 20" fill="currentColor">
-                    <path d="M5.3 7.8a1 1 0 0 1 1.4 0L10 11l3.3-3.2a1 1 0 1 1 1.4 1.4l-4 3.9a1 1 0 0 1-1.4 0l-4-3.9a1 1 0 0 1 0-1.4z"/>
-                </svg>
-            </span>
-        </summary>
-        <div class="site-notice-panel">
-            <div class="site-notice-action-row">
-                <a href="<?=htmlspecialchars(app_url('chat', ['cid' => build_cid($myEmail, 'admin@afteru.ir')]))?>" class="site-notice-download-button site-notice-admin-button">
-                    <?php if ($noticeAdminAvatarUrl !== ''): ?>
-                        <span class="site-notice-admin-avatar" aria-hidden="true">
-                            <img src="<?=htmlspecialchars($noticeAdminAvatarUrl)?>" alt="" class="site-notice-admin-avatar-image">
-                        </span>
-                    <?php endif; ?>
-                    <span>ارتباط با ادمین</span>
-                </a>
-            </div>
-            <p class="site-notice-text">
-                <?=htmlspecialchars(app_site_notice_primary_text())?>
-            </p>
-            <p class="site-notice-text">
-                نسخه اپلیکیشن را به‌روز نگه دارید تا از آخرین امکانات سایت استفاده کنید
-                <?php if ($latestAppUpdateDate !== ''): ?>
-                    <span class="site-notice-inline-update">
-                        آخرین به روز رسانی اپلیکیشن:
-                        <?=htmlspecialchars($latestAppUpdateDate)?>
-                    </span>
-                <?php endif; ?>
-            </p>
-
-            <div class="site-notice-update">
-                <a href="<?=htmlspecialchars(app_download_url())?>" class="site-notice-download-button" download>دانلود آخرین نسخه</a>
-            </div>
-
-            <ul class="site-notice-list">
-                <li>همه پیام‌ها شامل متن، تصویر، PDF و پیام صوتی برای امنیت بیشتر شما در ۳ مرحله رمزنگاری می‌شوند.</li>
-                    <li>تمام تصاویر، ویدیوها، فایل‌های PDF و پیام‌های صوتی  پس از ۱۲ ساعت به‌صورت خودکار حذف می‌شوند. این کار برای آزادسازی منابع سرور و حفظ پایداری و رایگان ماندن سرویس انجام می‌شود.</li>
-                <li>بهبود نوتیفیکیشن و افزودن فعال سازی ویبره و صدا.</li>
-                <li>افزایش محدودیت حجم آپلود و افزودن امکان آپلود PDF.</li>
-                <li>آپدیت مهم: افزودن مکانیزم خودتخریبی علاوه بر ۳ لایه امنیتی قبلی جهت امنیت بیشتر در صورت بروز هر گونه مشکل احتمالی که منجر به حذف اتوماتیک تمامی اطلاعات کاربران از کل اپلیکیشن خواهد شد.</li>
-            </ul>
-        </div>
-    </details>
+    <?=app_render_site_notice($noticeUpdatedDate, $latestAppUpdateDate, $noticeAdminAvatarUrl, $noticeAdminChatUrl)?>
 </div>
 
 <?php if ($showAppDownload): ?>
