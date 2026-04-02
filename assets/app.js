@@ -3028,9 +3028,6 @@ document.addEventListener('DOMContentLoaded', function() {
         const voiceCard = document.createElement('div');
         voiceCard.className = 'chat-voice-card is-pending';
 
-        const voiceIcon = createVoiceIconNode();
-        voiceCard.appendChild(voiceIcon);
-
         const voiceMeta = document.createElement('div');
         voiceMeta.className = 'chat-voice-meta';
 
@@ -4278,7 +4275,7 @@ document.addEventListener('DOMContentLoaded', function() {
     function createVoicePlayerNode(message) {
         const audioNode = document.createElement('audio');
         audioNode.className = 'chat-voice-audio-element';
-        audioNode.preload = 'none';
+        audioNode.preload = 'metadata';
         audioNode.playsInline = true;
 
         const controlsNode = document.createElement('div');
@@ -4291,20 +4288,47 @@ document.addEventListener('DOMContentLoaded', function() {
         playButton.setAttribute('aria-label', 'پخش پیام صوتی');
         controlsNode.appendChild(playButton);
 
-        const progressInput = document.createElement('input');
-        progressInput.type = 'range';
-        progressInput.className = 'chat-voice-progress';
-        progressInput.min = '0';
-        progressInput.max = '1000';
-        progressInput.value = '0';
-        progressInput.step = '1';
-        progressInput.setAttribute('aria-label', 'پیشروی پیام صوتی');
-        controlsNode.appendChild(progressInput);
+        const timelineNode = document.createElement('div');
+        timelineNode.className = 'chat-voice-timeline';
+
+        const progressButton = document.createElement('button');
+        progressButton.type = 'button';
+        progressButton.className = 'chat-voice-progress';
+        progressButton.setAttribute('aria-label', 'محل پخش پیام صوتی');
+        progressButton.setAttribute('role', 'slider');
+        progressButton.setAttribute('aria-valuemin', '0');
+        progressButton.setAttribute('aria-valuemax', '100');
+        progressButton.setAttribute('aria-valuenow', '0');
+
+        const waveformHeights = [30, 52, 42, 68, 47, 58, 35, 72, 50, 76, 45, 64, 34, 57, 41, 70, 54, 78, 49, 60, 37, 66, 43, 74, 46, 62, 33, 56];
+
+        function buildWaveformLayer(className) {
+            const layer = document.createElement('div');
+            layer.className = 'chat-voice-waveform ' + className;
+            waveformHeights.forEach(function(height) {
+                const bar = document.createElement('span');
+                bar.className = 'chat-voice-waveform-bar';
+                bar.style.setProperty('--voice-bar-height', String(height) + '%');
+                layer.appendChild(bar);
+            });
+            return layer;
+        }
+
+        const waveformBase = buildWaveformLayer('is-base');
+        const waveformActive = buildWaveformLayer('is-active');
+        const progressHandle = document.createElement('span');
+        progressHandle.className = 'chat-voice-progress-handle';
+
+        progressButton.appendChild(waveformBase);
+        progressButton.appendChild(waveformActive);
+        progressButton.appendChild(progressHandle);
+        timelineNode.appendChild(progressButton);
 
         const durationNode = document.createElement('div');
         durationNode.className = 'chat-voice-time';
         durationNode.textContent = formatVoiceDuration(message.voiceDurationMs || 0);
-        controlsNode.appendChild(durationNode);
+        timelineNode.appendChild(durationNode);
+        controlsNode.appendChild(timelineNode);
 
         const speedButton = document.createElement('button');
         speedButton.type = 'button';
@@ -4317,7 +4341,8 @@ document.addEventListener('DOMContentLoaded', function() {
         let rateIndex = 0;
         let wasPlaybackAcked = false;
         let isSeeking = false;
-        let voiceBlobUrl = '';
+        let seekPointerId = null;
+        let pendingSeekRatio = null;
 
         function browserLikelySupportsVoiceMime() {
             const voiceMime = String(message.voiceMime || '').trim();
@@ -4328,11 +4353,37 @@ document.addEventListener('DOMContentLoaded', function() {
             return audioNode.canPlayType(voiceMime) !== '' || audioNode.canPlayType(voiceMime.split(';')[0]) !== '';
         }
 
+        function effectiveDurationMs() {
+            if (Number.isFinite(audioNode.duration) && audioNode.duration > 0) {
+                return Math.round(audioNode.duration * 1000);
+            }
+
+            return Number(message.voiceDurationMs || 0);
+        }
+
+        function clampProgressRatio(value) {
+            return Math.max(0, Math.min(1, Number(value || 0)));
+        }
+
+        function setProgressRatio(ratio) {
+            const clampedRatio = clampProgressRatio(ratio);
+            waveformActive.style.width = String(clampedRatio * 100) + '%';
+            progressHandle.style.left = String(clampedRatio * 100) + '%';
+            progressButton.setAttribute('aria-valuenow', String(Math.round(clampedRatio * 100)));
+
+            const totalDuration = effectiveDurationMs();
+            const currentDuration = Math.round(totalDuration * clampedRatio);
+            progressButton.setAttribute(
+                'aria-valuetext',
+                formatVoiceDuration(currentDuration) + ' از ' + formatVoiceDuration(totalDuration)
+            );
+        }
+
         function updateDurationLabel() {
-            const totalDuration = Number.isFinite(audioNode.duration) && audioNode.duration > 0
-                ? Math.round(audioNode.duration * 1000)
-                : Number(message.voiceDurationMs || 0);
-            const currentTime = Math.max(0, Math.round(audioNode.currentTime * 1000));
+            const totalDuration = effectiveDurationMs();
+            const currentTime = isSeeking && pendingSeekRatio !== null
+                ? Math.round(totalDuration * pendingSeekRatio)
+                : Math.max(0, Math.round(audioNode.currentTime * 1000));
             durationNode.textContent = formatVoiceDuration(currentTime) + ' / ' + formatVoiceDuration(totalDuration);
         }
 
@@ -4349,21 +4400,76 @@ document.addEventListener('DOMContentLoaded', function() {
             const duration = Number(audioNode.duration || 0);
             const currentTime = Number(audioNode.currentTime || 0);
             if (duration > 0) {
-                progressInput.value = String(Math.round((currentTime / duration) * 1000));
+                setProgressRatio(currentTime / duration);
             } else {
-                progressInput.value = '0';
+                setProgressRatio(0);
             }
         }
 
         async function ensureVoiceLoaded() {
-            if (voiceBlobUrl) {
-                return voiceBlobUrl;
+            if (audioNode.src) {
+                return audioNode.src;
             }
 
-            voiceBlobUrl = message.voiceUrl;
-            audioNode.src = voiceBlobUrl;
+            audioNode.src = String(message.voiceUrl || '');
             audioNode.load();
-            return voiceBlobUrl;
+            return audioNode.src;
+        }
+
+        function progressRatioFromPointer(event) {
+            const rect = progressButton.getBoundingClientRect();
+            if (!rect.width) {
+                return 0;
+            }
+
+            return clampProgressRatio((Number(event.clientX || 0) - rect.left) / rect.width);
+        }
+
+        function applyPendingSeek() {
+            const duration = Number(audioNode.duration || 0);
+            if (pendingSeekRatio === null || duration <= 0) {
+                return;
+            }
+
+            audioNode.currentTime = pendingSeekRatio * duration;
+            pendingSeekRatio = null;
+            updateDurationLabel();
+            syncProgress();
+        }
+
+        function scheduleSeek(ratio) {
+            pendingSeekRatio = clampProgressRatio(ratio);
+            setProgressRatio(pendingSeekRatio);
+            updateDurationLabel();
+
+            if (Number(audioNode.duration || 0) > 0) {
+                applyPendingSeek();
+                return;
+            }
+
+            ensureVoiceLoaded().catch(function() {
+                if (!browserLikelySupportsVoiceMime()) {
+                    window.ChatCrypto.setStatus('فرمت این پیام صوتی در مرورگر یا اپ شما پشتیبانی نمی‌شود.', true);
+                } else {
+                    window.ChatCrypto.setStatus('بارگذاری پیام صوتی انجام نشد.', true);
+                }
+            });
+        }
+
+        function finishSeek(event) {
+            if (seekPointerId === null || Number(event.pointerId) !== seekPointerId) {
+                return;
+            }
+
+            scheduleSeek(progressRatioFromPointer(event));
+            isSeeking = false;
+            seekPointerId = null;
+            if (typeof progressButton.releasePointerCapture === 'function') {
+                try {
+                    progressButton.releasePointerCapture(event.pointerId);
+                } catch (error) {
+                }
+            }
         }
 
         playButton.addEventListener('click', async function() {
@@ -4389,22 +4495,76 @@ document.addEventListener('DOMContentLoaded', function() {
             speedButton.textContent = String(playbackRates[rateIndex]).replace('.0', '') + 'x';
         });
 
-        progressInput.addEventListener('input', function() {
-            const duration = Number(audioNode.duration || 0);
-            if (duration <= 0) {
+        progressButton.addEventListener('pointerdown', function(event) {
+            if (event.button !== undefined && event.button !== 0) {
                 return;
             }
+
             isSeeking = true;
-            audioNode.currentTime = (Number(progressInput.value || 0) / 1000) * duration;
-            updateDurationLabel();
+            seekPointerId = Number(event.pointerId);
+            if (typeof progressButton.setPointerCapture === 'function') {
+                try {
+                    progressButton.setPointerCapture(event.pointerId);
+                } catch (error) {
+                }
+            }
+            scheduleSeek(progressRatioFromPointer(event));
         });
 
-        progressInput.addEventListener('change', function() {
-            isSeeking = false;
-            syncProgress();
+        progressButton.addEventListener('pointermove', function(event) {
+            if (!isSeeking || seekPointerId === null || Number(event.pointerId) !== seekPointerId) {
+                return;
+            }
+
+            scheduleSeek(progressRatioFromPointer(event));
+        });
+
+        progressButton.addEventListener('pointerup', finishSeek);
+        progressButton.addEventListener('pointercancel', function(event) {
+            finishSeek(event);
+        });
+
+        progressButton.addEventListener('click', function(event) {
+            if (isSeeking) {
+                return;
+            }
+
+            scheduleSeek(progressRatioFromPointer(event));
+        });
+
+        progressButton.addEventListener('keydown', function(event) {
+            const duration = Math.max(0, effectiveDurationMs());
+            if (duration <= 0) {
+                ensureVoiceLoaded().catch(function() {});
+                return;
+            }
+
+            const stepMs = Math.max(5000, Math.round(duration * 0.05));
+            let nextTime = Math.max(0, Math.round(audioNode.currentTime * 1000));
+            if (event.key === 'ArrowLeft') {
+                nextTime = Math.max(0, nextTime - stepMs);
+            } else if (event.key === 'ArrowRight') {
+                nextTime = Math.min(duration, nextTime + stepMs);
+            } else if (event.key === 'Home') {
+                nextTime = 0;
+            } else if (event.key === 'End') {
+                nextTime = duration;
+            } else {
+                return;
+            }
+
+            event.preventDefault();
+            scheduleSeek(duration > 0 ? nextTime / duration : 0);
         });
 
         audioNode.addEventListener('loadedmetadata', function() {
+            applyPendingSeek();
+            updateDurationLabel();
+            syncProgress();
+        });
+
+        audioNode.addEventListener('canplay', function() {
+            applyPendingSeek();
             updateDurationLabel();
             syncProgress();
         });
@@ -4442,6 +4602,11 @@ document.addEventListener('DOMContentLoaded', function() {
 
         updatePlayButton();
         updateDurationLabel();
+        setProgressRatio(0);
+        if (message.voiceUrl) {
+            audioNode.src = String(message.voiceUrl);
+            audioNode.load();
+        }
 
         const wrapper = document.createElement('div');
         wrapper.className = 'chat-voice-player';
@@ -4464,9 +4629,6 @@ document.addEventListener('DOMContentLoaded', function() {
 
         const voiceCard = document.createElement('div');
         voiceCard.className = 'chat-voice-card';
-
-        const voiceIcon = createVoiceIconNode();
-        voiceCard.appendChild(voiceIcon);
         voiceCard.appendChild(createVoicePlayerNode(message));
 
         return voiceCard;
