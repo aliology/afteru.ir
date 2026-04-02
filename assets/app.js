@@ -4256,22 +4256,6 @@ document.addEventListener('DOMContentLoaded', function() {
         actionSheet.open(message);
     }, true);
 
-    function createVoiceIconNode() {
-        const iconNode = document.createElement('div');
-        iconNode.className = 'chat-voice-icon';
-
-        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        svg.setAttribute('viewBox', '0 0 24 24');
-        svg.setAttribute('aria-hidden', 'true');
-
-        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-        path.setAttribute('d', 'M12 15.5a3.5 3.5 0 0 0 3.5-3.5V6.5a3.5 3.5 0 1 0-7 0V12a3.5 3.5 0 0 0 3.5 3.5zm6-3.5a1 1 0 1 1 2 0 8 8 0 0 1-7 7.94V22h2a1 1 0 1 1 0 2H9a1 1 0 1 1 0-2h2v-2.06A8 8 0 0 1 4 12a1 1 0 0 1 2 0 6 6 0 1 0 12 0z');
-        svg.appendChild(path);
-        iconNode.appendChild(svg);
-
-        return iconNode;
-    }
-
     function createVoicePlayerNode(message) {
         const audioNode = document.createElement('audio');
         audioNode.className = 'chat-voice-audio-element';
@@ -4291,14 +4275,20 @@ document.addEventListener('DOMContentLoaded', function() {
         const timelineNode = document.createElement('div');
         timelineNode.className = 'chat-voice-timeline';
 
-        const progressButton = document.createElement('button');
-        progressButton.type = 'button';
-        progressButton.className = 'chat-voice-progress';
-        progressButton.setAttribute('aria-label', 'محل پخش پیام صوتی');
-        progressButton.setAttribute('role', 'slider');
-        progressButton.setAttribute('aria-valuemin', '0');
-        progressButton.setAttribute('aria-valuemax', '100');
-        progressButton.setAttribute('aria-valuenow', '0');
+        const progressWrap = document.createElement('div');
+        progressWrap.className = 'chat-voice-progress';
+
+        const progressVisual = document.createElement('div');
+        progressVisual.className = 'chat-voice-progress-visual';
+
+        const progressRange = document.createElement('input');
+        progressRange.type = 'range';
+        progressRange.className = 'chat-voice-progress-input';
+        progressRange.min = '0';
+        progressRange.max = '1000';
+        progressRange.step = '1';
+        progressRange.value = '0';
+        progressRange.setAttribute('aria-label', 'محل پخش پیام صوتی');
 
         const waveformHeights = [30, 52, 42, 68, 47, 58, 35, 72, 50, 76, 45, 64, 34, 57, 41, 70, 54, 78, 49, 60, 37, 66, 43, 74, 46, 62, 33, 56];
 
@@ -4319,10 +4309,12 @@ document.addEventListener('DOMContentLoaded', function() {
         const progressHandle = document.createElement('span');
         progressHandle.className = 'chat-voice-progress-handle';
 
-        progressButton.appendChild(waveformBase);
-        progressButton.appendChild(waveformActive);
-        progressButton.appendChild(progressHandle);
-        timelineNode.appendChild(progressButton);
+        progressVisual.appendChild(waveformBase);
+        progressVisual.appendChild(waveformActive);
+        progressVisual.appendChild(progressHandle);
+        progressWrap.appendChild(progressVisual);
+        progressWrap.appendChild(progressRange);
+        timelineNode.appendChild(progressWrap);
 
         const durationNode = document.createElement('div');
         durationNode.className = 'chat-voice-time';
@@ -4341,7 +4333,6 @@ document.addEventListener('DOMContentLoaded', function() {
         let rateIndex = 0;
         let wasPlaybackAcked = false;
         let isSeeking = false;
-        let seekPointerId = null;
         let pendingSeekRatio = null;
 
         function browserLikelySupportsVoiceMime() {
@@ -4369,11 +4360,11 @@ document.addEventListener('DOMContentLoaded', function() {
             const clampedRatio = clampProgressRatio(ratio);
             waveformActive.style.width = String(clampedRatio * 100) + '%';
             progressHandle.style.left = String(clampedRatio * 100) + '%';
-            progressButton.setAttribute('aria-valuenow', String(Math.round(clampedRatio * 100)));
+            progressRange.value = String(Math.round(clampedRatio * 1000));
 
             const totalDuration = effectiveDurationMs();
             const currentDuration = Math.round(totalDuration * clampedRatio);
-            progressButton.setAttribute(
+            progressRange.setAttribute(
                 'aria-valuetext',
                 formatVoiceDuration(currentDuration) + ' از ' + formatVoiceDuration(totalDuration)
             );
@@ -4416,15 +4407,6 @@ document.addEventListener('DOMContentLoaded', function() {
             return audioNode.src;
         }
 
-        function progressRatioFromPointer(event) {
-            const rect = progressButton.getBoundingClientRect();
-            if (!rect.width) {
-                return 0;
-            }
-
-            return clampProgressRatio((Number(event.clientX || 0) - rect.left) / rect.width);
-        }
-
         function applyPendingSeek() {
             const duration = Number(audioNode.duration || 0);
             if (pendingSeekRatio === null || duration <= 0) {
@@ -4456,22 +4438,6 @@ document.addEventListener('DOMContentLoaded', function() {
             });
         }
 
-        function finishSeek(event) {
-            if (seekPointerId === null || Number(event.pointerId) !== seekPointerId) {
-                return;
-            }
-
-            scheduleSeek(progressRatioFromPointer(event));
-            isSeeking = false;
-            seekPointerId = null;
-            if (typeof progressButton.releasePointerCapture === 'function') {
-                try {
-                    progressButton.releasePointerCapture(event.pointerId);
-                } catch (error) {
-                }
-            }
-        }
-
         playButton.addEventListener('click', async function() {
             if (audioNode.paused) {
                 try {
@@ -4495,66 +4461,31 @@ document.addEventListener('DOMContentLoaded', function() {
             speedButton.textContent = String(playbackRates[rateIndex]).replace('.0', '') + 'x';
         });
 
-        progressButton.addEventListener('pointerdown', function(event) {
-            if (event.button !== undefined && event.button !== 0) {
-                return;
-            }
-
+        progressRange.addEventListener('pointerdown', function() {
             isSeeking = true;
-            seekPointerId = Number(event.pointerId);
-            if (typeof progressButton.setPointerCapture === 'function') {
-                try {
-                    progressButton.setPointerCapture(event.pointerId);
-                } catch (error) {
-                }
-            }
-            scheduleSeek(progressRatioFromPointer(event));
         });
 
-        progressButton.addEventListener('pointermove', function(event) {
-            if (!isSeeking || seekPointerId === null || Number(event.pointerId) !== seekPointerId) {
-                return;
-            }
-
-            scheduleSeek(progressRatioFromPointer(event));
+        progressRange.addEventListener('input', function() {
+            const ratio = clampProgressRatio(Number(progressRange.value || 0) / 1000);
+            scheduleSeek(ratio);
         });
 
-        progressButton.addEventListener('pointerup', finishSeek);
-        progressButton.addEventListener('pointercancel', function(event) {
-            finishSeek(event);
+        progressRange.addEventListener('change', function() {
+            const ratio = clampProgressRatio(Number(progressRange.value || 0) / 1000);
+            scheduleSeek(ratio);
+            isSeeking = false;
         });
 
-        progressButton.addEventListener('click', function(event) {
-            if (isSeeking) {
-                return;
-            }
-
-            scheduleSeek(progressRatioFromPointer(event));
+        progressRange.addEventListener('keydown', function() {
+            isSeeking = true;
         });
 
-        progressButton.addEventListener('keydown', function(event) {
-            const duration = Math.max(0, effectiveDurationMs());
-            if (duration <= 0) {
-                ensureVoiceLoaded().catch(function() {});
-                return;
-            }
+        progressRange.addEventListener('keyup', function() {
+            isSeeking = false;
+        });
 
-            const stepMs = Math.max(5000, Math.round(duration * 0.05));
-            let nextTime = Math.max(0, Math.round(audioNode.currentTime * 1000));
-            if (event.key === 'ArrowLeft') {
-                nextTime = Math.max(0, nextTime - stepMs);
-            } else if (event.key === 'ArrowRight') {
-                nextTime = Math.min(duration, nextTime + stepMs);
-            } else if (event.key === 'Home') {
-                nextTime = 0;
-            } else if (event.key === 'End') {
-                nextTime = duration;
-            } else {
-                return;
-            }
-
-            event.preventDefault();
-            scheduleSeek(duration > 0 ? nextTime / duration : 0);
+        progressRange.addEventListener('blur', function() {
+            isSeeking = false;
         });
 
         audioNode.addEventListener('loadedmetadata', function() {
