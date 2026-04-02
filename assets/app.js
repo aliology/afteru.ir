@@ -2381,6 +2381,16 @@ document.addEventListener('DOMContentLoaded', function() {
         if (pauseIcon) {
             pauseIcon.hidden = paused;
         }
+        videoModalPlayBtn.setAttribute('aria-label', paused ? 'پخش ویدیو' : 'توقف ویدیو');
+    }
+
+    function syncVideoModalPlayIcon() {
+        if (!videoModalVideo) {
+            updateVideoModalPlayIcon(true);
+            return;
+        }
+
+        updateVideoModalPlayIcon(videoModalVideo.paused || videoModalVideo.ended);
     }
 
     function openVideoModal(videoUrl, downloadUrl, downloadName) {
@@ -2400,7 +2410,11 @@ document.addEventListener('DOMContentLoaded', function() {
             videoModalSave.setAttribute('download', downloadName || '');
         }
         videoModal.hidden = false;
-        videoModalVideo.play().catch(function() {});
+        videoModalVideo.play().then(function() {
+            syncVideoModalPlayIcon();
+        }).catch(function() {
+            updateVideoModalPlayIcon(true);
+        });
     }
 
     function closeVideoModal() {
@@ -2418,7 +2432,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (videoModalTimeEl) {
             videoModalTimeEl.textContent = '0:00';
         }
-        updateVideoModalPlayIcon(true);
+        syncVideoModalPlayIcon();
         videoModal.hidden = true;
     }
 
@@ -4186,6 +4200,17 @@ document.addEventListener('DOMContentLoaded', function() {
 
     const confirmDialog = createConfirmDialog();
 
+    function isMessageActionExcludedTarget(sourceTarget) {
+        const node = sourceTarget && sourceTarget.nodeType === 1 ? sourceTarget : null;
+        if (!node) {
+            return false;
+        }
+
+        return !!node.closest(
+            'a, button, input, textarea, select, video, audio, .chat-reply-reference, .chat-voice-message, .chat-video-message, .chat-pdf-message, .chat-video-thumb, .chat-video-thumb-overlay, .chat-video-thumb-play-icon, .chat-message-image-link, .chat-image'
+        );
+    }
+
     function attachMessageActions(target, message) {
         if (!target || !message || !message.id) {
             return;
@@ -4193,22 +4218,11 @@ document.addEventListener('DOMContentLoaded', function() {
 
         target._chatActionMessage = message;
 
-        function shouldIgnoreClickTarget(sourceTarget) {
-            const node = sourceTarget && sourceTarget.nodeType === 1 ? sourceTarget : null;
-            if (!node) {
-                return false;
-            }
-
-            return !!node.closest(
-                'a, button, input, textarea, select, video, audio, .chat-reply-reference, .chat-voice-message, .chat-video-message, .chat-pdf-message'
-            );
-        }
-
         function openMessageActionSheet(event) {
             if (event && typeof event.preventDefault === 'function' && event.type === 'contextmenu') {
                 event.preventDefault();
             }
-            if (event && shouldIgnoreClickTarget(event.target)) {
+            if (event && isMessageActionExcludedTarget(event.target)) {
                 return;
             }
             event.stopPropagation();
@@ -4243,6 +4257,10 @@ document.addEventListener('DOMContentLoaded', function() {
     document.addEventListener('contextmenu', function(event) {
         const message = findActionMessageFromEventTarget(event.target);
         if (!message || !message.id) {
+            return;
+        }
+
+        if (isMessageActionExcludedTarget(event.target)) {
             return;
         }
 
@@ -4597,8 +4615,15 @@ document.addEventListener('DOMContentLoaded', function() {
         overlay.appendChild(playIcon);
         thumb.appendChild(overlay);
 
-        thumb.addEventListener('click', function() {
+        thumb.addEventListener('click', function(event) {
+            event.preventDefault();
+            event.stopPropagation();
             openVideoModal(message.videoUrl, message.videoDownloadUrl, message.videoDownloadName);
+        });
+
+        thumb.addEventListener('contextmenu', function(event) {
+            event.preventDefault();
+            event.stopPropagation();
         });
 
         return thumb;
@@ -5957,13 +5982,16 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
         videoModalVideo.addEventListener('play', function() {
-            updateVideoModalPlayIcon(false);
+            syncVideoModalPlayIcon();
+        });
+        videoModalVideo.addEventListener('playing', function() {
+            syncVideoModalPlayIcon();
         });
         videoModalVideo.addEventListener('pause', function() {
-            updateVideoModalPlayIcon(true);
+            syncVideoModalPlayIcon();
         });
         videoModalVideo.addEventListener('ended', function() {
-            updateVideoModalPlayIcon(true);
+            syncVideoModalPlayIcon();
         });
     }
 
@@ -5973,9 +6001,15 @@ document.addEventListener('DOMContentLoaded', function() {
                 return;
             }
             if (videoModalVideo.paused) {
-                videoModalVideo.play().catch(function() {});
+                updateVideoModalPlayIcon(false);
+                videoModalVideo.play().then(function() {
+                    syncVideoModalPlayIcon();
+                }).catch(function() {
+                    updateVideoModalPlayIcon(true);
+                });
             } else {
                 videoModalVideo.pause();
+                syncVideoModalPlayIcon();
             }
         });
     }

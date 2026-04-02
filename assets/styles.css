@@ -2525,6 +2525,14 @@ body.chat-page::before {
     margin: 0 6px;
 }
 
+.chat-page .chat-video-modal-play-btn svg {
+    display: block;
+}
+
+.chat-page .chat-video-modal-play-btn svg[hidden] {
+    display: none !important;
+}
+
 .chat-page .chat-video-modal-play-btn:hover {
     background: rgba(225, 29, 72, 0.32);
 }
