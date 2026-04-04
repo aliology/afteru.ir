@@ -10,7 +10,7 @@ define('APP_NAME_MAX_LENGTH', 80);
 define('APP_GROUP_NAME_MAX_LENGTH', 120);
 define('APP_LOGIN_ATTEMPT_LIMIT', 8);
 define('APP_LOGIN_ATTEMPT_WINDOW', 900);
-define('APP_PASSWORD_MIN_LENGTH', 8);
+define('APP_PASSWORD_MIN_LENGTH', 6);
 define('APP_SESSION_LIFETIME', 2592000);
 define('APP_REMEMBER_LOGIN_LIFETIME', 7776000);
 define('APP_REMEMBER_LOGIN_COOKIE', 'afteru_remember');
@@ -709,8 +709,12 @@ function app_url($route, $params = []) {
     return $url;
 }
 
-function app_redirect($route, $params = []) {
-    header('Location: ' . app_url($route, $params));
+function app_redirect($route, $params = [], $statusCode = null) {
+    $statusCode = is_int($statusCode)
+        ? $statusCode
+        : (in_array(strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')), ['GET', 'HEAD'], true) ? 302 : 303);
+
+    header('Location: ' . app_url($route, $params), true, $statusCode);
     exit;
 }
 

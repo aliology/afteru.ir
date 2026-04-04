@@ -769,7 +769,11 @@
             authForm.addEventListener('submit', () => {
                 const emailField = authForm.querySelector('input[name="email"]');
                 const passwordField = authForm.querySelector('input[name="password"]');
+                const submitButton = authForm.querySelector('button[type="submit"]');
                 savePendingPassword(emailField ? emailField.value : '', passwordField ? passwordField.value : '');
+                if (submitButton) {
+                    submitButton.disabled = true;
+                }
             });
         }
 
