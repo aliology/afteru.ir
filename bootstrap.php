@@ -11,7 +11,10 @@ define('APP_GROUP_NAME_MAX_LENGTH', 120);
 define('APP_LOGIN_ATTEMPT_LIMIT', 8);
 define('APP_LOGIN_ATTEMPT_WINDOW', 900);
 define('APP_SESSION_LIFETIME', 2592000);
+define('APP_REMEMBER_LOGIN_LIFETIME', 7776000);
+define('APP_REMEMBER_LOGIN_COOKIE', 'afteru_remember');
 define('APP_SESSION_SAVE_PATH', APP_STORAGE_DIR . '/sessions');
+define('APP_REMEMBER_TOKENS_FILE', APP_STORAGE_DIR . '/remember-tokens.json');
 define('APP_CHAT_VISIBILITY_DIR', APP_STORAGE_DIR . '/visibility');
 define('APP_MEDIA_UPLOAD_RESOURCE_DIR', APP_STORAGE_DIR . '/media-upload-slots');
 define('APP_UPLOAD_DIR', APP_STORAGE_DIR . '/uploads');
@@ -411,6 +414,9 @@ function app_start_session() {
     ]);
 
     session_start();
+    if (empty($_SESSION['user']) || !is_string($_SESSION['user'])) {
+        app_restore_persistent_login();
+    }
     app_refresh_session_cookie();
 }
 
@@ -428,6 +434,173 @@ function app_refresh_session_cookie() {
         'httponly' => !empty($params['httponly']),
         'samesite' => $params['samesite'] ?? 'Lax',
     ]);
+}
+
+function app_persistent_login_cookie_params() {
+    $params = session_get_cookie_params();
+    return [
+        'expires' => time() + APP_REMEMBER_LOGIN_LIFETIME,
+        'path' => $params['path'] ?? '/',
+        'domain' => $params['domain'] ?? '',
+        'secure' => !empty($params['secure']),
+        'httponly' => true,
+        'samesite' => $params['samesite'] ?? 'Lax',
+    ];
+}
+
+function app_clear_cookie($name, $params = null) {
+    if (PHP_SAPI === 'cli' || headers_sent()) {
+        return;
+    }
+
+    $params = is_array($params) ? $params : session_get_cookie_params();
+    setcookie((string) $name, '', [
+        'expires' => time() - 42000,
+        'path' => $params['path'] ?? '/',
+        'domain' => $params['domain'] ?? '',
+        'secure' => !empty($params['secure']),
+        'httponly' => !empty($params['httponly']),
+        'samesite' => $params['samesite'] ?? 'Lax',
+    ]);
+}
+
+function app_remember_token_components($cookieValue) {
+    $cookieValue = trim((string) $cookieValue);
+    if ($cookieValue === '' || strpos($cookieValue, ':') === false) {
+        return null;
+    }
+
+    [$selector, $validator] = explode(':', $cookieValue, 2);
+    $selector = strtolower(trim((string) $selector));
+    $validator = strtolower(trim((string) $validator));
+
+    if (
+        preg_match('/^[a-f0-9]{24}$/', $selector) !== 1
+        || preg_match('/^[a-f0-9]{64}$/', $validator) !== 1
+    ) {
+        return null;
+    }
+
+    return [
+        'selector' => $selector,
+        'validator' => $validator,
+    ];
+}
+
+function app_forget_persistent_login($cookieValue = null) {
+    $components = app_remember_token_components($cookieValue ?? ($_COOKIE[APP_REMEMBER_LOGIN_COOKIE] ?? ''));
+    if ($components !== null) {
+        json_update_file(APP_REMEMBER_TOKENS_FILE, [], function ($tokens) use ($components) {
+            $tokens = is_array($tokens) ? $tokens : [];
+            unset($tokens[$components['selector']]);
+            return $tokens;
+        });
+    }
+
+    if (isset($_COOKIE[APP_REMEMBER_LOGIN_COOKIE])) {
+        unset($_COOKIE[APP_REMEMBER_LOGIN_COOKIE]);
+    }
+    app_clear_cookie(APP_REMEMBER_LOGIN_COOKIE, app_persistent_login_cookie_params());
+}
+
+function app_issue_persistent_login($email) {
+    $email = normalize_email($email);
+    if ($email === '') {
+        return false;
+    }
+
+    $selector = bin2hex(random_bytes(12));
+    $validator = bin2hex(random_bytes(32));
+    $expiresAt = time() + APP_REMEMBER_LOGIN_LIFETIME;
+
+    json_update_file(APP_REMEMBER_TOKENS_FILE, [], function ($tokens) use ($selector, $validator, $email, $expiresAt) {
+        $tokens = is_array($tokens) ? $tokens : [];
+        $now = time();
+
+        foreach ($tokens as $tokenSelector => $tokenRow) {
+            $tokenEmail = normalize_email($tokenRow['email'] ?? '');
+            $tokenExpiresAt = max(0, (int) ($tokenRow['expires_at'] ?? 0));
+            if ($tokenExpiresAt <= $now || $tokenEmail === $email) {
+                unset($tokens[$tokenSelector]);
+            }
+        }
+
+        $tokens[$selector] = [
+            'email' => $email,
+            'validator_hash' => hash('sha256', $validator),
+            'expires_at' => $expiresAt,
+            'created_at' => $now,
+        ];
+
+        return $tokens;
+    });
+
+    $cookieValue = $selector . ':' . $validator;
+    setcookie(APP_REMEMBER_LOGIN_COOKIE, $cookieValue, app_persistent_login_cookie_params());
+    $_COOKIE[APP_REMEMBER_LOGIN_COOKIE] = $cookieValue;
+    return true;
+}
+
+function app_restore_persistent_login() {
+    if (session_status() !== PHP_SESSION_ACTIVE) {
+        return '';
+    }
+
+    $components = app_remember_token_components($_COOKIE[APP_REMEMBER_LOGIN_COOKIE] ?? '');
+    if ($components === null) {
+        return '';
+    }
+
+    $selector = $components['selector'];
+    $validatorHash = hash('sha256', $components['validator']);
+    $tokens = json_read_file(APP_REMEMBER_TOKENS_FILE, []);
+    $tokenRow = is_array($tokens) ? ($tokens[$selector] ?? null) : null;
+    $email = normalize_email($tokenRow['email'] ?? '');
+    $storedHash = strtolower(trim((string) ($tokenRow['validator_hash'] ?? '')));
+    $expiresAt = max(0, (int) ($tokenRow['expires_at'] ?? 0));
+
+    if (
+        !is_array($tokenRow)
+        || $email === ''
+        || $storedHash === ''
+        || $expiresAt <= time()
+        || !hash_equals($storedHash, $validatorHash)
+        || !app_user_exists($email)
+    ) {
+        app_forget_persistent_login($_COOKIE[APP_REMEMBER_LOGIN_COOKIE] ?? '');
+        return '';
+    }
+
+    session_regenerate_id(true);
+    $_SESSION['user'] = $email;
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+    app_issue_persistent_login($email);
+    return $email;
+}
+
+function app_complete_login($email, $rememberLogin = false, $route = 'home', $params = []) {
+    $email = normalize_email($email);
+    if ($email === '') {
+        return;
+    }
+
+    if (session_status() !== PHP_SESSION_ACTIVE) {
+        app_start_session();
+    }
+
+    session_regenerate_id(true);
+    $_SESSION['user'] = $email;
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+    app_refresh_session_cookie();
+
+    if ($rememberLogin) {
+        app_issue_persistent_login($email);
+    } else {
+        app_forget_persistent_login();
+    }
+
+    session_write_close();
+    app_redirect($route, $params);
 }
 
 function app_close_session_readonly() {
@@ -521,7 +694,7 @@ function app_render_site_notice($updatedDate = '', $latestAppUpdateDate = '', $a
                 </a>
             </div>
             <p class="site-notice-text">
-                <?=htmlspecialchars(app_site_notice_primary_text())?>
+                <?=nl2br(htmlspecialchars(app_site_notice_primary_text()))?>
             </p>
             <p class="site-notice-text">
                 نسخه اپلیکیشن را به‌روز نگه دارید تا از آخرین امکانات سایت استفاده کنید
@@ -1216,7 +1389,7 @@ function app_site_notice_updated_timestamp() {
 }
 
 function app_site_notice_primary_text() {
-    return 'این پلتفرم هیچ تیمی ندارد و از ابتدا تا امروز به صورت کاملاً شخصی توسط من توسعه داده و نگهداری شده است. این سرویس هرگز پریمیوم نخواهد شد و برای آن هیچ جذب کمک مالی یا کمپین حمایتی انجام نخواهم داد، چون هر دو برخلاف باور من هستند. این پلتفرم برای همه و برای همیشه رایگان می ماند و تمام امکانات فعلی و همه به روزرسانی های آینده نیز بدون هزینه در دسترس خواهند بود.';
+    return "این پلتفرم از اولین روز تا امروز، بدون هیچ تیمی و به\u{200c} صورت کاملاً مستقل توسط من توسعه داده و نگهداری شده است.\nنه تیم توسعه\u{200c}ای در کار است، نه طراح و نه حمایت مالی و این مسیر را به\u{200c}تنهایی پیش برده\u{200c}ام، با امید به اینکه بتواند برای دیگران مفید باشد.\n\nباور عمیقی به دسترسی آزاد دارم؛ به همین دلیل این سرویس همیشه رایگان خواهد ماند و هیچ برنامه\u{200c}ای برای پریمیوم کردن یا جذب حمایت مالی ندارم و نخواهم داشت.\n\nتمام امکانات فعلی و هر آنچه در آینده اضافه شود، بدون هیچ هزینه\u{200c}ای در اختیار همه خواهد بود.\nاین پروژه برای من یک سرویس نیست، بلکه کاری است که با علاقه و برای استفاده همه ساخته شده است. 💛";
 }
 
 function app_site_notice_admin_avatar_path() {
@@ -4659,7 +4832,12 @@ function app_email_name_map($users = null) {
 }
 
 function current_user_email() {
-    return normalize_email($_SESSION['user'] ?? '');
+    $email = normalize_email($_SESSION['user'] ?? '');
+    if ($email !== '') {
+        return $email;
+    }
+
+    return app_restore_persistent_login();
 }
 
 function app_request_path() {
@@ -4730,15 +4908,18 @@ function verify_csrf_or_abort($token) {
     }
 }
 
-function destroy_session() {
+function destroy_session($forgetPersistentLogin = true) {
+    if ($forgetPersistentLogin) {
+        app_forget_persistent_login();
+    }
+
     if (session_status() !== PHP_SESSION_ACTIVE) {
         return;
     }
 
     $_SESSION = [];
     if (ini_get('session.use_cookies')) {
-        $params = session_get_cookie_params();
-        setcookie(session_name(), '', time() - 42000, $params['path'], $params['domain'], $params['secure'], $params['httponly']);
+        app_clear_cookie(session_name(), session_get_cookie_params());
     }
     session_destroy();
 }

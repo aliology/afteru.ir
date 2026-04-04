@@ -7,6 +7,7 @@ $error = '';
 $notice = app_flash_pull('login_notice', '');
 $name = '';
 $email = '';
+$stayLoggedIn = false;
 $showAppDownload = !app_is_embedded_app_request();
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf_or_abort($_POST['csrf_token'] ?? '');
@@ -16,6 +17,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $email = normalize_email($_POST['email'] ?? '');
     $password = (string) ($_POST['password'] ?? '');
     $name = normalize_name($_POST['name'] ?? '');
+    $stayLoggedIn = (string) ($_POST['stay_logged_in'] ?? '') === '1';
     $loginBucket = $rawEmail . '|' . client_ip_address();
 
     if (!$email || !$password) {
@@ -35,8 +37,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         unset($user);
         if ($found) {
             if (password_verify($password, $found['password'])) {
-                session_regenerate_id(true);
-                $_SESSION['user'] = $email;
                 $needsWrite = false;
                 if (password_needs_rehash($found['password'], PASSWORD_DEFAULT)) {
                     foreach ($users as &$storedUser) {
@@ -60,8 +60,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (!$writeOk) {
                     // Keep the user on the page rather than risking a partial login flow.
                 } else {
-                rate_limit_clear('login', $loginBucket);
-                app_redirect('home');
+                    rate_limit_clear('login', $loginBucket);
+                    app_complete_login($email, $stayLoggedIn, 'home');
                 }
             } else {
                 rate_limit_record_failure('login', $loginBucket, APP_LOGIN_ATTEMPT_WINDOW);
@@ -82,13 +82,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             if ($error === '') {
                 rate_limit_clear('login', $loginBucket);
-                session_regenerate_id(true);
-                $_SESSION['user'] = $email;
-                app_redirect('home');
+                app_complete_login($email, $stayLoggedIn, 'home');
             }
         }
     }
-} elseif (isset($_SESSION['user'])) {
+} else {
+    $currentUser = current_user_email();
+    if ($currentUser !== '' && app_user_exists($currentUser)) {
+        app_redirect('home');
+    }
+
+    if (isset($_SESSION['user'])) {
     $users = app_users();
     $email = current_user_email();
     foreach ($users as $user) {
@@ -96,6 +100,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $name = normalize_name($user['name'] ?? '');
             break;
         }
+    }
     }
 }
 
@@ -125,12 +130,20 @@ app_close_session_readonly();
             <input type="email" name="email" placeholder="ایمیل" required value="<?=htmlspecialchars($email)?>">
             <input type="password" name="password" placeholder="رمز عبور" required>
             <input type="text" name="name" placeholder="نام (اختیاری، برای نمایش بهتر در چت)" value="<?=htmlspecialchars($name)?>">
+            <label class="login-stay-toggle" for="stay-logged-in">
+                <input id="stay-logged-in" type="checkbox" name="stay_logged_in" value="1"<?= $stayLoggedIn ? ' checked' : '' ?>>
+                <span class="login-stay-toggle-track" aria-hidden="true">
+                    <span class="login-stay-toggle-thumb"></span>
+                </span>
+                <span class="login-stay-toggle-text">مرا وارد نگه دار</span>
+            </label>
             <button type="submit">ورود / ثبت‌نام</button>
         </form>
         <ul class="helper-text better-list">
             <li>ثبت‌نام فقط با ایمیل انجام می‌شود و نیازی به تأیید ایمیل نیست.</li>
             <li>با اولین ورود، حساب کاربری با همان ایمیل ساخته می‌شود. اگر قبلاً ثبت‌نام کرده‌اید، وارد خواهید شد.</li>
             <li>در صورت تمایل می‌توانید هنگام ثبت‌نام نام خود را وارد کنید؛ برای تغییر نام بعداً از بخش تنظیمات استفاده کنید.</li>
+            <li>اگر گزینه «مرا وارد نگه دار» را روشن کنید، حتی بعد از بستن اپ یا مرورگر هم ورود شما تا مدت طولانی حفظ می‌شود.</li>
             <li>پس از اولین ورود موفق، مرورگر شما کلیدهای رمزنگاری گفتگو را می‌سازد و کلید خصوصی را به صورت رمز‌شده با رمز عبور شما روی سرور ذخیره می‌کند.</li>
             <li>پس از ورود، برای شروع چت کافیست ایمیل فرد مورد نظر را در کادر جستجو وارد و جستجو کنید. اگر کاربر وجود داشت، دکمه "شروع چت" نمایش داده می‌شود.</li>
             <li>با توجه به عدم تایید ایمیل امکان بازیابی یا تغییر رمز عبور وجود ندارد؛ لطفاً رمز عبور خود را به خاطر بسپارید.</li>
