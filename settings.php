@@ -692,6 +692,10 @@ document.addEventListener('DOMContentLoaded', function() {
         if (prefsDiv) prefsDiv.hidden = currentPermission !== 'granted';
 
         if (currentPermission === 'granted') {
+            if (window.API_URL && window.SiteNotifications && typeof window.SiteNotifications.ensurePushSubscription === 'function') {
+                window.SiteNotifications.ensurePushSubscription(window.API_URL).catch(function() {
+                });
+            }
             setStatus('اعلان مرورگر فعال است.', true);
             enableButton.disabled = true;
             testButton.disabled = false;
@@ -790,6 +794,20 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!window.SiteNotifications || window.SiteNotifications.permission() !== 'granted') {
             refreshNotificationUi();
             return;
+        }
+
+        if (window.API_URL && typeof window.SiteNotifications.sendTestPush === 'function') {
+            var pushed = false;
+            try {
+                pushed = await window.SiteNotifications.sendTestPush(window.API_URL);
+            } catch (error) {
+                pushed = false;
+            }
+
+            if (pushed) {
+                setStatus('اعلان آزمایشی از مسیر واقعی اعلان‌ها ارسال شد.', true);
+                return;
+            }
         }
 
         var shown = await window.SiteNotifications.showNotification('اعلان آزمایشی', {

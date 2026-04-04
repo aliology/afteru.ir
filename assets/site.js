@@ -100,6 +100,7 @@ window.SitePerformance = (function() {
 
 window.SiteNotifications = (function() {
     let serviceWorkerRegistrationPromise = null;
+    let pushPublicKeyPromise = null;
     const NATIVE_PERMISSION_WAIT_MS = 3200;
     const NATIVE_PERMISSION_POLL_MS = 160;
 
@@ -145,6 +146,49 @@ window.SiteNotifications = (function() {
             && !!window.isSecureContext;
     }
 
+    function supportsRemotePush() {
+        return !nativeBridge()
+            && canUseServiceWorkerNotifications()
+            && typeof window !== 'undefined'
+            && 'PushManager' in window;
+    }
+
+    function urlBase64ToUint8Array(value) {
+        const normalized = String(value || '').replace(/-/g, '+').replace(/_/g, '/');
+        const padding = normalized.length % 4 ? '='.repeat(4 - (normalized.length % 4)) : '';
+        const decoded = window.atob(normalized + padding);
+        const bytes = new Uint8Array(decoded.length);
+        for (let index = 0; index < decoded.length; index += 1) {
+            bytes[index] = decoded.charCodeAt(index);
+        }
+        return bytes;
+    }
+
+    function fetchPushPublicKey(apiUrl) {
+        if (!supportsRemotePush() || !apiUrl) {
+            return Promise.resolve('');
+        }
+
+        if (!pushPublicKeyPromise) {
+            pushPublicKeyPromise = window.fetch(String(apiUrl) + '?action=push_public_key&_=' + Date.now(), {
+                cache: 'no-store',
+                credentials: 'same-origin'
+            }).then(function(response) {
+                if (!response.ok) {
+                    throw new Error('push-public-key');
+                }
+                return response.json();
+            }).then(function(payload) {
+                return payload && payload.ok === true ? String(payload.public_key || '') : '';
+            }).catch(function() {
+                pushPublicKeyPromise = null;
+                return '';
+            });
+        }
+
+        return pushPublicKeyPromise;
+    }
+
     function ensureServiceWorkerRegistration() {
         if (!canUseServiceWorkerNotifications()) {
             return Promise.resolve(null);
@@ -161,6 +205,66 @@ window.SiteNotifications = (function() {
         }
 
         return serviceWorkerRegistrationPromise;
+    }
+
+    async function ensurePushSubscription(apiUrl) {
+        if (!supportsRemotePush() || !apiUrl || permission() !== 'granted') {
+            return false;
+        }
+
+        const registration = await ensureServiceWorkerRegistration();
+        if (!registration || !registration.pushManager) {
+            return false;
+        }
+
+        let subscription = await registration.pushManager.getSubscription();
+        if (!subscription) {
+            const publicKey = await fetchPushPublicKey(apiUrl);
+            if (!publicKey) {
+                return false;
+            }
+
+            subscription = await registration.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: urlBase64ToUint8Array(publicKey)
+            });
+        }
+
+        const body = new URLSearchParams();
+        body.set('action', 'push_subscribe');
+        body.set('csrf_token', window.CSRF_TOKEN || '');
+        body.set('subscription', JSON.stringify(subscription));
+
+        const response = await window.fetch(String(apiUrl), {
+            method: 'POST',
+            credentials: 'same-origin',
+            body: body
+        });
+
+        return !!response.ok;
+    }
+
+    async function sendTestPush(apiUrl) {
+        if (!supportsRemotePush() || !apiUrl || permission() !== 'granted') {
+            return false;
+        }
+
+        const subscribed = await ensurePushSubscription(apiUrl);
+        if (!subscribed) {
+            return false;
+        }
+
+        const body = new URLSearchParams();
+        body.set('action', 'push_test_notification');
+        body.set('csrf_token', window.CSRF_TOKEN || '');
+
+        const response = await window.fetch(String(apiUrl), {
+            method: 'POST',
+            credentials: 'same-origin',
+            body: body
+        });
+
+        return !!response.ok;
     }
 
     async function requestPermission() {
@@ -290,10 +394,13 @@ window.SiteNotifications = (function() {
 
     return {
         isSupported: isSupported,
+        supportsRemotePush: supportsRemotePush,
         permission: permission,
         requestPermission: requestPermission,
         openPermissionSettings: openPermissionSettings,
         ensureServiceWorkerRegistration: ensureServiceWorkerRegistration,
+        ensurePushSubscription: ensurePushSubscription,
+        sendTestPush: sendTestPush,
         showNotification: showNotification,
     };
 })();
@@ -309,7 +416,15 @@ document.addEventListener('DOMContentLoaded', function() {
             && typeof window.SiteNotifications.ensureServiceWorkerRegistration === 'function'
             && window.SiteNotifications.permission() === 'granted'
         ) {
-            window.SiteNotifications.ensureServiceWorkerRegistration();
+            window.SiteNotifications.ensureServiceWorkerRegistration().then(function() {
+                if (
+                    window.API_URL
+                    && window.SiteNotifications
+                    && typeof window.SiteNotifications.ensurePushSubscription === 'function'
+                ) {
+                    window.SiteNotifications.ensurePushSubscription(window.API_URL).catch(function() {});
+                }
+            });
         }
     }
 

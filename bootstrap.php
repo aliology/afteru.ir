@@ -16,6 +16,9 @@ define('APP_REMEMBER_LOGIN_LIFETIME', 7776000);
 define('APP_REMEMBER_LOGIN_COOKIE', 'afteru_remember');
 define('APP_SESSION_SAVE_PATH', APP_STORAGE_DIR . '/sessions');
 define('APP_REMEMBER_TOKENS_FILE', APP_STORAGE_DIR . '/remember-tokens.json');
+define('APP_PUSH_SUBSCRIPTIONS_FILE', APP_STORAGE_DIR . '/push-subscriptions.json');
+define('APP_PUSH_VAPID_FILE', APP_STORAGE_DIR . '/push-vapid.json');
+define('APP_PUSH_QUEUE_DIR', APP_STORAGE_DIR . '/push-queue');
 define('APP_CHAT_VISIBILITY_DIR', APP_STORAGE_DIR . '/visibility');
 define('APP_MEDIA_UPLOAD_RESOURCE_DIR', APP_STORAGE_DIR . '/media-upload-slots');
 define('APP_UPLOAD_DIR', APP_STORAGE_DIR . '/uploads');
@@ -2067,6 +2070,446 @@ function json_update_file($path, $default, callable $mutator) {
         flock($lockHandle, LOCK_UN);
         fclose($lockHandle);
     }
+}
+
+function app_base64url_encode($value) {
+    $encoded = base64_encode((string) $value);
+    return rtrim(strtr($encoded, '+/', '-_'), '=');
+}
+
+function app_base64url_decode($value) {
+    $value = strtr((string) $value, '-_', '+/');
+    $padding = strlen($value) % 4;
+    if ($padding > 0) {
+        $value .= str_repeat('=', 4 - $padding);
+    }
+
+    return base64_decode($value, true);
+}
+
+function app_push_vapid_subject() {
+    $subject = trim((string) getenv('CHAT_PUSH_VAPID_SUBJECT'));
+    return $subject !== '' ? $subject : 'mailto:admin@afteru.ir';
+}
+
+function app_push_queue_path($endpointHash) {
+    $endpointHash = strtolower(trim((string) $endpointHash));
+    if (!preg_match('/^[a-f0-9]{64}$/', $endpointHash)) {
+        return '';
+    }
+
+    ensure_directory(APP_PUSH_QUEUE_DIR);
+    return APP_PUSH_QUEUE_DIR . '/' . $endpointHash . '.json';
+}
+
+function app_push_subscription_endpoint_hash($endpoint) {
+    $endpoint = trim((string) $endpoint);
+    return $endpoint !== '' ? hash('sha256', $endpoint) : '';
+}
+
+function app_push_normalize_subscription($subscription) {
+    if (!is_array($subscription)) {
+        return null;
+    }
+
+    $endpoint = trim((string) ($subscription['endpoint'] ?? ''));
+    $keys = is_array($subscription['keys'] ?? null) ? $subscription['keys'] : [];
+    $p256dh = trim((string) ($keys['p256dh'] ?? ''));
+    $auth = trim((string) ($keys['auth'] ?? ''));
+    $expirationTime = $subscription['expirationTime'] ?? null;
+
+    if (
+        $endpoint === ''
+        || !preg_match('#^https://#i', $endpoint)
+        || !app_is_valid_base64url($p256dh, 512)
+        || !app_is_valid_base64url($auth, 256)
+    ) {
+        return null;
+    }
+
+    return [
+        'endpoint' => $endpoint,
+        'endpoint_hash' => app_push_subscription_endpoint_hash($endpoint),
+        'keys' => [
+            'p256dh' => $p256dh,
+            'auth' => $auth,
+        ],
+        'expirationTime' => is_numeric($expirationTime) ? (int) $expirationTime : null,
+    ];
+}
+
+function app_push_vapid_keypair() {
+    static $cached = null;
+    if ($cached !== null) {
+        return $cached;
+    }
+
+    $stored = json_read_file(APP_PUSH_VAPID_FILE, []);
+    $publicKey = trim((string) ($stored['public_key'] ?? ''));
+    $privatePem = trim((string) ($stored['private_pem'] ?? ''));
+    if ($publicKey !== '' && $privatePem !== '') {
+        $cached = [
+            'public_key' => $publicKey,
+            'private_pem' => $privatePem,
+        ];
+        return $cached;
+    }
+
+    $resource = openssl_pkey_new([
+        'private_key_type' => OPENSSL_KEYTYPE_EC,
+        'curve_name' => 'prime256v1',
+    ]);
+    if ($resource === false) {
+        return null;
+    }
+
+    $privatePemOut = '';
+    if (!openssl_pkey_export($resource, $privatePemOut)) {
+        return null;
+    }
+
+    $details = openssl_pkey_get_details($resource);
+    $x = $details['ec']['x'] ?? '';
+    $y = $details['ec']['y'] ?? '';
+    if (!is_string($x) || !is_string($y) || $x === '' || $y === '') {
+        return null;
+    }
+
+    $pair = [
+        'public_key' => app_base64url_encode("\x04" . $x . $y),
+        'private_pem' => trim($privatePemOut),
+    ];
+
+    json_write_file(APP_PUSH_VAPID_FILE, $pair);
+    @chmod(APP_PUSH_VAPID_FILE, 0600);
+    $cached = $pair;
+    return $cached;
+}
+
+function app_push_public_key() {
+    $pair = app_push_vapid_keypair();
+    return is_array($pair) ? (string) ($pair['public_key'] ?? '') : '';
+}
+
+function app_push_der_signature_to_jose($derSignature, $partLength = 32) {
+    if (!is_string($derSignature) || strlen($derSignature) < 8) {
+        return null;
+    }
+
+    $offset = 0;
+    if (ord($derSignature[$offset]) !== 0x30) {
+        return null;
+    }
+    $offset += 1;
+
+    $sequenceLength = ord($derSignature[$offset]);
+    $offset += 1;
+    if ($sequenceLength & 0x80) {
+        $lengthBytes = $sequenceLength & 0x7f;
+        if ($lengthBytes < 1 || $lengthBytes > 2 || strlen($derSignature) < $offset + $lengthBytes) {
+            return null;
+        }
+        $sequenceLength = 0;
+        for ($i = 0; $i < $lengthBytes; $i += 1) {
+            $sequenceLength = ($sequenceLength << 8) | ord($derSignature[$offset + $i]);
+        }
+        $offset += $lengthBytes;
+    }
+
+    if (strlen($derSignature) < $offset + $sequenceLength) {
+        return null;
+    }
+
+    $parts = [];
+    for ($partIndex = 0; $partIndex < 2; $partIndex += 1) {
+        if (ord($derSignature[$offset]) !== 0x02) {
+            return null;
+        }
+        $offset += 1;
+        $length = ord($derSignature[$offset]);
+        $offset += 1;
+        if ($length & 0x80) {
+            $lengthBytes = $length & 0x7f;
+            if ($lengthBytes < 1 || $lengthBytes > 2 || strlen($derSignature) < $offset + $lengthBytes) {
+                return null;
+            }
+            $length = 0;
+            for ($i = 0; $i < $lengthBytes; $i += 1) {
+                $length = ($length << 8) | ord($derSignature[$offset + $i]);
+            }
+            $offset += $lengthBytes;
+        }
+
+        $value = substr($derSignature, $offset, $length);
+        $offset += $length;
+        if ($value === false) {
+            return null;
+        }
+
+        $value = ltrim($value, "\x00");
+        if (strlen($value) > $partLength) {
+            return null;
+        }
+
+        $parts[] = str_pad($value, $partLength, "\x00", STR_PAD_LEFT);
+    }
+
+    return implode('', $parts);
+}
+
+function app_push_create_vapid_jwt($audienceOrigin) {
+    $pair = app_push_vapid_keypair();
+    if (!is_array($pair)) {
+        return null;
+    }
+
+    $header = app_base64url_encode(json_encode(['alg' => 'ES256', 'typ' => 'JWT'], JSON_UNESCAPED_SLASHES));
+    $payload = app_base64url_encode(json_encode([
+        'aud' => (string) $audienceOrigin,
+        'exp' => time() + 43200,
+        'sub' => app_push_vapid_subject(),
+    ], JSON_UNESCAPED_SLASHES));
+    $signingInput = $header . '.' . $payload;
+
+    $derSignature = '';
+    if (!openssl_sign($signingInput, $derSignature, $pair['private_pem'], OPENSSL_ALGO_SHA256)) {
+        return null;
+    }
+
+    $joseSignature = app_push_der_signature_to_jose($derSignature);
+    if (!is_string($joseSignature)) {
+        return null;
+    }
+
+    return [
+        'jwt' => $signingInput . '.' . app_base64url_encode($joseSignature),
+        'public_key' => $pair['public_key'],
+    ];
+}
+
+function app_push_send_signal_to_subscription($subscription, $urgency = 'normal', $topic = '') {
+    $subscription = app_push_normalize_subscription($subscription);
+    if ($subscription === null) {
+        return ['ok' => false, 'status' => 0];
+    }
+
+    $endpointParts = parse_url($subscription['endpoint']);
+    $scheme = strtolower((string) ($endpointParts['scheme'] ?? ''));
+    $host = (string) ($endpointParts['host'] ?? '');
+    if ($scheme !== 'https' || $host === '') {
+        return ['ok' => false, 'status' => 0];
+    }
+
+    $audienceOrigin = $scheme . '://' . $host;
+    if (!empty($endpointParts['port'])) {
+        $audienceOrigin .= ':' . (int) $endpointParts['port'];
+    }
+
+    $jwtBundle = app_push_create_vapid_jwt($audienceOrigin);
+    if (!is_array($jwtBundle)) {
+        return ['ok' => false, 'status' => 0];
+    }
+
+    $headers = [
+        'Authorization: vapid t=' . $jwtBundle['jwt'] . ', k=' . $jwtBundle['public_key'],
+        'TTL: 60',
+        'Urgency: ' . preg_replace('/[^a-z]/i', '', (string) $urgency),
+        'Content-Length: 0',
+    ];
+
+    $topic = trim((string) $topic);
+    if ($topic !== '') {
+        $headers[] = 'Topic: ' . preg_replace('/[^A-Za-z0-9._-]/', '-', $topic);
+    }
+
+    $ch = curl_init($subscription['endpoint']);
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => '',
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HEADER => false,
+        CURLOPT_TIMEOUT => 15,
+        CURLOPT_HTTPHEADER => $headers,
+        CURLOPT_SSL_VERIFYPEER => true,
+        CURLOPT_SSL_VERIFYHOST => 2,
+    ]);
+    curl_exec($ch);
+    $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    $error = curl_error($ch);
+    curl_close($ch);
+
+    return [
+        'ok' => in_array($status, [200, 201, 202, 204], true),
+        'status' => $status,
+        'error' => $error,
+    ];
+}
+
+function app_push_remove_subscription_by_hash($endpointHash) {
+    $endpointHash = strtolower(trim((string) $endpointHash));
+    if (!preg_match('/^[a-f0-9]{64}$/', $endpointHash)) {
+        return false;
+    }
+
+    $changed = false;
+    json_update_file(APP_PUSH_SUBSCRIPTIONS_FILE, [], function ($subscriptions) use ($endpointHash, &$changed) {
+        $subscriptions = is_array($subscriptions) ? $subscriptions : [];
+        if (isset($subscriptions[$endpointHash])) {
+            unset($subscriptions[$endpointHash]);
+            $changed = true;
+        }
+        return $subscriptions;
+    });
+
+    $queuePath = app_push_queue_path($endpointHash);
+    if ($queuePath !== '' && is_file($queuePath)) {
+        @unlink($queuePath);
+    }
+
+    return $changed;
+}
+
+function app_push_subscribe_user($email, $subscription, $userAgent = '') {
+    $email = normalize_email($email);
+    $subscription = app_push_normalize_subscription($subscription);
+    if ($email === '' || $subscription === null) {
+        return false;
+    }
+
+    json_update_file(APP_PUSH_SUBSCRIPTIONS_FILE, [], function ($subscriptions) use ($email, $subscription, $userAgent) {
+        $subscriptions = is_array($subscriptions) ? $subscriptions : [];
+        $subscriptions[$subscription['endpoint_hash']] = [
+            'email' => $email,
+            'endpoint' => $subscription['endpoint'],
+            'keys' => $subscription['keys'],
+            'expirationTime' => $subscription['expirationTime'],
+            'user_agent' => trim((string) $userAgent),
+            'updated_at' => time(),
+        ];
+        return $subscriptions;
+    });
+
+    return true;
+}
+
+function app_push_subscriptions_for_user($email) {
+    $email = normalize_email($email);
+    if ($email === '') {
+        return [];
+    }
+
+    $subscriptions = json_read_file(APP_PUSH_SUBSCRIPTIONS_FILE, []);
+    $result = [];
+    foreach ((is_array($subscriptions) ? $subscriptions : []) as $endpointHash => $row) {
+        if (normalize_email($row['email'] ?? '') !== $email) {
+            continue;
+        }
+
+        $normalized = app_push_normalize_subscription($row);
+        if ($normalized === null) {
+            continue;
+        }
+
+        $normalized['endpoint_hash'] = preg_match('/^[a-f0-9]{64}$/', (string) $endpointHash) ? (string) $endpointHash : $normalized['endpoint_hash'];
+        $result[] = $normalized;
+    }
+
+    return $result;
+}
+
+function app_push_notification_event($title, $body, $url, $tag, $type = 'message') {
+    return [
+        'id' => bin2hex(random_bytes(12)),
+        'type' => trim((string) $type),
+        'title' => trim((string) $title),
+        'body' => trim((string) $body),
+        'url' => trim((string) $url),
+        'tag' => trim((string) $tag),
+        'created_at' => time(),
+    ];
+}
+
+function app_push_enqueue_event_for_subscription_hash($endpointHash, $event) {
+    $endpointHash = strtolower(trim((string) $endpointHash));
+    if (!preg_match('/^[a-f0-9]{64}$/', $endpointHash) || !is_array($event)) {
+        return false;
+    }
+
+    $queuePath = app_push_queue_path($endpointHash);
+    if ($queuePath === '') {
+        return false;
+    }
+
+    json_update_file($queuePath, ['events' => []], function ($payload) use ($event) {
+        $payload = is_array($payload) ? $payload : ['events' => []];
+        $events = is_array($payload['events'] ?? null) ? $payload['events'] : [];
+        $events[] = $event;
+        $payload['events'] = array_slice($events, -50);
+        return $payload;
+    });
+
+    return true;
+}
+
+function app_push_pull_events_for_subscription($email, $endpointHash) {
+    $email = normalize_email($email);
+    $endpointHash = strtolower(trim((string) $endpointHash));
+    if ($email === '' || !preg_match('/^[a-f0-9]{64}$/', $endpointHash)) {
+        return [];
+    }
+
+    $subscriptions = json_read_file(APP_PUSH_SUBSCRIPTIONS_FILE, []);
+    $row = is_array($subscriptions) ? ($subscriptions[$endpointHash] ?? null) : null;
+    if (!is_array($row) || normalize_email($row['email'] ?? '') !== $email) {
+        return [];
+    }
+
+    $queuePath = app_push_queue_path($endpointHash);
+    if ($queuePath === '' || !is_file($queuePath)) {
+        return [];
+    }
+
+    $events = [];
+    json_update_file($queuePath, ['events' => []], function ($payload) use (&$events) {
+        $payload = is_array($payload) ? $payload : ['events' => []];
+        $events = array_values(array_filter($payload['events'] ?? [], 'is_array'));
+        $payload['events'] = [];
+        return $payload;
+    });
+
+    return $events;
+}
+
+function app_push_dispatch_events_to_user($email, $events, $urgency = 'normal', $topic = 'afteru') {
+    $email = normalize_email($email);
+    $events = array_values(array_filter((array) $events, 'is_array'));
+    if ($email === '' || empty($events)) {
+        return 0;
+    }
+
+    $subscriptions = app_push_subscriptions_for_user($email);
+    if (empty($subscriptions)) {
+        return 0;
+    }
+
+    $sentCount = 0;
+    foreach ($subscriptions as $subscription) {
+        foreach ($events as $event) {
+            app_push_enqueue_event_for_subscription_hash($subscription['endpoint_hash'], $event);
+        }
+
+        $result = app_push_send_signal_to_subscription($subscription, $urgency, $topic);
+        if (!empty($result['ok'])) {
+            $sentCount += 1;
+            continue;
+        }
+
+        if (in_array((int) ($result['status'] ?? 0), [404, 410], true)) {
+            app_push_remove_subscription_by_hash($subscription['endpoint_hash']);
+        }
+    }
+
+    return $sentCount;
 }
 
 function email_local_part($email) {
@@ -4297,6 +4740,72 @@ function app_message_notification_preview($messageRow, $readerEmail) {
     }
 
     return 'پیام جدید';
+}
+
+function app_push_direct_message_event($senderEmail, $recipientEmail, $messageRow, $users = null) {
+    $senderEmail = normalize_email($senderEmail);
+    $recipientEmail = normalize_email($recipientEmail);
+    if ($senderEmail === '' || $recipientEmail === '') {
+        return null;
+    }
+
+    $users = is_array($users) ? $users : app_users();
+    $emailMap = app_email_name_map($users);
+    $senderLabel = $emailMap[$senderEmail] ?? email_local_part($senderEmail);
+    $preview = app_message_notification_preview($messageRow, $recipientEmail);
+
+    return app_push_notification_event(
+        'پیام جدید از ' . $senderLabel,
+        $preview,
+        app_url('chat', ['cid' => build_cid($recipientEmail, $senderEmail)]),
+        'direct:' . $senderEmail,
+        'message'
+    );
+}
+
+function app_push_group_message_event($senderEmail, $recipientEmail, $group, $messageRow, $users = null) {
+    $senderEmail = normalize_email($senderEmail);
+    $recipientEmail = normalize_email($recipientEmail);
+    $group = app_normalize_group_record($group);
+    if ($senderEmail === '' || $recipientEmail === '' || !is_array($group)) {
+        return null;
+    }
+
+    $users = is_array($users) ? $users : app_users();
+    $emailMap = app_email_name_map($users);
+    $senderLabel = $emailMap[$senderEmail] ?? email_local_part($senderEmail);
+    $preview = app_message_notification_preview($messageRow, $recipientEmail);
+
+    return app_push_notification_event(
+        'پیام جدید در ' . $group['name'],
+        $senderLabel . ': ' . $preview,
+        app_url('chat', ['gid' => $group['id']]),
+        'group:' . $group['id'],
+        'message'
+    );
+}
+
+function app_push_call_event($callerEmail, $recipientEmail, $cid, $sessionId, $mediaMode, $users = null) {
+    $callerEmail = normalize_email($callerEmail);
+    $recipientEmail = normalize_email($recipientEmail);
+    $sessionId = strtolower(trim((string) $sessionId));
+    $mediaMode = trim((string) $mediaMode);
+    if ($callerEmail === '' || $recipientEmail === '' || $sessionId === '' || $mediaMode === '') {
+        return null;
+    }
+
+    $users = is_array($users) ? $users : app_users();
+    $emailMap = app_email_name_map($users);
+    $callerLabel = $emailMap[$callerEmail] ?? email_local_part($callerEmail);
+    $isVideo = $mediaMode === 'video_relay';
+
+    return app_push_notification_event(
+        $isVideo ? 'تماس تصویری ورودی' : 'تماس صوتی ورودی',
+        $callerLabel . ' در حال تماس با شماست.',
+        app_url('chat', ['cid' => $cid, 'answer_call' => $sessionId]),
+        'call:' . $sessionId,
+        'call'
+    );
 }
 
 function app_recent_thread_items_cache_path($myEmail) {

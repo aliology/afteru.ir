@@ -77,6 +77,60 @@ self.addEventListener('fetch', function(event) {
 // even after Android suspends the page's JavaScript thread.
 let _bgPoll = { running: false, config: null, snapshot: {} };
 
+async function _currentPushEndpointHash() {
+    if (!self.registration || !self.registration.pushManager) {
+        return '';
+    }
+
+    const subscription = await self.registration.pushManager.getSubscription();
+    if (!subscription || !subscription.endpoint) {
+        return '';
+    }
+
+    const data = new TextEncoder().encode(String(subscription.endpoint));
+    const digest = await crypto.subtle.digest('SHA-256', data);
+    const bytes = new Uint8Array(digest);
+    let hex = '';
+    for (let index = 0; index < bytes.length; index += 1) {
+        hex += bytes[index].toString(16).padStart(2, '0');
+    }
+    return hex;
+}
+
+async function _showQueuedPushEvents() {
+    const endpointHash = await _currentPushEndpointHash();
+    if (!endpointHash) {
+        return;
+    }
+
+    const response = await fetch('/api?action=push_poll&endpoint_hash=' + encodeURIComponent(endpointHash) + '&_=' + Date.now(), {
+        cache: 'no-store',
+        credentials: 'include',
+    });
+    if (!response.ok) {
+        return;
+    }
+
+    const payload = await response.json();
+    const events = Array.isArray(payload && payload.events) ? payload.events : [];
+    for (const item of events) {
+        if (!item || !item.title) {
+            continue;
+        }
+
+        await self.registration.showNotification(String(item.title || 'اعلان جدید'), {
+            body: String(item.body || ''),
+            icon: '/icon-192.png',
+            tag: String(item.tag || item.id || 'afteru'),
+            data: { url: String(item.url || '/') },
+        });
+    }
+}
+
+self.addEventListener('push', function(event) {
+    event.waitUntil(_showQueuedPushEvents().catch(function() {}));
+});
+
 self.addEventListener('message', function(event) {
     const d = event && event.data;
     if (!d) return;

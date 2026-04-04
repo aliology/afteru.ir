@@ -928,6 +928,92 @@ if ($action === 'verify_password') {
     exit('OK');
 }
 
+if ($action === 'push_public_key') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        http_response_code(405);
+        echo json_encode(['ok' => false], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    $publicKey = app_push_public_key();
+    if ($publicKey === '') {
+        http_response_code(500);
+        echo json_encode(['ok' => false], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    echo json_encode([
+        'ok' => true,
+        'public_key' => $publicKey,
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+if ($action === 'push_subscribe') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        echo json_encode(['ok' => false], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    verify_csrf_or_abort($_POST['csrf_token'] ?? '');
+    $subscription = app_json_decode_object($_POST['subscription'] ?? '');
+    if (!app_push_subscribe_user($myEmail, $subscription, app_user_agent())) {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'error' => 'SUBSCRIPTION'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    echo json_encode(['ok' => true], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+if ($action === 'push_test_notification') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        echo json_encode(['ok' => false], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    verify_csrf_or_abort($_POST['csrf_token'] ?? '');
+    $event = app_push_notification_event(
+        'اعلان آزمایشی',
+        'این اعلان از مسیر واقعی اعلان‌های Afteru ارسال شد.',
+        app_url('settings'),
+        'test:' . $myEmail,
+        'test'
+    );
+    $sent = app_push_dispatch_events_to_user($myEmail, [$event], 'high', 'afteru-test');
+    if ($sent <= 0) {
+        http_response_code(409);
+        echo json_encode(['ok' => false, 'error' => 'NO_SUBSCRIPTION'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    echo json_encode(['ok' => true], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+if ($action === 'push_poll') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        http_response_code(405);
+        echo json_encode(['ok' => false, 'events' => []], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    $endpointHash = strtolower(trim((string) ($_GET['endpoint_hash'] ?? '')));
+    $events = app_push_pull_events_for_subscription($myEmail, $endpointHash);
+    echo json_encode([
+        'ok' => true,
+        'events' => $events,
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
 if ($action === 'profile_image') {
     if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
         http_response_code(405);
@@ -1480,6 +1566,23 @@ if ($action === 'send') {
             app_clear_recent_thread_items_cache_for_emails($participants);
         }
 
+        $groupPushEvents = [];
+        foreach ($participants as $participantEmail) {
+            $participantEmail = normalize_email($participantEmail);
+            if ($participantEmail === '' || $participantEmail === $myEmail) {
+                continue;
+            }
+
+            $groupEvent = app_push_group_message_event($myEmail, $participantEmail, $group, $storedMessage ?? [], $users);
+            if (is_array($groupEvent)) {
+                $groupPushEvents[$participantEmail] = $groupEvent;
+            }
+        }
+
+        foreach ($groupPushEvents as $participantEmail => $groupEvent) {
+            app_push_dispatch_events_to_user($participantEmail, [$groupEvent], 'high', 'group-' . $groupId);
+        }
+
         if (app_send_wants_json_response()) {
             app_send_json_headers();
             echo json_encode([
@@ -1637,6 +1740,11 @@ if ($action === 'send') {
 
     if (function_exists('app_clear_recent_thread_items_cache_for_emails')) {
         app_clear_recent_thread_items_cache_for_emails($chatPair);
+    }
+
+    $directPushEvent = app_push_direct_message_event($myEmail, $otherEmail, $storedMessage ?? [], $users);
+    if (is_array($directPushEvent)) {
+        app_push_dispatch_events_to_user($otherEmail, [$directPushEvent], 'high', 'direct-' . md5($myEmail . '|' . $otherEmail));
     }
 
     if (app_send_wants_json_response()) {
@@ -1997,6 +2105,18 @@ if ($action === 'call_start') {
         http_response_code(409);
         echo json_encode(['ok' => false, 'error' => $errorCode], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         exit;
+    }
+
+    $callPushEvent = app_push_call_event(
+        $myEmail,
+        $otherEmail,
+        build_cid($chatPair[0], $chatPair[1]),
+        (string) ($createdCall['session_id'] ?? ''),
+        $mediaMode,
+        $users
+    );
+    if (is_array($callPushEvent)) {
+        app_push_dispatch_events_to_user($otherEmail, [$callPushEvent], 'high', 'call-' . (string) ($createdCall['session_id'] ?? ''));
     }
 
     echo json_encode([
