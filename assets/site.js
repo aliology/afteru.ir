@@ -525,6 +525,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const pollVisibleMs = lowBandwidth ? 45000 : 30000;
     const pollHiddenMs = lowBandwidth ? 60000 : 45000;
     const pollErrorMs = lowBandwidth ? 120000 : 90000;
+    const iOSPwaHiddenPollMs = lowBandwidth ? 25000 : 15000;
     const storageKey = 'message-notification-snapshot:' + myEmail;
     let notificationTimer = null;
     let notificationInFlight = false;
@@ -668,6 +669,18 @@ document.addEventListener('DOMContentLoaded', function() {
     updateTabAttention(snapshot);
     syncNativeBackgroundNotifications();
 
+    function isIOSStandaloneMode() {
+        const isAppleMobile = /iPad|iPhone|iPod/.test(navigator.userAgent || '')
+            || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        if (!isAppleMobile) {
+            return false;
+        }
+
+        const standaloneByNavigator = typeof window.navigator !== 'undefined' && window.navigator.standalone === true;
+        const standaloneByMedia = typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches;
+        return !!(standaloneByNavigator || standaloneByMedia);
+    }
+
     function notificationPollInterval(hasError) {
         if (hasError) {
             return pollErrorMs;
@@ -675,6 +688,10 @@ document.addEventListener('DOMContentLoaded', function() {
 
         if (window.SitePerformance && window.SitePerformance.isOffline()) {
             return pollErrorMs;
+        }
+
+        if (document.hidden && isIOSStandaloneMode()) {
+            return iOSPwaHiddenPollMs;
         }
 
         return document.hidden ? pollHiddenMs : pollVisibleMs;
@@ -984,11 +1001,17 @@ document.addEventListener('DOMContentLoaded', function() {
 
     document.addEventListener('visibilitychange', function() {
         if (document.hidden) {
-            // Page is hidden/minimized — stop page poll and hand off to the Service Worker
-            // so notifications still arrive even after Android suspends page JS.
-            if (notificationTimer) { window.clearTimeout(notificationTimer); notificationTimer = null; }
-            sendToServiceWorker({ type: 'notification-poll-start', apiUrl: apiUrl, snapshot: snapshot });
-            syncNativeBackgroundNotifications();
+            if (isIOSStandaloneMode()) {
+                // iOS installed PWAs are less reliable with background SW polling.
+                // Keep page polling alive while hidden for the best available behavior.
+                scheduleNotificationPoll(1200);
+            } else {
+                // Page is hidden/minimized — stop page poll and hand off to the Service Worker
+                // so notifications still arrive even after Android suspends page JS.
+                if (notificationTimer) { window.clearTimeout(notificationTimer); notificationTimer = null; }
+                sendToServiceWorker({ type: 'notification-poll-start', apiUrl: apiUrl, snapshot: snapshot });
+                syncNativeBackgroundNotifications();
+            }
         } else {
             // Page is visible again — stop SW polling, resume page polling.
             sendToServiceWorker({ type: 'notification-poll-stop' });

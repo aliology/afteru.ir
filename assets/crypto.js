@@ -20,6 +20,7 @@
     const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
     const MIN_PBKDF2_ITERATIONS = 100000;
     const MAX_PBKDF2_ITERATIONS = 1000000;
+    const PENDING_PASSWORD_TTL_MS = 120000;
 
     let readyPromise = null;
     let pendingPasswordCache = null;
@@ -239,7 +240,11 @@
             password: String(password)
         };
 
-        removeSession(PENDING_AUTH_KEY);
+        writeSession(PENDING_AUTH_KEY, JSON.stringify({
+            email: normalizeEmail(email),
+            password: String(password),
+            expiresAt: Date.now() + PENDING_PASSWORD_TTL_MS
+        }));
 
         if (pendingPasswordTimer) {
             window.clearTimeout(pendingPasswordTimer);
@@ -252,19 +257,39 @@
     }
 
     function takePendingPassword(email) {
-        if (!pendingPasswordCache) {
+        if (pendingPasswordCache) {
+            if (normalizeEmail(pendingPasswordCache.email) === normalizeEmail(email) && typeof pendingPasswordCache.password === 'string') {
+                const password = pendingPasswordCache.password;
+                pendingPasswordCache = null;
+                if (pendingPasswordTimer) {
+                    window.clearTimeout(pendingPasswordTimer);
+                    pendingPasswordTimer = null;
+                }
+                removeSession(PENDING_AUTH_KEY);
+                return password;
+            }
+        }
+
+        const raw = readSession(PENDING_AUTH_KEY);
+        if (!raw) {
             return '';
         }
 
-        if (normalizeEmail(pendingPasswordCache.email) === normalizeEmail(email) && typeof pendingPasswordCache.password === 'string') {
-            const password = pendingPasswordCache.password;
-            pendingPasswordCache = null;
-            if (pendingPasswordTimer) {
-                window.clearTimeout(pendingPasswordTimer);
-                pendingPasswordTimer = null;
+        try {
+            const parsed = JSON.parse(raw);
+            const expiresAt = Math.max(0, Number(parsed && parsed.expiresAt || 0));
+            if (
+                normalizeEmail(parsed && parsed.email) === normalizeEmail(email)
+                && typeof (parsed && parsed.password) === 'string'
+                && expiresAt > Date.now()
+            ) {
+                removeSession(PENDING_AUTH_KEY);
+                return parsed.password;
             }
-            return password;
+        } catch (error) {
         }
+
+        removeSession(PENDING_AUTH_KEY);
 
         return '';
     }
