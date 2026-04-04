@@ -284,6 +284,7 @@ if ($canViewWebsiteStats) {
     <meta charset="utf-8">
     <title>تنظیمات حساب</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <?=app_render_pwa_head_tags()?>
     <link rel="stylesheet" href="assets/styles.css?v=<?=filemtime(__DIR__ . '/assets/styles.css')?>">
     <link rel="preload" href="assets/site.js?v=<?=filemtime(__DIR__ . '/assets/site.js')?>" as="script">
     <link rel="preload" href="assets/crypto.js?v=<?=filemtime(__DIR__ . '/assets/crypto.js')?>" as="script">
@@ -519,7 +520,7 @@ if ($canViewWebsiteStats) {
 
 <script nonce="<?=app_csp_nonce()?>">
 window.CSRF_TOKEN = "<?=htmlspecialchars(csrf_token())?>";
-window.API_URL = <?=json_encode(app_url('api'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
+window.API_URL = new URL(<?=json_encode(app_url('api'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>, window.location.origin).toString();
 window.MY_EMAIL = "<?=htmlspecialchars($myEmail)?>";
 window.CHAT_CRYPTO_AUTO_INIT = false;
 window.SETTINGS_CAN_VIEW_USER_DIRECTORY = <?=json_encode($canViewUserDirectory)?>;

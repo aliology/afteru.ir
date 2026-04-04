@@ -551,6 +551,47 @@ function app_render_site_notice($updatedDate = '', $latestAppUpdateDate = '', $a
     return (string) ob_get_clean();
 }
 
+function app_render_pwa_head_tags() {
+    static $cached = null;
+    if ($cached !== null) {
+        return $cached;
+    }
+
+    $manifestVersion = 0;
+    $manifestPath = __DIR__ . '/manifest.webmanifest';
+    if (is_file($manifestPath)) {
+        $manifestVersion = max(0, (int) @filemtime($manifestPath));
+    }
+
+    $iconVersion = 0;
+    $iconPath = __DIR__ . '/icon.png';
+    if (is_file($iconPath)) {
+        $iconVersion = max(0, (int) @filemtime($iconPath));
+    }
+
+    $manifestUrl = app_url('manifest.webmanifest');
+    if ($manifestVersion > 0) {
+        $manifestUrl .= '?v=' . $manifestVersion;
+    }
+
+    $iconUrl = app_url('icon.png');
+    if ($iconVersion > 0) {
+        $iconUrl .= '?v=' . $iconVersion;
+    }
+
+    $cached = implode("\n", [
+        '<meta name="theme-color" content="#0f172a">',
+        '<meta name="mobile-web-app-capable" content="yes">',
+        '<meta name="apple-mobile-web-app-capable" content="yes">',
+        '<meta name="apple-mobile-web-app-status-bar-style" content="default">',
+        '<meta name="apple-mobile-web-app-title" content="Afteru">',
+        '<link rel="manifest" href="' . htmlspecialchars($manifestUrl) . '">',
+        '<link rel="apple-touch-icon" href="' . htmlspecialchars($iconUrl) . '">',
+    ]);
+
+    return $cached;
+}
+
 function app_flash_set($key, $message) {
     if ($key === '') {
         return;
@@ -1169,7 +1210,7 @@ function app_site_notice_updated_timestamp() {
         return $timestamp;
     }
 
-    $updatedAt = new DateTimeImmutable('2026-03-30 23:11:00', new DateTimeZone('Asia/Tehran'));
+    $updatedAt = new DateTimeImmutable('2026-04-04 23:10:00', new DateTimeZone('Asia/Tehran'));
     $timestamp = $updatedAt->getTimestamp();
     return $timestamp;
 }

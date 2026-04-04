@@ -370,6 +370,7 @@ app_close_session_readonly();
     <meta charset="utf-8">
     <title><?=htmlspecialchars($threadTitle)?></title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <?=app_render_pwa_head_tags()?>
     <link rel="stylesheet" href="assets/styles.css?v=<?=filemtime(__DIR__.'/assets/styles.css')?>">
     <link rel="preload" href="assets/site.js?v=<?=filemtime(__DIR__.'/assets/site.js')?>" as="script">
     <link rel="preload" href="assets/crypto.js?v=<?=filemtime(__DIR__.'/assets/crypto.js')?>" as="script">
@@ -751,7 +752,7 @@ app_close_session_readonly();
 <script nonce="<?=app_csp_nonce()?>">
 window.CHAT_TYPE = "<?=htmlspecialchars($chatType)?>";
 window.CSRF_TOKEN = "<?=htmlspecialchars(csrf_token())?>";
-window.API_URL = <?=json_encode(app_url('api'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
+window.API_URL = new URL(<?=json_encode(app_url('api'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>, window.location.origin).toString();
 window.MY_EMAIL = "<?=htmlspecialchars($myEmail)?>";
 window.EMAIL_NAME_MAP = <?=json_encode($emailMap, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
 window.EMAIL_AVATAR_MAP = <?=json_encode($emailAvatarMap, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;

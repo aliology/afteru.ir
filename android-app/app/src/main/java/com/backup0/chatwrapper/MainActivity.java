@@ -15,10 +15,12 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceResponse;
@@ -51,6 +53,8 @@ import androidx.webkit.ServiceWorkerClientCompat;
 import androidx.webkit.ServiceWorkerControllerCompat;
 import androidx.webkit.WebViewFeature;
 
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -73,6 +77,7 @@ public class MainActivity extends AppCompatActivity {
     private long pendingApkDownloadId = -1L;
     private BroadcastReceiver downloadCompleteReceiver;
     private String pendingNavigationUrl = null;
+    private final Set<Long> pendingMediaGalleryScanDownloadIds = new HashSet<>();
 
     private void loadHomePage() {
         hideLoadError();
@@ -249,8 +254,47 @@ public class MainActivity extends AppCompatActivity {
         }
 
         Intent chooserIntent = Intent.createChooser(getContentIntent, null);
-        chooserIntent.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[] { openDocumentIntent });
+        ArrayList<Intent> extraIntents = new ArrayList<>();
+        extraIntents.add(openDocumentIntent);
+
+        if (acceptsMimePrefix(mimeTypes, "image/")) {
+            Intent imagePickerIntent = new Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+            imagePickerIntent.setType("image/*");
+            extraIntents.add(imagePickerIntent);
+        }
+
+        if (acceptsMimePrefix(mimeTypes, "video/")) {
+            Intent videoPickerIntent = new Intent(Intent.ACTION_PICK, MediaStore.Video.Media.EXTERNAL_CONTENT_URI);
+            videoPickerIntent.setType("video/*");
+            extraIntents.add(videoPickerIntent);
+        }
+
+        if (acceptsMimePrefix(mimeTypes, "application/pdf")) {
+            Intent pdfPickerIntent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            pdfPickerIntent.addCategory(Intent.CATEGORY_OPENABLE);
+            pdfPickerIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            pdfPickerIntent.addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            pdfPickerIntent.setType("application/pdf");
+            extraIntents.add(pdfPickerIntent);
+        }
+
+        chooserIntent.putExtra(Intent.EXTRA_INITIAL_INTENTS, extraIntents.toArray(new Intent[0]));
         fileChooserLauncher.launch(chooserIntent);
+    }
+
+    private boolean acceptsMimePrefix(String[] mimeTypes, String prefix) {
+        if (mimeTypes == null || prefix == null || prefix.trim().isEmpty()) {
+            return false;
+        }
+
+        for (String mimeType : mimeTypes) {
+            String normalized = mimeType == null ? "" : mimeType.trim().toLowerCase(Locale.ROOT);
+            if (normalized.equals("*/*") || normalized.startsWith(prefix)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private boolean allowsMultipleSelection(FileChooserParams fileChooserParams) {
@@ -548,6 +592,23 @@ public class MainActivity extends AppCompatActivity {
         public void openUrl(String url) {
             runOnUiThread(() -> navigateToUrl(url));
         }
+
+        @JavascriptInterface
+        public boolean downloadFile(String url, String suggestedName, String mimeType) {
+            String normalizedUrl = appendSuggestedNameToDownloadUrl(url, suggestedName);
+            if (normalizedUrl.isEmpty()) {
+                return false;
+            }
+
+            String normalizedMimeType = mimeType == null ? "" : mimeType.trim();
+            runOnUiThread(() -> enqueueDownload(
+                normalizedUrl,
+                webView != null ? webView.getSettings().getUserAgentString() : null,
+                null,
+                normalizedMimeType
+            ));
+            return true;
+        }
     }
 
     private String extractDownloadFileName(String url, String contentDisposition, String mimeType) {
@@ -580,6 +641,82 @@ public class MainActivity extends AppCompatActivity {
             return path.endsWith(".apk");
         } catch (Exception ignored) {
             return String.valueOf(url).toLowerCase(Locale.ROOT).contains(".apk");
+        }
+    }
+
+    private boolean isImageDownload(String url, String contentDisposition, String mimeType) {
+        String normalizedMime = String.valueOf(mimeType).toLowerCase(Locale.ROOT);
+        if (normalizedMime.startsWith("image/")) {
+            return true;
+        }
+
+        String fileName = extractDownloadFileName(url, contentDisposition, mimeType).toLowerCase(Locale.ROOT);
+        return fileName.matches(".*\\.(jpg|jpeg|png|webp|gif|bmp|heic|heif)$");
+    }
+
+    private boolean isVideoDownload(String url, String contentDisposition, String mimeType) {
+        String normalizedMime = String.valueOf(mimeType).toLowerCase(Locale.ROOT);
+        if (normalizedMime.startsWith("video/")) {
+            return true;
+        }
+
+        String fileName = extractDownloadFileName(url, contentDisposition, mimeType).toLowerCase(Locale.ROOT);
+        return fileName.matches(".*\\.(mp4|m4v|webm|mov|3gp|3g2|mkv|avi|wmv|mpeg|mpg)$");
+    }
+
+    private void scanDownloadedMedia(Cursor cursor) {
+        if (cursor == null) {
+            return;
+        }
+
+        int localUriColumn = cursor.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI);
+        if (localUriColumn < 0) {
+            return;
+        }
+
+        String localUriValue = cursor.getString(localUriColumn);
+        if (localUriValue == null || localUriValue.trim().isEmpty()) {
+            return;
+        }
+
+        try {
+            Uri localUri = Uri.parse(localUriValue);
+            if (!"file".equalsIgnoreCase(localUri.getScheme())) {
+                return;
+            }
+
+            String path = localUri.getPath();
+            if (path == null || path.trim().isEmpty()) {
+                return;
+            }
+
+            MediaScannerConnection.scanFile(
+                this,
+                new String[] { path },
+                null,
+                null
+            );
+        } catch (Exception ignored) {
+        }
+    }
+
+    private String appendSuggestedNameToDownloadUrl(String url, String suggestedName) {
+        String normalizedUrl = url == null ? "" : url.trim();
+        String normalizedName = suggestedName == null ? "" : suggestedName.trim();
+        if (normalizedUrl.isEmpty() || normalizedName.isEmpty()) {
+            return normalizedUrl;
+        }
+
+        try {
+            Uri uri = Uri.parse(normalizedUrl);
+            String existingName = uri.getQueryParameter("name");
+            if (existingName != null && !existingName.trim().isEmpty()) {
+                return normalizedUrl;
+            }
+
+            return uri.buildUpon().appendQueryParameter("name", normalizedName).build().toString();
+        } catch (Exception ignored) {
+            return normalizedUrl;
         }
     }
 
@@ -636,9 +773,17 @@ public class MainActivity extends AppCompatActivity {
 
                 int status = cursor.getInt(statusColumn);
                 if (status == DownloadManager.STATUS_SUCCESSFUL) {
-                    openDownloadedApk(downloadId);
+                    if (pendingMediaGalleryScanDownloadIds.remove(downloadId)) {
+                        scanDownloadedMedia(cursor);
+                    }
+                    if (pendingApkDownloadId == downloadId) {
+                        openDownloadedApk(downloadId);
+                    }
                 } else if (status == DownloadManager.STATUS_FAILED) {
-                    Toast.makeText(this, "APK download failed.", Toast.LENGTH_SHORT).show();
+                    if (pendingApkDownloadId == downloadId) {
+                        Toast.makeText(this, "APK download failed.", Toast.LENGTH_SHORT).show();
+                    }
+                    pendingMediaGalleryScanDownloadIds.remove(downloadId);
                 }
             }
         } finally {
@@ -661,7 +806,11 @@ public class MainActivity extends AppCompatActivity {
                 }
 
                 long downloadId = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L);
-                if (downloadId < 0 || downloadId != pendingApkDownloadId) {
+                if (downloadId < 0) {
+                    return;
+                }
+
+                if (downloadId != pendingApkDownloadId && !pendingMediaGalleryScanDownloadIds.contains(downloadId)) {
                     return;
                 }
 
@@ -702,18 +851,22 @@ public class MainActivity extends AppCompatActivity {
 
             String fileName = extractDownloadFileName(url, contentDisposition, mimeType);
             boolean isApkDownload = isApkDownloadUrl(url, contentDisposition, mimeType);
+            boolean isImageDownload = !isApkDownload && isImageDownload(url, contentDisposition, mimeType);
+            boolean isVideoDownload = !isApkDownload && isVideoDownload(url, contentDisposition, mimeType);
             String resolvedMimeType = isApkDownload ? "application/vnd.android.package-archive" : mimeType;
             request.setMimeType(resolvedMimeType);
             request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             request.setTitle(fileName);
-            boolean isImageDownload = !isApkDownload && String.valueOf(mimeType).startsWith("image/");
+            if (isImageDownload || isVideoDownload) {
+                request.allowScanningByMediaScanner();
+            }
             request.setDescription(
                 isApkDownload
                     ? "در حال دانلود نسخه جدید اپ"
-                    : (isImageDownload ? "در حال ذخیره تصویر" : "در حال دانلود فایل")
+                    : (isImageDownload ? "در حال ذخیره تصویر" : (isVideoDownload ? "در حال ذخیره ویدیو" : "در حال دانلود فایل"))
             );
             request.setDestinationInExternalPublicDir(
-                isImageDownload ? Environment.DIRECTORY_PICTURES : Environment.DIRECTORY_DOWNLOADS,
+                isImageDownload ? Environment.DIRECTORY_PICTURES : (isVideoDownload ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_DOWNLOADS),
                 "Afteru/" + fileName
             );
 
@@ -727,7 +880,10 @@ public class MainActivity extends AppCompatActivity {
                 pendingApkDownloadId = downloadId;
                 Toast.makeText(this, "APK download started. Installation will open automatically when ready.", Toast.LENGTH_LONG).show();
             } else {
-                Toast.makeText(this, isImageDownload ? "ذخیره تصویر شروع شد." : "دانلود فایل شروع شد.", Toast.LENGTH_SHORT).show();
+                if (isImageDownload || isVideoDownload) {
+                    pendingMediaGalleryScanDownloadIds.add(downloadId);
+                }
+                Toast.makeText(this, isImageDownload ? "ذخیره تصویر شروع شد." : (isVideoDownload ? "ذخیره ویدیو شروع شد." : "دانلود فایل شروع شد."), Toast.LENGTH_SHORT).show();
             }
         } catch (Exception exception) {
             if (isApkDownloadUrl(url, contentDisposition, mimeType) && openUrlInExternalBrowser(url)) {
@@ -967,7 +1123,11 @@ public class MainActivity extends AppCompatActivity {
     protected void onPause() {
         webView.onPause();
         NotificationPollWorker.setForegroundState(this, false);
-        NotificationPollWorker.enqueue(this, 20L);
+        try {
+            CookieManager.getInstance().flush();
+        } catch (Exception ignored) {
+        }
+        NotificationPollWorker.enqueue(this, 15L);
         super.onPause();
     }
 

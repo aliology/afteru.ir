@@ -107,6 +107,7 @@ app_close_session_readonly();
     <meta charset="utf-8">
     <title>ورود / ثبت‌نام چت</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <?=app_render_pwa_head_tags()?>
     <link rel="stylesheet" href="assets/styles.css?v=<?=filemtime(__DIR__.'/assets/styles.css')?>">
     <link rel="preload" href="assets/crypto.js?v=<?=filemtime(__DIR__.'/assets/crypto.js')?>" as="script">
 </head>

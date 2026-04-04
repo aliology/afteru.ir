@@ -1,5 +1,7 @@
 RewriteEngine On
 
+AddType application/manifest+json .webmanifest
+
 # Force HTTPS for all normal requests so WebCrypto stays available.
 RewriteCond %{HTTPS} !=on
 RewriteCond %{HTTP:X-Forwarded-Proto} !https [NC]

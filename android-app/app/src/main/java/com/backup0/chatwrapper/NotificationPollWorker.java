@@ -14,7 +14,6 @@ import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.work.ExistingWorkPolicy;
 import androidx.work.OneTimeWorkRequest;
-import androidx.work.OneTimeWorkRequestBuilder;
 import androidx.work.WorkManager;
 import androidx.work.Worker;
 import androidx.work.WorkerParameters;
@@ -78,7 +77,7 @@ public class NotificationPollWorker extends Worker {
     }
 
     public static void enqueue(Context context, long delaySeconds) {
-        OneTimeWorkRequest request = new OneTimeWorkRequestBuilder<NotificationPollWorker>()
+        OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(NotificationPollWorker.class)
             .setInitialDelay(Math.max(0L, delaySeconds), TimeUnit.SECONDS)
             .build();
         WorkManager.getInstance(context).enqueueUniqueWork(
@@ -116,13 +115,13 @@ public class NotificationPollWorker extends Worker {
 
             if (preferences.getBoolean(PREF_BACKGROUND_NOTIFICATIONS_ENABLED, false)
                 && !preferences.getBoolean(PREF_BACKGROUND_NOTIFICATIONS_APP_IN_FOREGROUND, true)) {
-                enqueue(getApplicationContext(), 90L);
+                enqueue(getApplicationContext(), 45L);
             }
             return Result.success();
         } catch (Exception error) {
             if (preferences.getBoolean(PREF_BACKGROUND_NOTIFICATIONS_ENABLED, false)
                 && !preferences.getBoolean(PREF_BACKGROUND_NOTIFICATIONS_APP_IN_FOREGROUND, true)) {
-                enqueue(getApplicationContext(), 180L);
+                enqueue(getApplicationContext(), 90L);
             }
             return Result.retry();
         }

@@ -1965,6 +1965,14 @@ document.addEventListener('DOMContentLoaded', function() {
         return selectedImageFile || selectedVideoFile || selectedPdfFile || null;
     }
 
+    function isAndroidWrapperApp() {
+        if (typeof window !== 'undefined' && window.AfteruAndroid) {
+            return true;
+        }
+
+        return /Android/i.test(navigator.userAgent || '') && /AfteruAppWebView/i.test(navigator.userAgent || '');
+    }
+
     function hasSelectedAttachment() {
         return !!selectedAttachmentFile();
     }
@@ -2220,6 +2228,10 @@ document.addEventListener('DOMContentLoaded', function() {
             return file;
         }
 
+        if (isAndroidWrapperApp()) {
+            return file;
+        }
+
         const normalizedType = String(file.type || '').toLowerCase();
         const shouldOptimize = normalizedType === 'image/jpeg'
             || normalizedType === 'image/png'
@@ -2301,7 +2313,16 @@ document.addEventListener('DOMContentLoaded', function() {
             return '';
         }
 
-        const candidates = [
+        const androidCandidates = [
+            'audio/webm;codecs=opus',
+            'audio/webm',
+            'video/webm;codecs=opus',
+            'video/webm',
+            'audio/ogg;codecs=opus',
+            'audio/ogg',
+            'audio/mp4'
+        ];
+        const otherCandidates = [
             'audio/mp4',
             'audio/webm;codecs=opus',
             'audio/webm',
@@ -2310,6 +2331,7 @@ document.addEventListener('DOMContentLoaded', function() {
             'audio/ogg;codecs=opus',
             'audio/ogg'
         ];
+        const candidates = isAndroidWrapperApp() ? androidCandidates : otherCandidates;
 
         if (typeof MediaRecorder.isTypeSupported !== 'function') {
             return candidates[0];
@@ -2346,18 +2368,58 @@ document.addEventListener('DOMContentLoaded', function() {
         throw lastError || new Error('MediaRecorder unavailable');
     }
 
-    function triggerImageDownload(downloadUrl, downloadName) {
-        if (!downloadUrl) {
-            return;
+    function resolveAbsoluteUrl(url) {
+        const rawUrl = String(url || '').trim();
+        if (rawUrl === '') {
+            return '';
+        }
+
+        try {
+            return new URL(rawUrl, window.location.href).toString();
+        } catch (error) {
+            return rawUrl;
+        }
+    }
+
+    function triggerBrowserDownload(downloadUrl, downloadName) {
+        const resolvedUrl = resolveAbsoluteUrl(downloadUrl);
+        if (!resolvedUrl) {
+            return false;
         }
 
         const link = document.createElement('a');
-        link.href = downloadUrl;
+        link.href = resolvedUrl;
         link.setAttribute('download', downloadName || '');
         link.rel = 'noopener';
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
+        return true;
+    }
+
+    function triggerNativeAttachmentDownload(downloadUrl, downloadName, mimeType) {
+        const resolvedUrl = resolveAbsoluteUrl(downloadUrl);
+        if (!resolvedUrl || !isAndroidWrapperApp() || !window.AfteruAndroid || typeof window.AfteruAndroid.downloadFile !== 'function') {
+            return false;
+        }
+
+        try {
+            return window.AfteruAndroid.downloadFile(resolvedUrl, downloadName || '', mimeType || '') !== false;
+        } catch (error) {
+            return false;
+        }
+    }
+
+    function triggerAttachmentDownload(downloadUrl, downloadName, mimeType) {
+        if (triggerNativeAttachmentDownload(downloadUrl, downloadName, mimeType)) {
+            return true;
+        }
+
+        return triggerBrowserDownload(downloadUrl, downloadName);
+    }
+
+    function triggerImageDownload(downloadUrl, downloadName) {
+        return triggerAttachmentDownload(downloadUrl, downloadName, 'image/*');
     }
 
     function formatVideoTime(seconds) {
@@ -2461,6 +2523,26 @@ document.addEventListener('DOMContentLoaded', function() {
         if (imageModalSave) {
             imageModalSave.setAttribute('href', '#');
         }
+    }
+
+    if (imageModalSave) {
+        imageModalSave.addEventListener('click', function(event) {
+            const downloadUrl = imageModalSave.getAttribute('href') || '';
+            const downloadName = imageModalSave.getAttribute('download') || '';
+            if (triggerNativeAttachmentDownload(downloadUrl, downloadName, 'image/*')) {
+                event.preventDefault();
+            }
+        });
+    }
+
+    if (videoModalSave) {
+        videoModalSave.addEventListener('click', function(event) {
+            const downloadUrl = videoModalSave.getAttribute('href') || '';
+            const downloadName = videoModalSave.getAttribute('download') || '';
+            if (triggerNativeAttachmentDownload(downloadUrl, downloadName, 'video/*')) {
+                event.preventDefault();
+            }
+        });
     }
 
     function resetImageModalDrag() {
@@ -2603,7 +2685,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
             saveButton.addEventListener('click', function() {
                 if (activeDownloadUrl) {
-                    triggerImageDownload(activeDownloadUrl, activeDownloadName);
+                    triggerAttachmentDownload(activeDownloadUrl, activeDownloadName, 'image/*');
                 }
                 close();
             });
@@ -2981,7 +3063,14 @@ document.addEventListener('DOMContentLoaded', function() {
         setComposerEnabled(true, 'در حال آماده‌سازی ضبط...');
 
         try {
-            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            const stream = await navigator.mediaDevices.getUserMedia({
+                audio: {
+                    channelCount: 1,
+                    echoCancellation: true,
+                    noiseSuppression: true,
+                    autoGainControl: true
+                }
+            });
 
             const recorder = createMediaRecorderForStream(stream);
             activeRecorder = recorder;
@@ -2996,7 +3085,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
             });
 
-            recorder.start();
+            recorder.start(1000);
             isRecordingVoice = true;
             updateVoiceRecordingModal(0);
             recordingTicker = window.setInterval(function() {
@@ -3157,7 +3246,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
                 const response = await sendWithUploadProgress(body, function(progressValue) {
                     pendingMessage.setProgress(progressValue);
-                }, 'ارسال پیام صوتی انجام نشد.', 'ارسال پیام صوتی لغو شد.');
+                }, 'ارسال پیام صوتی انجام نشد.', 'ارسال پیام صوتی لغو شد.', voiceUploadTimeoutMs(voiceFile));
                 const payload = await parseJsonResponseOrThrow(response, 'ارسال پیام صوتی انجام نشد.');
                 if (payload && payload.message) {
                     const messages = await decryptRows([payload.message]);
@@ -3175,6 +3264,12 @@ document.addEventListener('DOMContentLoaded', function() {
         }, { once: true });
 
         try {
+            if (typeof recorder.requestData === 'function' && recorder.state === 'recording') {
+                try {
+                    recorder.requestData();
+                } catch (ignored) {
+                }
+            }
             recorder.stop();
         } catch (error) {
             stopActiveRecorderStream();
@@ -3558,11 +3653,12 @@ document.addEventListener('DOMContentLoaded', function() {
         };
     }
 
-    function sendWithUploadProgress(body, onProgress, errorMessage, cancelMessage) {
+    function sendWithUploadProgress(body, onProgress, errorMessage, cancelMessage, timeoutMs) {
         return new Promise(function(resolve, reject) {
             const request = new XMLHttpRequest();
             request.open('POST', 'api', true);
-            request.timeout = lowBandwidth ? 300000 : 180000;
+            request.withCredentials = true;
+            request.timeout = Math.max(lowBandwidth ? 300000 : 180000, Number(timeoutMs || 0));
 
             request.upload.addEventListener('progress', function(event) {
                 if (!event.lengthComputable || typeof onProgress !== 'function') {
@@ -3595,6 +3691,38 @@ document.addEventListener('DOMContentLoaded', function() {
 
             request.send(body);
         });
+    }
+
+    function attachmentUploadTimeoutMs(file) {
+        const sizeBytes = Math.max(0, Number(file && file.size || 0));
+        const sizeBlocks = Math.ceil(sizeBytes / (5 * 1024 * 1024));
+        let timeoutMs = lowBandwidth ? 420000 : 300000;
+
+        if (file && looksLikeVideoFile(file)) {
+            timeoutMs = lowBandwidth ? 1200000 : 900000;
+        } else if (file && looksLikePdfFile(file)) {
+            timeoutMs = lowBandwidth ? 720000 : 480000;
+        } else if (file) {
+            timeoutMs = lowBandwidth ? 600000 : 420000;
+        }
+
+        timeoutMs += sizeBlocks * 45000;
+        if (isAndroidWrapperApp()) {
+            timeoutMs += 60000;
+        }
+
+        return Math.min(1800000, timeoutMs);
+    }
+
+    function voiceUploadTimeoutMs(file) {
+        const sizeBytes = Math.max(0, Number(file && file.size || 0));
+        const sizeBlocks = Math.ceil(sizeBytes / (512 * 1024));
+        let timeoutMs = lowBandwidth ? 300000 : 210000;
+        timeoutMs += sizeBlocks * 15000;
+        if (isAndroidWrapperApp()) {
+            timeoutMs += 30000;
+        }
+        return Math.min(600000, timeoutMs);
     }
 
     function createReadReceiptNode(seenByPeer) {
@@ -4277,7 +4405,7 @@ document.addEventListener('DOMContentLoaded', function() {
     function createVoicePlayerNode(message) {
         const audioNode = document.createElement('audio');
         audioNode.className = 'chat-voice-audio-element';
-        audioNode.preload = 'metadata';
+        audioNode.preload = isAndroidWrapperApp() ? 'auto' : 'metadata';
         audioNode.playsInline = true;
 
         const controlsNode = document.createElement('div');
@@ -4352,6 +4480,8 @@ document.addEventListener('DOMContentLoaded', function() {
         let wasPlaybackAcked = false;
         let isSeeking = false;
         let pendingSeekRatio = null;
+        let voiceLoadPromise = null;
+        let playInFlight = false;
 
         function browserLikelySupportsVoiceMime() {
             const voiceMime = String(message.voiceMime || '').trim();
@@ -4415,14 +4545,83 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         }
 
-        async function ensureVoiceLoaded() {
-            if (audioNode.src) {
+        function waitForVoiceReady() {
+            return new Promise(function(resolve, reject) {
+                let settled = false;
+                let timeoutId = null;
+
+                function cleanup() {
+                    if (timeoutId) {
+                        window.clearTimeout(timeoutId);
+                        timeoutId = null;
+                    }
+                    audioNode.removeEventListener('loadedmetadata', handleReady);
+                    audioNode.removeEventListener('canplay', handleReady);
+                    audioNode.removeEventListener('error', handleError);
+                }
+
+                function finish(callback) {
+                    if (settled) {
+                        return;
+                    }
+                    settled = true;
+                    cleanup();
+                    callback();
+                }
+
+                function handleReady() {
+                    finish(function() {
+                        resolve(audioNode.src);
+                    });
+                }
+
+                function handleError() {
+                    finish(function() {
+                        reject(new Error('بارگذاری پیام صوتی انجام نشد.'));
+                    });
+                }
+
+                if (audioNode.readyState >= 1 || (Number.isFinite(audioNode.duration) && audioNode.duration > 0)) {
+                    resolve(audioNode.src);
+                    return;
+                }
+
+                timeoutId = window.setTimeout(handleError, isAndroidWrapperApp() ? 10000 : 7000);
+                audioNode.addEventListener('loadedmetadata', handleReady);
+                audioNode.addEventListener('canplay', handleReady);
+                audioNode.addEventListener('error', handleError);
+            });
+        }
+
+        async function ensureVoiceLoaded(forceReload) {
+            const voiceUrl = String(message.voiceUrl || '');
+            if (!voiceUrl) {
+                throw new Error('بارگذاری پیام صوتی انجام نشد.');
+            }
+
+            if (forceReload) {
+                voiceLoadPromise = null;
+                audioNode.pause();
+                audioNode.removeAttribute('src');
+                audioNode.load();
+            }
+
+            if (!audioNode.src) {
+                audioNode.src = voiceUrl;
+                audioNode.load();
+            }
+
+            if (audioNode.readyState >= 1 || (Number.isFinite(audioNode.duration) && audioNode.duration > 0)) {
                 return audioNode.src;
             }
 
-            audioNode.src = String(message.voiceUrl || '');
-            audioNode.load();
-            return audioNode.src;
+            if (!voiceLoadPromise) {
+                voiceLoadPromise = waitForVoiceReady().finally(function() {
+                    voiceLoadPromise = null;
+                });
+            }
+
+            return voiceLoadPromise;
         }
 
         function applyPendingSeek() {
@@ -4457,16 +4656,28 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         playButton.addEventListener('click', async function() {
+            if (playInFlight) {
+                return;
+            }
+
             if (audioNode.paused) {
+                playInFlight = true;
                 try {
                     await ensureVoiceLoaded();
-                    await audioNode.play();
+                    try {
+                        await audioNode.play();
+                    } catch (initialPlayError) {
+                        await ensureVoiceLoaded(true);
+                        await audioNode.play();
+                    }
                 } catch (error) {
                     if (!browserLikelySupportsVoiceMime()) {
                         window.ChatCrypto.setStatus('فرمت این پیام صوتی در مرورگر یا اپ شما پشتیبانی نمی‌شود.', true);
                     } else {
                         window.ChatCrypto.setStatus('پخش پیام صوتی انجام نشد.', true);
                     }
+                } finally {
+                    playInFlight = false;
                 }
             } else {
                 audioNode.pause();
@@ -4673,6 +4884,11 @@ document.addEventListener('DOMContentLoaded', function() {
 
         card.appendChild(icon);
         card.appendChild(info);
+        card.addEventListener('click', function(event) {
+            if (triggerNativeAttachmentDownload(card.href, message.pdfDownloadName || '', 'application/pdf')) {
+                event.preventDefault();
+            }
+        });
 
         return card;
     }
@@ -5888,7 +6104,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 return;
             }
 
-            if (looksLikeVideoFile(file)) {
+            if (looksLikeVideoFile(file) || looksLikePdfFile(file)) {
                 showSelectedAttachment(file);
                 return;
             }
@@ -5900,8 +6116,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 const optimizedFile = await optimizeImageForUpload(file);
                 showSelectedAttachment(optimizedFile);
             } catch (error) {
-                clearSelectedAttachment();
-                window.ChatCrypto.setStatus(error.message || 'آماده‌سازی تصویر انجام نشد.', true);
+                showSelectedAttachment(file);
+                window.ChatCrypto.setStatus('بهینه‌سازی تصویر انجام نشد. فایل اصلی برای ارسال استفاده می‌شود.', false);
             } finally {
                 isPreparingImage = false;
                 setComposerEnabled(chatReady, 'پیام خود را بنویسید...');
@@ -6444,7 +6660,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 const response = await sendWithUploadProgress(body, function(progressValue) {
                     pendingMessage.setProgress(progressValue);
                 }, isPdfAttachment ? 'ارسال PDF انجام نشد.' : isVideoAttachment ? 'ارسال ویدیو انجام نشد.' : 'ارسال تصویر انجام نشد.',
-                   isPdfAttachment ? 'ارسال PDF لغو شد.' : isVideoAttachment ? 'ارسال ویدیو لغو شد.' : 'ارسال تصویر لغو شد.');
+                   isPdfAttachment ? 'ارسال PDF لغو شد.' : isVideoAttachment ? 'ارسال ویدیو لغو شد.' : 'ارسال تصویر لغو شد.',
+                   attachmentUploadTimeoutMs(attachmentFileToSend));
                 const payload = await parseJsonResponseOrThrow(response, 'ارسال پیام انجام نشد.');
                 if (payload && payload.message) {
                     const messages = await decryptRows([payload.message]);
