@@ -7,6 +7,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
+import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -51,6 +52,8 @@ import androidx.webkit.ServiceWorkerControllerCompat;
 import androidx.webkit.WebViewFeature;
 
 import java.util.Locale;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 public class MainActivity extends AppCompatActivity {
     private static final String WEBVIEW_APP_VERSION = "1.2.0";
@@ -221,24 +224,95 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void openFileChooser(FileChooserParams fileChooserParams) {
-        Intent chooserIntent = null;
-        if (fileChooserParams != null) {
-            try {
-                chooserIntent = fileChooserParams.createIntent();
-            } catch (Exception ignored) {
-                chooserIntent = null;
+        Intent pickerIntent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        pickerIntent.addCategory(Intent.CATEGORY_OPENABLE);
+        pickerIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        pickerIntent.addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        pickerIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, allowsMultipleSelection(fileChooserParams));
+
+        String[] mimeTypes = normalizedAcceptTypes(fileChooserParams);
+        if (mimeTypes.length == 1) {
+            pickerIntent.setType(mimeTypes[0]);
+        } else {
+            pickerIntent.setType("*/*");
+            pickerIntent.putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes);
+        }
+
+        fileChooserLauncher.launch(Intent.createChooser(pickerIntent, null));
+    }
+
+    private boolean allowsMultipleSelection(FileChooserParams fileChooserParams) {
+        return fileChooserParams != null
+            && fileChooserParams.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE;
+    }
+
+    private String[] normalizedAcceptTypes(FileChooserParams fileChooserParams) {
+        Set<String> acceptedMimeTypes = new LinkedHashSet<>();
+        if (fileChooserParams != null && fileChooserParams.getAcceptTypes() != null) {
+            for (String rawType : fileChooserParams.getAcceptTypes()) {
+                if (rawType == null) {
+                    continue;
+                }
+
+                for (String candidate : rawType.split(",")) {
+                    String normalized = candidate == null ? "" : candidate.trim().toLowerCase(Locale.ROOT);
+                    if (normalized.isEmpty()) {
+                        continue;
+                    }
+
+                    if (normalized.equals(".pdf")) {
+                        acceptedMimeTypes.add("application/pdf");
+                    } else if (normalized.startsWith(".")) {
+                        acceptedMimeTypes.add("*/*");
+                    } else {
+                        acceptedMimeTypes.add(normalized);
+                    }
+                }
             }
         }
 
-        if (chooserIntent == null) {
-            chooserIntent = new Intent(Intent.ACTION_GET_CONTENT);
+        if (acceptedMimeTypes.isEmpty()) {
+            acceptedMimeTypes.add("*/*");
         }
 
-        chooserIntent.addCategory(Intent.CATEGORY_OPENABLE);
-        if (chooserIntent.getType() == null || chooserIntent.getType().trim().isEmpty()) {
-            chooserIntent.setType("*/*");
+        return acceptedMimeTypes.toArray(new String[0]);
+    }
+
+    private void persistReadPermissions(Intent resultIntent) {
+        if (resultIntent == null) {
+            return;
         }
-        fileChooserLauncher.launch(Intent.createChooser(chooserIntent, null));
+
+        int grantFlags = resultIntent.getFlags()
+            & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        if ((grantFlags & Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0) {
+            return;
+        }
+
+        Uri singleUri = resultIntent.getData();
+        if (singleUri != null) {
+            persistReadPermission(singleUri, grantFlags);
+        }
+
+        ClipData clipData = resultIntent.getClipData();
+        if (clipData == null) {
+            return;
+        }
+
+        for (int index = 0; index < clipData.getItemCount(); index += 1) {
+            ClipData.Item item = clipData.getItemAt(index);
+            if (item == null || item.getUri() == null) {
+                continue;
+            }
+            persistReadPermission(item.getUri(), grantFlags);
+        }
+    }
+
+    private void persistReadPermission(Uri uri, int grantFlags) {
+        try {
+            getContentResolver().takePersistableUriPermission(uri, grantFlags);
+        } catch (Exception ignored) {
+        }
     }
 
     private boolean hasNotificationPermission() {
@@ -654,6 +728,8 @@ public class MainActivity extends AppCompatActivity {
                     return;
                 }
 
+                Intent data = result.getData();
+                persistReadPermissions(data);
                 Uri[] results = FileChooserParams.parseResult(result.getResultCode(), result.getData());
                 filePathCallback.onReceiveValue(results);
                 filePathCallback = null;
