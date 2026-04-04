@@ -666,6 +666,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     updateTabAttention(snapshot);
+    syncNativeBackgroundNotifications();
 
     function notificationPollInterval(hasError) {
         if (hasError) {
@@ -694,6 +695,33 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    function syncNativeBackgroundNotifications() {
+        if (typeof window === 'undefined') {
+            return;
+        }
+
+        const bridge = window.AfteruAndroid;
+        if (!bridge) {
+            return;
+        }
+
+        const enabled = notificationsSupported && window.SiteNotifications.permission() === 'granted';
+
+        if (typeof bridge.configureBackgroundNotifications === 'function') {
+            try {
+                bridge.configureBackgroundNotifications(apiUrl, enabled);
+            } catch (error) {
+            }
+        }
+
+        if (typeof bridge.updateBackgroundNotificationSnapshot === 'function') {
+            try {
+                bridge.updateBackgroundNotificationSnapshot(JSON.stringify(snapshot && typeof snapshot === 'object' ? snapshot : {}));
+            } catch (error) {
+            }
+        }
+    }
+
     function applyNotificationSnapshot(nextSnapshot, options) {
         const normalizedSnapshot = nextSnapshot && typeof nextSnapshot === 'object' ? nextSnapshot : {};
         const settings = options && typeof options === 'object' ? options : {};
@@ -706,6 +734,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         updateTabAttention(snapshot);
+        syncNativeBackgroundNotifications();
     }
 
     function normalizeThreadSnapshot(threads) {
@@ -959,9 +988,11 @@ document.addEventListener('DOMContentLoaded', function() {
             // so notifications still arrive even after Android suspends page JS.
             if (notificationTimer) { window.clearTimeout(notificationTimer); notificationTimer = null; }
             sendToServiceWorker({ type: 'notification-poll-start', apiUrl: apiUrl, snapshot: snapshot });
+            syncNativeBackgroundNotifications();
         } else {
             // Page is visible again — stop SW polling, resume page polling.
             sendToServiceWorker({ type: 'notification-poll-stop' });
+            syncNativeBackgroundNotifications();
             scheduleNotificationPoll(1200);
         }
     });

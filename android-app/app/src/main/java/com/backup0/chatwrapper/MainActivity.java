@@ -224,21 +224,33 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void openFileChooser(FileChooserParams fileChooserParams) {
-        Intent pickerIntent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        pickerIntent.addCategory(Intent.CATEGORY_OPENABLE);
-        pickerIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        pickerIntent.addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-        pickerIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, allowsMultipleSelection(fileChooserParams));
-
         String[] mimeTypes = normalizedAcceptTypes(fileChooserParams);
+        boolean allowMultiple = allowsMultipleSelection(fileChooserParams);
+
+        Intent getContentIntent = new Intent(Intent.ACTION_GET_CONTENT);
+        getContentIntent.addCategory(Intent.CATEGORY_OPENABLE);
+        getContentIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        getContentIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, allowMultiple);
+
+        Intent openDocumentIntent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        openDocumentIntent.addCategory(Intent.CATEGORY_OPENABLE);
+        openDocumentIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        openDocumentIntent.addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        openDocumentIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, allowMultiple);
+
         if (mimeTypes.length == 1) {
-            pickerIntent.setType(mimeTypes[0]);
+            getContentIntent.setType(mimeTypes[0]);
+            openDocumentIntent.setType(mimeTypes[0]);
         } else {
-            pickerIntent.setType("*/*");
-            pickerIntent.putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes);
+            getContentIntent.setType("*/*");
+            getContentIntent.putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes);
+            openDocumentIntent.setType("*/*");
+            openDocumentIntent.putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes);
         }
 
-        fileChooserLauncher.launch(Intent.createChooser(pickerIntent, null));
+        Intent chooserIntent = Intent.createChooser(getContentIntent, null);
+        chooserIntent.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[] { openDocumentIntent });
+        fileChooserLauncher.launch(chooserIntent);
     }
 
     private boolean allowsMultipleSelection(FileChooserParams fileChooserParams) {
@@ -516,6 +528,20 @@ public class MainActivity extends AppCompatActivity {
         public boolean showNotification(String title, String body, String url, String tag) {
             runOnUiThread(() -> showNativeNotification(title, body, url, tag));
             return true;
+        }
+
+        @JavascriptInterface
+        public void configureBackgroundNotifications(String apiUrl, boolean enabled) {
+            NotificationPollWorker.setBackgroundPollingEnabled(
+                MainActivity.this,
+                apiUrl,
+                enabled && hasNotificationPermission()
+            );
+        }
+
+        @JavascriptInterface
+        public void updateBackgroundNotificationSnapshot(String snapshotJson) {
+            NotificationPollWorker.setSnapshot(MainActivity.this, snapshotJson);
         }
 
         @JavascriptInterface
@@ -932,6 +958,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        NotificationPollWorker.setForegroundState(this, true);
         webView.onResume();
         webView.resumeTimers();
     }
@@ -939,6 +966,8 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         webView.onPause();
+        NotificationPollWorker.setForegroundState(this, false);
+        NotificationPollWorker.enqueue(this, 20L);
         super.onPause();
     }
 

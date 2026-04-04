@@ -669,12 +669,24 @@ document.addEventListener('DOMContentLoaded', function() {
             } else {
                 setStatus('مرورگر شما از اعلان پشتیبانی نمی‌کند.', false);
             }
+            if (window.AfteruAndroid && typeof window.AfteruAndroid.configureBackgroundNotifications === 'function') {
+                try {
+                    window.AfteruAndroid.configureBackgroundNotifications(window.API_URL || 'api', false);
+                } catch (error) {
+                }
+            }
             enableButton.disabled = true;
             testButton.disabled = true;
             return;
         }
 
         var currentPermission = window.SiteNotifications.permission();
+        if (window.AfteruAndroid && typeof window.AfteruAndroid.configureBackgroundNotifications === 'function') {
+            try {
+                window.AfteruAndroid.configureBackgroundNotifications(window.API_URL || 'api', currentPermission === 'granted');
+            } catch (error) {
+            }
+        }
         var prefsDiv = document.getElementById('notification-prefs');
         if (prefsDiv) prefsDiv.hidden = currentPermission !== 'granted';
 
