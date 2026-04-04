@@ -1,0 +1,10 @@
+[
+    {
+        "merged": "com.afteru.nativeapp-release-79:/drawable_ic_launcher.xml.flat",
+        "source": "com.afteru.nativeapp-main-80:/drawable/ic_launcher.xml"
+    },
+    {
+        "merged": "com.afteru.nativeapp-release-79:/xml_network_security_config.xml.flat",
+        "source": "com.afteru.nativeapp-main-80:/xml/network_security_config.xml"
+    }
+]

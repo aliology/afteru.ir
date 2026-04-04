@@ -35,7 +35,7 @@ object NotificationHelper {
         ensureChannels(context)
 
         val notification = NotificationCompat.Builder(context, AppConfig.MESSAGE_NOTIFICATION_CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_launcher)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
