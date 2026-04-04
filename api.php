@@ -906,17 +906,25 @@ if ($action === 'verify_password') {
     verify_csrf_or_abort($_POST['csrf_token'] ?? '');
 
     $password = (string) ($_POST['password'] ?? '');
+    $verifyBucket = normalize_email($myEmail) . '|' . client_ip_address();
     $user = app_user_record($myEmail, $users);
     if (!is_array($user) || !isset($user['password']) || !is_string($user['password'])) {
         http_response_code(404);
         exit('USER');
     }
 
+    if (rate_limit_is_blocked('verify-password', $verifyBucket, APP_LOGIN_ATTEMPT_LIMIT, APP_LOGIN_ATTEMPT_WINDOW)) {
+        http_response_code(429);
+        exit('RATE_LIMIT');
+    }
+
     if ($password === '' || !password_verify($password, $user['password'])) {
+        rate_limit_record_failure('verify-password', $verifyBucket, APP_LOGIN_ATTEMPT_WINDOW);
         http_response_code(403);
         exit('PASSWORD');
     }
 
+    rate_limit_clear('verify-password', $verifyBucket);
     exit('OK');
 }
 

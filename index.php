@@ -38,10 +38,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($found) {
             if (password_verify($password, $found['password'])) {
                 $needsWrite = false;
-                if (password_needs_rehash($found['password'], PASSWORD_DEFAULT)) {
+                if (app_password_needs_rehash_value($found['password'])) {
                     foreach ($users as &$storedUser) {
                         if (normalize_email($storedUser['email'] ?? '') === $email) {
-                            $storedUser['password'] = password_hash($password, PASSWORD_DEFAULT);
+                            $storedUser['password'] = app_hash_password($password);
                             $needsWrite = true;
                             break;
                         }
@@ -68,21 +68,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $error = 'رمز عبور اشتباه است.';
             }
         } else {
-            $newUser = ['email' => $email, 'password' => password_hash($password, PASSWORD_DEFAULT)];
-            if ($name !== '') $newUser['name'] = $name;
-            $users[] = $newUser;
-            try {
-                json_write_file(APP_USERS_FILE, $users);
-            } catch (RuntimeException $exception) {
-                $error = 'فایل کاربران در وضعیت امنی برای ثبت‌نام نیست. لطفاً بکاپ را بررسی کنید.';
-                app_log_users_file_event('register-blocked', [
-                    'email' => $email,
-                    'reason' => $exception->getMessage(),
-                ]);
-            }
-            if ($error === '') {
-                rate_limit_clear('login', $loginBucket);
-                app_complete_login($email, $stayLoggedIn, 'home');
+            $passwordValidationError = app_password_validation_error($password);
+            if ($passwordValidationError !== '') {
+                $error = $passwordValidationError;
+            } else {
+                $newUser = ['email' => $email, 'password' => app_hash_password($password)];
+                if ($name !== '') $newUser['name'] = $name;
+                $users[] = $newUser;
+                try {
+                    json_write_file(APP_USERS_FILE, $users);
+                } catch (RuntimeException $exception) {
+                    $error = 'فایل کاربران در وضعیت امنی برای ثبت‌نام نیست. لطفاً بکاپ را بررسی کنید.';
+                    app_log_users_file_event('register-blocked', [
+                        'email' => $email,
+                        'reason' => $exception->getMessage(),
+                    ]);
+                }
+                if ($error === '') {
+                    rate_limit_clear('login', $loginBucket);
+                    app_complete_login($email, $stayLoggedIn, 'home');
+                }
             }
         }
     }
@@ -143,6 +148,7 @@ app_close_session_readonly();
             <li>ثبت‌نام فقط با ایمیل انجام می‌شود و نیازی به تأیید ایمیل نیست.</li>
             <li>با اولین ورود، حساب کاربری با همان ایمیل ساخته می‌شود. اگر قبلاً ثبت‌نام کرده‌اید، وارد خواهید شد.</li>
             <li>در صورت تمایل می‌توانید هنگام ثبت‌نام نام خود را وارد کنید؛ برای تغییر نام بعداً از بخش تنظیمات استفاده کنید.</li>
+            <li>برای حساب‌های جدید، رمز عبور باید حداقل <?=htmlspecialchars((string) APP_PASSWORD_MIN_LENGTH)?> کاراکتر باشد.</li>
             <li>اگر گزینه «مرا وارد نگه دار» را روشن کنید، حتی بعد از بستن اپ یا مرورگر هم ورود شما تا مدت طولانی حفظ می‌شود.</li>
             <li>پس از اولین ورود موفق، مرورگر شما کلیدهای رمزنگاری گفتگو را می‌سازد و کلید خصوصی را به صورت رمز‌شده با رمز عبور شما روی سرور ذخیره می‌کند.</li>
             <li>پس از ورود، برای شروع چت کافیست ایمیل فرد مورد نظر را در کادر جستجو وارد و جستجو کنید. اگر کاربر وجود داشت، دکمه "شروع چت" نمایش داده می‌شود.</li>

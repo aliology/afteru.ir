@@ -10,6 +10,7 @@ define('APP_NAME_MAX_LENGTH', 80);
 define('APP_GROUP_NAME_MAX_LENGTH', 120);
 define('APP_LOGIN_ATTEMPT_LIMIT', 8);
 define('APP_LOGIN_ATTEMPT_WINDOW', 900);
+define('APP_PASSWORD_MIN_LENGTH', 8);
 define('APP_SESSION_LIFETIME', 2592000);
 define('APP_REMEMBER_LOGIN_LIFETIME', 7776000);
 define('APP_REMEMBER_LOGIN_COOKIE', 'afteru_remember');
@@ -227,11 +228,14 @@ function app_send_security_headers() {
 
     header('X-Frame-Options: DENY');
     header('X-Content-Type-Options: nosniff');
-    header('Referrer-Policy: same-origin');
+    header('Referrer-Policy: no-referrer');
+    header('Cross-Origin-Opener-Policy: same-origin');
+    header('Cross-Origin-Resource-Policy: same-origin');
+    header('X-Permitted-Cross-Domain-Policies: none');
     header("Permissions-Policy: camera=(self), microphone=(self), geolocation=()");
 
     $nonce = app_csp_nonce();
-    header("Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-{$nonce}'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'");
+    header("Content-Security-Policy: default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; manifest-src 'self'; script-src 'self' 'nonce-{$nonce}'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self'");
 
     if (app_is_https()) {
         header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
@@ -245,6 +249,57 @@ function app_send_no_cache_headers() {
 
     header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
     header('Pragma: no-cache');
+}
+
+function app_password_hash_algo() {
+    return defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT;
+}
+
+function app_password_hash_options() {
+    if (defined('PASSWORD_ARGON2ID') && app_password_hash_algo() === PASSWORD_ARGON2ID) {
+        return [
+            'memory_cost' => 1 << 16,
+            'time_cost' => 4,
+            'threads' => 2,
+        ];
+    }
+
+    return [];
+}
+
+function app_hash_password($password) {
+    $options = app_password_hash_options();
+    if (!empty($options)) {
+        return password_hash((string) $password, app_password_hash_algo(), $options);
+    }
+
+    return password_hash((string) $password, app_password_hash_algo());
+}
+
+function app_password_needs_rehash_value($hash) {
+    $options = app_password_hash_options();
+    if (!empty($options)) {
+        return password_needs_rehash((string) $hash, app_password_hash_algo(), $options);
+    }
+
+    return password_needs_rehash((string) $hash, app_password_hash_algo());
+}
+
+function app_password_validation_error($password) {
+    $password = (string) $password;
+    if ($password === '') {
+        return 'لطفاً رمز عبور را وارد کنید.';
+    }
+
+    if (strlen($password) > 255) {
+        return 'رمز عبور نامعتبر است.';
+    }
+
+    if (strlen($password) < APP_PASSWORD_MIN_LENGTH) {
+        return 'رمز عبور باید حداقل ' . APP_PASSWORD_MIN_LENGTH . ' کاراکتر باشد.';
+    }
+
+    return '';
 }
 
 function app_webrtc_default_ice_servers() {
@@ -743,6 +798,12 @@ function app_render_pwa_head_tags() {
         $iconVersion = max(0, (int) @filemtime($iconPath));
     }
 
+    $appleTouchIconVersion = 0;
+    $appleTouchIconPath = __DIR__ . '/apple-touch-icon.png';
+    if (is_file($appleTouchIconPath)) {
+        $appleTouchIconVersion = max(0, (int) @filemtime($appleTouchIconPath));
+    }
+
     $manifestUrl = app_url('manifest.webmanifest');
     if ($manifestVersion > 0) {
         $manifestUrl .= '?v=' . $manifestVersion;
@@ -751,6 +812,11 @@ function app_render_pwa_head_tags() {
     $iconUrl = app_url('icon.png');
     if ($iconVersion > 0) {
         $iconUrl .= '?v=' . $iconVersion;
+    }
+
+    $appleTouchIconUrl = app_url('apple-touch-icon.png');
+    if ($appleTouchIconVersion > 0) {
+        $appleTouchIconUrl .= '?v=' . $appleTouchIconVersion;
     }
 
     $cached = implode("\n", [
@@ -762,7 +828,7 @@ function app_render_pwa_head_tags() {
         '<meta name="apple-mobile-web-app-title" content="Afteru">',
         '<link rel="manifest" href="' . htmlspecialchars($manifestUrl) . '">',
         '<link rel="icon" href="' . htmlspecialchars($iconUrl) . '">',
-        '<link rel="apple-touch-icon" href="' . htmlspecialchars($iconUrl) . '">',
+        '<link rel="apple-touch-icon" sizes="180x180" href="' . htmlspecialchars($appleTouchIconUrl) . '">',
     ]);
 
     return $cached;
@@ -1386,7 +1452,7 @@ function app_site_notice_updated_timestamp() {
         return $timestamp;
     }
 
-    $updatedAt = new DateTimeImmutable('2026-04-04 23:55:00', new DateTimeZone('Asia/Tehran'));
+    $updatedAt = new DateTimeImmutable('2026-04-05 00:20:00', new DateTimeZone('Asia/Tehran'));
     $timestamp = $updatedAt->getTimestamp();
     return $timestamp;
 }

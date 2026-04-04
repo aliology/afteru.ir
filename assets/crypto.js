@@ -22,6 +22,8 @@
     const MAX_PBKDF2_ITERATIONS = 1000000;
 
     let readyPromise = null;
+    let pendingPasswordCache = null;
+    let pendingPasswordTimer = null;
 
     function normalizeEmail(value) {
         return String(value || '').trim().toLowerCase();
@@ -98,6 +100,11 @@
         removeSession(PRIVATE_JWK_KEY);
         removeSession(PRIVATE_EMAIL_KEY);
         removeSession(PENDING_AUTH_KEY);
+        if (pendingPasswordTimer) {
+            window.clearTimeout(pendingPasswordTimer);
+            pendingPasswordTimer = null;
+        }
+        pendingPasswordCache = null;
     }
 
     function createCryptoError(code, message) {
@@ -227,26 +234,36 @@
             return;
         }
 
-        writeSession(PENDING_AUTH_KEY, JSON.stringify({
+        pendingPasswordCache = {
             email: normalizeEmail(email),
             password: String(password)
-        }));
+        };
+
+        removeSession(PENDING_AUTH_KEY);
+
+        if (pendingPasswordTimer) {
+            window.clearTimeout(pendingPasswordTimer);
+        }
+
+        pendingPasswordTimer = window.setTimeout(() => {
+            pendingPasswordCache = null;
+            pendingPasswordTimer = null;
+        }, 30000);
     }
 
     function takePendingPassword(email) {
-        const raw = readSession(PENDING_AUTH_KEY);
-        if (!raw) {
+        if (!pendingPasswordCache) {
             return '';
         }
 
-        try {
-            const parsed = JSON.parse(raw);
-            if (normalizeEmail(parsed.email) === normalizeEmail(email) && typeof parsed.password === 'string') {
-                removeSession(PENDING_AUTH_KEY);
-                return parsed.password;
+        if (normalizeEmail(pendingPasswordCache.email) === normalizeEmail(email) && typeof pendingPasswordCache.password === 'string') {
+            const password = pendingPasswordCache.password;
+            pendingPasswordCache = null;
+            if (pendingPasswordTimer) {
+                window.clearTimeout(pendingPasswordTimer);
+                pendingPasswordTimer = null;
             }
-        } catch (error) {
-            removeSession(PENDING_AUTH_KEY);
+            return password;
         }
 
         return '';

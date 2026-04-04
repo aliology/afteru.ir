@@ -123,8 +123,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $passwordError = 'لطفاً همه فیلدهای رمز عبور را تکمیل کنید.';
         } elseif (!isset($myUser['password']) || !is_string($myUser['password']) || !password_verify($currentPassword, $myUser['password'])) {
             $passwordError = 'رمز عبور فعلی اشتباه است.';
-        } elseif (strlen($newPassword) > 255) {
-            $passwordError = 'رمز عبور جدید نامعتبر است.';
+        } elseif (($newPasswordValidationError = app_password_validation_error($newPassword)) !== '') {
+            $passwordError = str_replace('رمز عبور', 'رمز عبور جدید', $newPasswordValidationError);
         } elseif ($newPassword !== $confirmPassword) {
             $passwordError = 'تکرار رمز عبور جدید با آن مطابقت ندارد.';
         } elseif ($hasCryptoKeys && $privateKeyBox === null) {
@@ -137,7 +137,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         continue;
                     }
 
-                    $user['password'] = password_hash($newPassword, PASSWORD_DEFAULT);
+                    $user['password'] = app_hash_password($newPassword);
                     if ($hasCryptoKeys && $privateKeyBox !== null) {
                         $user['private_key_box'] = $privateKeyBox;
                     }
