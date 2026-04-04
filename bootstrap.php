@@ -711,6 +711,7 @@ function app_render_site_notice($updatedDate = '', $latestAppUpdateDate = '', $a
             </div>
 
             <ul class="site-notice-list">
+                <li>کاربران iOS می‌توانند Afteru را در Safari از مسیر Share سپس Add to Home Screen به صفحه اصلی اضافه کنند تا برنامه با آیکون و نام Afteru به شکل شبه‌اپ اجرا شود و اعلان‌ها نیز از نسخه نصب‌شده قابل استفاده باشند.</li>
                 <li>همه پیام‌ها شامل متن، تصویر، PDF و پیام صوتی برای امنیت بیشتر شما در ۳ مرحله رمزنگاری می‌شوند.</li>
                 <li>تمام تصاویر، ویدیوها، فایل‌های PDF و پیام‌های صوتی پس از ۱۲ ساعت به‌صورت خودکار حذف می‌شوند. این کار برای آزادسازی منابع سرور و حفظ پایداری و رایگان ماندن سرویس انجام می‌شود.</li>
                 <li>بهبود نوتیفیکیشن و افزودن فعال سازی ویبره و صدا.</li>
@@ -753,12 +754,14 @@ function app_render_pwa_head_tags() {
     }
 
     $cached = implode("\n", [
+        '<meta name="application-name" content="Afteru">',
         '<meta name="theme-color" content="#0f172a">',
         '<meta name="mobile-web-app-capable" content="yes">',
         '<meta name="apple-mobile-web-app-capable" content="yes">',
         '<meta name="apple-mobile-web-app-status-bar-style" content="default">',
         '<meta name="apple-mobile-web-app-title" content="Afteru">',
         '<link rel="manifest" href="' . htmlspecialchars($manifestUrl) . '">',
+        '<link rel="icon" href="' . htmlspecialchars($iconUrl) . '">',
         '<link rel="apple-touch-icon" href="' . htmlspecialchars($iconUrl) . '">',
     ]);
 
@@ -1383,7 +1386,7 @@ function app_site_notice_updated_timestamp() {
         return $timestamp;
     }
 
-    $updatedAt = new DateTimeImmutable('2026-04-04 23:10:00', new DateTimeZone('Asia/Tehran'));
+    $updatedAt = new DateTimeImmutable('2026-04-04 23:55:00', new DateTimeZone('Asia/Tehran'));
     $timestamp = $updatedAt->getTimestamp();
     return $timestamp;
 }
