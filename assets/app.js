@@ -158,8 +158,8 @@ document.addEventListener('DOMContentLoaded', function() {
     const CHAT_POLL_ACTIVE_MS = lowBandwidth ? 5500 : 3200;
     const CHAT_POLL_HIDDEN_MS = lowBandwidth ? 18000 : 10000;
     const CHAT_POLL_ERROR_MS = lowBandwidth ? 22000 : 14000;
-    const CALL_AUDIO_SEGMENT_MS = 400;
-    const CALL_VIDEO_SEGMENT_MS = lowBandwidth ? 900 : 700;
+    const CALL_AUDIO_SEGMENT_MS = 1200;
+    const CALL_VIDEO_SEGMENT_MS = lowBandwidth ? 1600 : 1300;
     let chatPollTimer = null;
     let chatPollInFlight = false;
     let currentCall = null;
@@ -206,15 +206,12 @@ document.addEventListener('DOMContentLoaded', function() {
     let callPlaybackQueue = [];
     let playedCallChunkIds = new Set();
     let isCallChunkPlaying = false;
-    let callAudioCtx = null;
-    let callAudioEndTime = 0;
     let pendingAutoAnswerSessionId = String(window.CHAT_AUTO_ANSWER_SESSION_ID || '').trim();
     let callRecorder = null;
     let callRecordingChunks = [];
     let callRecordingStartedAt = 0;
     let callRecordingChunkStartedAt = 0;
     let callTalkPressActive = false;
-    let callFullDuplexMode = false;
     let callTalkTimer = null;
     let isRecordingCallAudio = false;
     let isSendingCallAudio = false;
@@ -520,10 +517,13 @@ document.addEventListener('DOMContentLoaded', function() {
         const configuredServers = Array.isArray(window.CHAT_WEBRTC_ICE_SERVERS)
             ? window.CHAT_WEBRTC_ICE_SERVERS
             : [];
-        // No external STUN/TURN fallback — external servers are inaccessible.
-        // WebRTC will still work for users on the same local network using
-        // host candidates (direct IP) discovered without any STUN server.
-        return configuredServers;
+        if (configuredServers.length > 0) {
+            return configuredServers;
+        }
+
+        return [
+            { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }
+        ];
     }
 
     function webrtcHasTurnRelay() {
@@ -1084,15 +1084,8 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         callPttButton.classList.toggle('is-recording', isRecordingCallAudio);
-        callPttButton.classList.toggle('is-muted', callFullDuplexMode && !isRecordingCallAudio && !callTalkPressActive);
         callPttButton.disabled = !currentCall || currentCall.status !== 'active' || callUsesVideoMode(currentCall);
-        if (callFullDuplexMode) {
-            callPttButton.textContent = (isRecordingCallAudio || callTalkPressActive)
-                ? 'میکروفون روشن - لمس کنید تا خاموش شود'
-                : 'میکروفون خاموش - لمس کنید تا روشن شود';
-        } else {
-            callPttButton.textContent = isRecordingCallAudio ? 'برای پایان صحبت، دوباره لمس کنید' : 'برای شروع صحبت لمس کنید';
-        }
+        callPttButton.textContent = isRecordingCallAudio ? 'برای پایان صحبت، دوباره لمس کنید' : 'برای شروع صحبت لمس کنید';
     }
 
     function updateCallUi() {
@@ -1397,7 +1390,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!currentCall || currentCall.status !== 'active') {
             return;
         }
-        callAudioPollTimer = window.setTimeout(runCallAudioPollCycle, Math.max(150, Number(delay || 0)));
+        callAudioPollTimer = window.setTimeout(runCallAudioPollCycle, Math.max(300, Number(delay || 0)));
     }
 
     function stopCallVideoPolling() {
@@ -1413,7 +1406,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!currentCall || currentCall.status !== 'active' || !callUsesVideoRelayMode(currentCall)) {
             return;
         }
-        callVideoPollTimer = window.setTimeout(runCallVideoPollCycle, Math.max(150, Number(delay || 0)));
+        callVideoPollTimer = window.setTimeout(runCallVideoPollCycle, Math.max(300, Number(delay || 0)));
     }
 
     function resetCallAudioPlayback() {
@@ -1423,7 +1416,6 @@ document.addEventListener('DOMContentLoaded', function() {
         isCallChunkPlaying = false;
         lastCallAudioSeq = 0;
         currentCallAudioSessionId = '';
-        callAudioEndTime = 0;
         if (callRemoteAudio) {
             callRemoteAudio.pause();
             callRemoteAudio.removeAttribute('src');
@@ -1469,7 +1461,6 @@ document.addEventListener('DOMContentLoaded', function() {
         callRecordingStartedAt = 0;
         callRecordingChunkStartedAt = 0;
         callTalkPressActive = false;
-        callFullDuplexMode = false;
         isRecordingCallAudio = false;
         isSendingCallAudio = false;
         callOutgoingChunkQueue = [];
@@ -1493,13 +1484,7 @@ document.addEventListener('DOMContentLoaded', function() {
             return callLocalStream;
         }
 
-        callLocalStream = await navigator.mediaDevices.getUserMedia({
-            audio: {
-                echoCancellation: true,
-                noiseSuppression: true,
-                autoGainControl: true
-            }
-        });
+        callLocalStream = await navigator.mediaDevices.getUserMedia({ audio: true });
         return callLocalStream;
     }
 
@@ -1605,98 +1590,14 @@ document.addEventListener('DOMContentLoaded', function() {
         return Array.isArray(payload.chunks) ? payload.chunks : [];
     }
 
-    function getOrCreateCallAudioCtx() {
-        if (!callAudioCtx || callAudioCtx.state === 'closed') {
-            try {
-                callAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
-                callAudioEndTime = 0;
-            } catch (e) {
-                return null;
-            }
-        }
-        if (callAudioCtx.state === 'suspended') {
-            callAudioCtx.resume().catch(function() {});
-        }
-        return callAudioCtx;
-    }
-
-    function scheduleAllPendingCallChunks() {
-        // Schedule every pending chunk back-to-back using Web Audio API.
-        // Chunks are fetched and decoded asynchronously then placed exactly
-        // after the previously scheduled chunk so there is no gap.
-        if (callPlaybackQueue.length === 0) {
-            return;
-        }
-
-        const ctx = getOrCreateCallAudioCtx();
-        if (!ctx) {
-            // No Web Audio — fall back to sequential <audio> element
-            playNextCallChunkFallback();
-            return;
-        }
-
-        const chunksToSchedule = callPlaybackQueue.splice(0);
-        isCallChunkPlaying = true;
-        setCallLiveStatus('در حال پخش صدای مخاطب...');
-
-        (async function scheduleNext(remaining) {
-            for (const chunk of remaining) {
-                if (!chunk || !chunk.stream_url) {
-                    continue;
-                }
-                try {
-                    const resp = await fetch(chunk.stream_url, { cache: 'no-store' });
-                    const arrayBuf = await resp.arrayBuffer();
-                    const audioBuf = await ctx.decodeAudioData(arrayBuf);
-
-                    const now = ctx.currentTime;
-                    // 30 ms of headroom so the scheduler has time to fire
-                    const startAt = Math.max(now + 0.03, callAudioEndTime);
-                    callAudioEndTime = startAt + audioBuf.duration;
-
-                    const src = ctx.createBufferSource();
-                    src.buffer = audioBuf;
-                    src.connect(ctx.destination);
-                    src.start(startAt);
-                } catch (e) {
-                    // skip broken chunk
-                }
-            }
-
-            // After scheduling all current chunks, check if more arrived
-            if (callPlaybackQueue.length > 0) {
-                const more = callPlaybackQueue.splice(0);
-                await scheduleNext(more);
-            } else {
-                // Wait until scheduled audio finishes, then mark done
-                const ctx2 = getOrCreateCallAudioCtx();
-                if (ctx2) {
-                    const remaining = Math.max(0, callAudioEndTime - ctx2.currentTime);
-                    window.setTimeout(function() {
-                        isCallChunkPlaying = false;
-                        if (callPlaybackQueue.length > 0) {
-                            scheduleAllPendingCallChunks();
-                        } else if (!callFullDuplexMode) {
-                            setCallLiveStatus('در انتظار صدای مخاطب...');
-                        }
-                    }, remaining * 1000 + 100);
-                } else {
-                    isCallChunkPlaying = false;
-                }
-            }
-        }(chunksToSchedule)).catch(function() {
-            isCallChunkPlaying = false;
-        });
-    }
-
-    function playNextCallChunkFallback() {
+    function playNextCallChunk() {
         if (isCallChunkPlaying || !callRemoteAudio || callPlaybackQueue.length === 0) {
             return;
         }
 
         const nextChunk = callPlaybackQueue.shift();
         if (!nextChunk || !nextChunk.stream_url) {
-            playNextCallChunkFallback();
+            playNextCallChunk();
             return;
         }
 
@@ -1706,19 +1607,8 @@ document.addEventListener('DOMContentLoaded', function() {
         callRemoteAudio.play().catch(function() {
             isCallChunkPlaying = false;
             setCallLiveStatus('پخش خودکار صدای مخاطب انجام نشد.');
-            playNextCallChunkFallback();
+            playNextCallChunk();
         });
-    }
-
-    function playNextCallChunk() {
-        if (isCallChunkPlaying || callPlaybackQueue.length === 0) {
-            return;
-        }
-        if (window.AudioContext || window.webkitAudioContext) {
-            scheduleAllPendingCallChunks();
-        } else {
-            playNextCallChunkFallback();
-        }
     }
 
     function playNextCallVideoChunk() {
@@ -1773,7 +1663,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 callPlaybackQueue.push(chunk);
             });
             playNextCallChunk();
-            scheduleCallAudioPoll(200);
+            scheduleCallAudioPoll(450);
         } catch (error) {
             setCallLiveStatus('دریافت صدای مخاطب انجام نشد. دوباره تلاش می‌شود...');
             scheduleCallAudioPoll(1200);
@@ -1806,7 +1696,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 callVideoPlaybackQueue.push(chunk);
             });
             playNextCallVideoChunk();
-            scheduleCallVideoPoll(200);
+            scheduleCallVideoPoll(450);
         } catch (error) {
             setVideoCallStatus('دریافت تصویر مخاطب انجام نشد. دوباره تلاش می‌شود...');
             scheduleCallVideoPoll(1200);
@@ -1885,13 +1775,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (currentCall.mediaMode === 'voice_relay' && currentCall.status === 'active' && currentCallAudioSessionId !== currentCall.sessionId) {
             resetCallAudioPlayback();
             currentCallAudioSessionId = currentCall.sessionId;
-            scheduleCallAudioPoll(150);
-            // Auto-start full-duplex: both sides can speak simultaneously without PTT
-            if (!isRecordingCallAudio && !callTalkPressActive) {
-                callFullDuplexMode = true;
-                callTalkPressActive = true;
-                beginCallTalkCapture();
-            }
+            scheduleCallAudioPoll(250);
         } else if (currentCall.status !== 'active' || currentCall.mediaMode !== 'voice_relay') {
             stopCallAudioPolling();
         }
@@ -5832,21 +5716,15 @@ document.addEventListener('DOMContentLoaded', function() {
             callRecordingChunks = [];
             callRecordingStartedAt = Date.now();
             isRecordingCallAudio = true;
-            setCallLiveStatus(callFullDuplexMode
-                ? 'تماس دو طرفه در جریان است...'
-                : 'در حال صحبت... صدا به صورت زنده و با کمی تاخیر فرستاده می‌شود.');
+            setCallLiveStatus('در حال صحبت... صدا به صورت زنده و با کمی تاخیر فرستاده می‌شود.');
             updateCallPttButtonState();
             await startCallAudioSegment(stream);
 
-            // In full-duplex mode there is no max-duration limit per press —
-            // the call itself has no fixed segment cap.
-            if (!callFullDuplexMode) {
-                stopCallTalkTimer();
-                callTalkTimer = window.setTimeout(function() {
-                    callTalkPressActive = false;
-                    stopCallTalkCapture();
-                }, Math.max(1000, Number(window.CHAT_CALL_AUDIO_MAX_DURATION_SECONDS || 20) * 1000));
-            }
+            stopCallTalkTimer();
+            callTalkTimer = window.setTimeout(function() {
+                callTalkPressActive = false;
+                stopCallTalkCapture();
+            }, Math.max(1000, Number(window.CHAT_CALL_AUDIO_MAX_DURATION_SECONDS || 20) * 1000));
         } catch (error) {
             callTalkPressActive = false;
             isRecordingCallAudio = false;
@@ -6503,18 +6381,17 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     if (callRemoteAudio) {
-        // Fallback handlers used only when Web Audio API is unavailable
         callRemoteAudio.addEventListener('ended', function() {
             isCallChunkPlaying = false;
-            if (!callFullDuplexMode && !isRecordingCallAudio && !isSendingCallAudio) {
+            if (!isRecordingCallAudio && !isSendingCallAudio) {
                 setCallLiveStatus('در انتظار صدای مخاطب...');
             }
-            playNextCallChunkFallback();
+            playNextCallChunk();
         });
         callRemoteAudio.addEventListener('error', function() {
             isCallChunkPlaying = false;
             setCallLiveStatus('پخش صدای مخاطب انجام نشد.');
-            playNextCallChunkFallback();
+            playNextCallChunk();
         });
     }
 
@@ -6523,21 +6400,6 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
 
-        if (callFullDuplexMode) {
-            // In full-duplex mode the button acts as mute/unmute
-            if (isRecordingCallAudio || callTalkPressActive) {
-                // Mute: stop recording, keep full-duplex mode active so unmute works
-                callTalkPressActive = false;
-                stopCallTalkCapture();
-            } else {
-                // Unmute: restart recording
-                callTalkPressActive = true;
-                beginCallTalkCapture();
-            }
-            return;
-        }
-
-        // Legacy PTT mode
         if (isRecordingCallAudio || callTalkPressActive) {
             callTalkPressActive = false;
             stopCallTalkCapture();
