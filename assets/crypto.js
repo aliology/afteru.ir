@@ -3,6 +3,7 @@
 
     const PRIVATE_JWK_KEY = 'chat_unlocked_private_jwk';
     const PRIVATE_EMAIL_KEY = 'chat_unlocked_private_email';
+    const PRIVATE_PERSISTED_STATE_KEY = 'chat_unlocked_private_state';
     const PENDING_AUTH_KEY = 'chat_pending_auth';
     const PBKDF2_ITERATIONS = 210000;
     const PRIVATE_BOX_VERSION = 'pbkdf2-aes-gcm-v1';
@@ -21,10 +22,12 @@
     const MIN_PBKDF2_ITERATIONS = 100000;
     const MAX_PBKDF2_ITERATIONS = 1000000;
     const PENDING_PASSWORD_TTL_MS = 120000;
+    const PRIVATE_JWK_PERSIST_TTL_MS = 12 * 60 * 60 * 1000;
 
     let readyPromise = null;
     let pendingPasswordCache = null;
     let pendingPasswordTimer = null;
+    let passwordPromptPromise = null;
 
     function normalizeEmail(value) {
         return String(value || '').trim().toLowerCase();
@@ -81,6 +84,30 @@
         }
     }
 
+    function readLocal(key) {
+        try {
+            return window.localStorage.getItem(key);
+        } catch (error) {
+            return null;
+        }
+    }
+
+    function writeLocal(key, value) {
+        try {
+            window.localStorage.setItem(key, value);
+        } catch (error) {
+            // Ignore storage failures and continue with session-only state.
+        }
+    }
+
+    function removeLocal(key) {
+        try {
+            window.localStorage.removeItem(key);
+        } catch (error) {
+            // Ignore storage failures.
+        }
+    }
+
     function writeSession(key, value) {
         try {
             window.sessionStorage.setItem(key, value);
@@ -101,6 +128,7 @@
         removeSession(PRIVATE_JWK_KEY);
         removeSession(PRIVATE_EMAIL_KEY);
         removeSession(PENDING_AUTH_KEY);
+        removeLocal(PRIVATE_PERSISTED_STATE_KEY);
         if (pendingPasswordTimer) {
             window.clearTimeout(pendingPasswordTimer);
             pendingPasswordTimer = null;
@@ -300,30 +328,178 @@
             return;
         }
 
-        writeSession(PRIVATE_EMAIL_KEY, normalizeEmail(email));
+        const normalizedEmail = normalizeEmail(email);
+        writeSession(PRIVATE_EMAIL_KEY, normalizedEmail);
         writeSession(PRIVATE_JWK_KEY, JSON.stringify(normalizedJwk));
+        writeLocal(PRIVATE_PERSISTED_STATE_KEY, JSON.stringify({
+            email: normalizedEmail,
+            jwk: normalizedJwk,
+            expiresAt: Date.now() + PRIVATE_JWK_PERSIST_TTL_MS
+        }));
     }
 
     function loadUnlockedPrivateJwk(email) {
+        const normalizedEmail = normalizeEmail(email);
         const savedEmail = normalizeEmail(readSession(PRIVATE_EMAIL_KEY));
         const rawJwk = readSession(PRIVATE_JWK_KEY);
-        if (!rawJwk || savedEmail !== normalizeEmail(email)) {
-            return null;
+        if (rawJwk && savedEmail === normalizedEmail) {
+            try {
+                const parsed = JSON.parse(rawJwk);
+                if (!validatePrivateJwkShape(parsed)) {
+                    removeSession(PRIVATE_JWK_KEY);
+                    removeSession(PRIVATE_EMAIL_KEY);
+                } else {
+                    return parsed;
+                }
+            } catch (error) {
+                removeSession(PRIVATE_JWK_KEY);
+                removeSession(PRIVATE_EMAIL_KEY);
+            }
         }
 
         try {
-            const parsed = JSON.parse(rawJwk);
-            if (!validatePrivateJwkShape(parsed)) {
-                removeSession(PRIVATE_JWK_KEY);
-                removeSession(PRIVATE_EMAIL_KEY);
+            const rawPersisted = readLocal(PRIVATE_PERSISTED_STATE_KEY);
+            if (!rawPersisted) {
                 return null;
             }
-            return parsed;
+
+            const persisted = JSON.parse(rawPersisted);
+            const expiresAt = Math.max(0, Number(persisted && persisted.expiresAt || 0));
+            const persistedJwk = persisted && persisted.jwk;
+            if (
+                normalizeEmail(persisted && persisted.email) !== normalizedEmail
+                || expiresAt <= Date.now()
+                || !validatePrivateJwkShape(persistedJwk)
+            ) {
+                removeLocal(PRIVATE_PERSISTED_STATE_KEY);
+                return null;
+            }
+
+            writeSession(PRIVATE_EMAIL_KEY, normalizedEmail);
+            writeSession(PRIVATE_JWK_KEY, JSON.stringify(persistedJwk));
+            return persistedJwk;
         } catch (error) {
-            removeSession(PRIVATE_JWK_KEY);
-            removeSession(PRIVATE_EMAIL_KEY);
+            removeLocal(PRIVATE_PERSISTED_STATE_KEY);
             return null;
         }
+    }
+
+    function ensurePasswordPromptUi() {
+        let overlay = document.getElementById('chat-password-prompt');
+        if (overlay) {
+            return overlay;
+        }
+
+        overlay = document.createElement('div');
+        overlay.id = 'chat-password-prompt';
+        overlay.className = 'chat-password-modal';
+        overlay.hidden = true;
+        overlay.innerHTML = [
+            '<div class="chat-password-modal-backdrop"></div>',
+            '<div class="chat-password-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="chat-password-modal-title">',
+            '<div class="chat-password-modal-eyebrow">رمز عبور حساب</div>',
+            '<h2 class="chat-password-modal-title" id="chat-password-modal-title">برای ادامه، رمز عبور را وارد کنید</h2>',
+            '<div class="chat-password-modal-message" id="chat-password-modal-message"></div>',
+            '<input class="chat-password-modal-input" id="chat-password-modal-input" type="password" autocomplete="current-password" inputmode="text" dir="rtl">',
+            '<div class="chat-password-modal-error" id="chat-password-modal-error" hidden></div>',
+            '<div class="chat-password-modal-actions">',
+            '<button type="button" class="chat-password-modal-button is-cancel" id="chat-password-modal-cancel">انصراف</button>',
+            '<button type="button" class="chat-password-modal-button is-confirm" id="chat-password-modal-confirm">تأیید</button>',
+            '</div>',
+            '</div>'
+        ].join('');
+        document.body.appendChild(overlay);
+        return overlay;
+    }
+
+    function showPasswordPrompt(message, errorMessage) {
+        if (passwordPromptPromise) {
+            return passwordPromptPromise;
+        }
+
+        passwordPromptPromise = new Promise((resolve) => {
+            const overlay = ensurePasswordPromptUi();
+            const input = overlay.querySelector('#chat-password-modal-input');
+            const messageNode = overlay.querySelector('#chat-password-modal-message');
+            const errorNode = overlay.querySelector('#chat-password-modal-error');
+            const confirmButton = overlay.querySelector('#chat-password-modal-confirm');
+            const cancelButton = overlay.querySelector('#chat-password-modal-cancel');
+
+            let settled = false;
+
+            function cleanup(value) {
+                if (settled) {
+                    return;
+                }
+                settled = true;
+                overlay.hidden = true;
+                overlay.removeEventListener('click', handleOverlayClick);
+                document.removeEventListener('keydown', handleKeyDown, true);
+                confirmButton.removeEventListener('click', handleConfirm);
+                cancelButton.removeEventListener('click', handleCancel);
+                if (input) {
+                    input.value = '';
+                }
+                passwordPromptPromise = null;
+                resolve(String(value || ''));
+            }
+
+            function handleConfirm() {
+                cleanup(input ? input.value : '');
+            }
+
+            function handleCancel() {
+                cleanup('');
+            }
+
+            function handleOverlayClick(event) {
+                if (event.target === overlay || (event.target && event.target.classList && event.target.classList.contains('chat-password-modal-backdrop'))) {
+                    cleanup('');
+                }
+            }
+
+            function handleKeyDown(event) {
+                if (overlay.hidden) {
+                    return;
+                }
+
+                if (event.key === 'Escape') {
+                    event.preventDefault();
+                    cleanup('');
+                    return;
+                }
+
+                if (event.key === 'Enter') {
+                    const activeElement = document.activeElement;
+                    if (activeElement === input || activeElement === confirmButton) {
+                        event.preventDefault();
+                        handleConfirm();
+                    }
+                }
+            }
+
+            if (messageNode) {
+                messageNode.textContent = String(message || 'برای ادامه، رمز عبور حساب را وارد کنید.');
+            }
+            if (errorNode) {
+                errorNode.hidden = !errorMessage;
+                errorNode.textContent = String(errorMessage || '');
+            }
+            overlay.hidden = false;
+            overlay.addEventListener('click', handleOverlayClick);
+            document.addEventListener('keydown', handleKeyDown, true);
+            confirmButton.addEventListener('click', handleConfirm);
+            cancelButton.addEventListener('click', handleCancel);
+
+            window.setTimeout(() => {
+                if (input) {
+                    input.focus();
+                    input.select();
+                }
+            }, 20);
+        });
+
+        return passwordPromptPromise;
     }
 
     function bytesToBase64(bytes) {
@@ -526,19 +702,24 @@
 
     async function requestVerifiedPassword(email, message) {
         let password = takePendingPassword(email);
-        if (!password) {
-            password = window.prompt(message) || '';
-        }
-        if (!password) {
-            throw new Error('برای ادامه باید رمز عبور حساب را وارد کنید.');
-        }
+        let errorMessage = '';
 
-        const valid = await verifyAccountPassword(password);
-        if (!valid) {
-            throw new Error('رمز عبور حساب صحیح نیست.');
-        }
+        while (true) {
+            if (!password) {
+                password = await showPasswordPrompt(message, errorMessage);
+                if (!password) {
+                    throw new Error('برای ادامه باید رمز عبور حساب را وارد کنید.');
+                }
+            }
 
-        return password;
+            const valid = await verifyAccountPassword(password);
+            if (valid) {
+                return password;
+            }
+
+            password = '';
+            errorMessage = 'رمز عبور حساب صحیح نیست.';
+        }
     }
 
     async function regenerateKeysWithPassword(email, password) {

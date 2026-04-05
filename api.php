@@ -50,8 +50,48 @@ if (!function_exists('app_update_thread_read_timestamp')) {
 }
 
 app_bootstrap_session();
-$myEmail = require_logged_in_user_or_403();
 $action = $_POST['action'] ?? $_GET['action'] ?? '';
+
+if ($action === 'push_public_key') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        http_response_code(405);
+        echo json_encode(['ok' => false], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    $publicKey = app_push_public_key();
+    if ($publicKey === '') {
+        http_response_code(500);
+        echo json_encode(['ok' => false], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    echo json_encode([
+        'ok' => true,
+        'public_key' => $publicKey,
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+if ($action === 'push_poll') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        http_response_code(405);
+        echo json_encode(['ok' => false, 'events' => []], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    $endpointHash = strtolower(trim((string) ($_GET['endpoint_hash'] ?? '')));
+    $events = app_push_pull_events_for_subscription($endpointHash);
+    echo json_encode([
+        'ok' => true,
+        'events' => $events,
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+$myEmail = require_logged_in_user_or_403();
 $users = app_users();
 app_close_session_readonly();
 app_cleanup_expired_uploads_if_due();
@@ -928,28 +968,6 @@ if ($action === 'verify_password') {
     exit('OK');
 }
 
-if ($action === 'push_public_key') {
-    app_send_json_headers();
-    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
-        http_response_code(405);
-        echo json_encode(['ok' => false], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        exit;
-    }
-
-    $publicKey = app_push_public_key();
-    if ($publicKey === '') {
-        http_response_code(500);
-        echo json_encode(['ok' => false], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        exit;
-    }
-
-    echo json_encode([
-        'ok' => true,
-        'public_key' => $publicKey,
-    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    exit;
-}
-
 if ($action === 'push_subscribe') {
     app_send_json_headers();
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -994,23 +1012,6 @@ if ($action === 'push_test_notification') {
     }
 
     echo json_encode(['ok' => true], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    exit;
-}
-
-if ($action === 'push_poll') {
-    app_send_json_headers();
-    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
-        http_response_code(405);
-        echo json_encode(['ok' => false, 'events' => []], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        exit;
-    }
-
-    $endpointHash = strtolower(trim((string) ($_GET['endpoint_hash'] ?? '')));
-    $events = app_push_pull_events_for_subscription($myEmail, $endpointHash);
-    echo json_encode([
-        'ok' => true,
-        'events' => $events,
-    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
 }
 

@@ -2451,16 +2451,15 @@ function app_push_enqueue_event_for_subscription_hash($endpointHash, $event) {
     return true;
 }
 
-function app_push_pull_events_for_subscription($email, $endpointHash) {
-    $email = normalize_email($email);
+function app_push_pull_events_for_subscription($endpointHash) {
     $endpointHash = strtolower(trim((string) $endpointHash));
-    if ($email === '' || !preg_match('/^[a-f0-9]{64}$/', $endpointHash)) {
+    if (!preg_match('/^[a-f0-9]{64}$/', $endpointHash)) {
         return [];
     }
 
     $subscriptions = json_read_file(APP_PUSH_SUBSCRIPTIONS_FILE, []);
     $row = is_array($subscriptions) ? ($subscriptions[$endpointHash] ?? null) : null;
-    if (!is_array($row) || normalize_email($row['email'] ?? '') !== $email) {
+    if (!is_array($row)) {
         return [];
     }
 

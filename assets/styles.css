@@ -4513,6 +4513,119 @@ body.chat-page::before {
     color: #fff;
 }
 
+.chat-password-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 360;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    box-sizing: border-box;
+}
+
+.chat-password-modal[hidden] {
+    display: none !important;
+}
+
+.chat-password-modal-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(7, 13, 23, 0.72);
+    backdrop-filter: blur(8px);
+}
+
+.chat-password-modal-dialog {
+    position: relative;
+    z-index: 1;
+    width: min(430px, calc(100vw - 28px));
+    padding: 22px 18px 18px;
+    border-radius: 22px;
+    background: linear-gradient(180deg, rgba(248, 250, 252, 0.98), rgba(239, 244, 251, 0.98));
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.34);
+    text-align: right;
+    direction: rtl;
+}
+
+.chat-password-modal-eyebrow {
+    font-size: 0.78rem;
+    letter-spacing: 0.04em;
+    color: #64748b;
+}
+
+.chat-password-modal-title {
+    margin: 8px 0 0;
+    color: #10233f;
+    font-size: 1.12rem;
+    line-height: 1.6;
+}
+
+.chat-password-modal-message {
+    margin-top: 10px;
+    color: #334155;
+    font-size: 0.94rem;
+    line-height: 1.8;
+}
+
+.chat-password-modal-input {
+    width: 100%;
+    margin-top: 16px;
+    border: 1px solid rgba(148, 163, 184, 0.4);
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.96);
+    color: #0f172a;
+    padding: 13px 14px;
+    font: inherit;
+    box-sizing: border-box;
+    outline: none;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.chat-password-modal-input:focus {
+    border-color: rgba(37, 99, 235, 0.55);
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
+}
+
+.chat-password-modal-error {
+    margin-top: 10px;
+    color: #b91c1c;
+    font-size: 0.88rem;
+    line-height: 1.7;
+}
+
+.chat-password-modal-actions {
+    margin-top: 18px;
+    display: flex;
+    gap: 10px;
+    justify-content: flex-end;
+}
+
+.chat-password-modal-button {
+    min-width: 116px;
+    border: none;
+    border-radius: 999px;
+    padding: 12px 18px;
+    font-family: inherit;
+    font-size: 0.95rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: transform 0.18s ease, opacity 0.18s ease;
+}
+
+.chat-password-modal-button:hover {
+    transform: translateY(-1px);
+}
+
+.chat-password-modal-button.is-cancel {
+    background: #dbe4ef;
+    color: #17324f;
+}
+
+.chat-password-modal-button.is-confirm {
+    background: #2563eb;
+    color: #fff;
+}
+
 .chat-page #chat-bar {
     position: fixed;
     right: 0;

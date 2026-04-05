@@ -105,7 +105,6 @@ async function _showQueuedPushEvents() {
 
     const response = await fetch('/api?action=push_poll&endpoint_hash=' + encodeURIComponent(endpointHash) + '&_=' + Date.now(), {
         cache: 'no-store',
-        credentials: 'include',
     });
     if (!response.ok) {
         return;
