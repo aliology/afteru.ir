@@ -117,12 +117,7 @@ async function _showQueuedPushEvents() {
             continue;
         }
 
-        await self.registration.showNotification(String(item.title || 'اعلان جدید'), {
-            body: String(item.body || ''),
-            icon: '/icon-192.png',
-            tag: String(item.tag || item.id || 'afteru'),
-            data: { url: String(item.url || '/') },
-        });
+        await self.registration.showNotification(String(item.title || 'اعلان جدید'), _pushNotificationOptions(item));
     }
 }
 
@@ -158,12 +153,7 @@ async function _showPayloadPushEvents(payload) {
             deliveredIds.push(eventId);
         }
 
-        await self.registration.showNotification(String(item.title || 'اعلان جدید'), {
-            body: String(item.body || ''),
-            icon: '/icon-192.png',
-            tag: String(item.tag || eventId || 'afteru'),
-            data: { url: String(item.url || '/') },
-        });
+        await self.registration.showNotification(String(item.title || 'اعلان جدید'), _pushNotificationOptions(item));
     }
 
     if (deliveredIds.length > 0) {
@@ -171,17 +161,56 @@ async function _showPayloadPushEvents(payload) {
     }
 }
 
+function _pushNotificationOptions(item) {
+    const type = String(item && item.type ? item.type : 'message').trim().toLowerCase();
+    const eventId = String(item && item.id ? item.id : '').trim();
+    const baseTag = String(item && item.tag ? item.tag : '').trim();
+    const notificationTag = type === 'call'
+        ? (baseTag || eventId || 'afteru-call')
+        : (eventId || baseTag || 'afteru');
+
+    return {
+        body: String(item && item.body ? item.body : ''),
+        icon: '/icon-192.png',
+        badge: '/icon-192.png',
+        tag: notificationTag,
+        renotify: type === 'call',
+        data: {
+            url: String(item && item.url ? item.url : '/'),
+            event_id: eventId,
+            event_type: type,
+        },
+    };
+}
+
+async function _parsePushPayload(pushData) {
+    if (!pushData) {
+        return null;
+    }
+
+    try {
+        const rawText = await pushData.text();
+        const text = String(rawText || '').replace(/^\uFEFF/, '').trim();
+        if (!text) {
+            return null;
+        }
+
+        const payload = JSON.parse(text);
+        if (payload && payload.type === 'afteru-push' && Array.isArray(payload.events) && payload.events.length > 0) {
+            return payload;
+        }
+    } catch (error) {
+    }
+
+    return null;
+}
+
 self.addEventListener('push', function(event) {
     event.waitUntil((async function() {
-        try {
-            if (event.data) {
-                const payload = event.data.json();
-                if (payload && payload.type === 'afteru-push' && Array.isArray(payload.events) && payload.events.length > 0) {
-                    await _showPayloadPushEvents(payload);
-                    return;
-                }
-            }
-        } catch (error) {
+        const payload = await _parsePushPayload(event.data);
+        if (payload) {
+            await _showPayloadPushEvents(payload);
+            return;
         }
 
         await _showQueuedPushEvents();

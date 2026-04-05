@@ -2686,6 +2686,7 @@ function app_push_build_signal_payload($events) {
     foreach (array_slice(array_values(array_filter((array) $events, 'is_array')), -3) as $event) {
         $normalizedEvents[] = [
             'id' => trim((string) ($event['id'] ?? '')),
+            'type' => trim((string) ($event['type'] ?? 'message')),
             'title' => trim((string) ($event['title'] ?? '')),
             'body' => trim((string) ($event['body'] ?? '')),
             'url' => trim((string) ($event['url'] ?? '')),
