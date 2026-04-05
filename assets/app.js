@@ -158,12 +158,8 @@ document.addEventListener('DOMContentLoaded', function() {
     const CHAT_POLL_ACTIVE_MS = lowBandwidth ? 5500 : 3200;
     const CHAT_POLL_HIDDEN_MS = lowBandwidth ? 18000 : 10000;
     const CHAT_POLL_ERROR_MS = lowBandwidth ? 22000 : 14000;
-    const CALL_AUDIO_SEGMENT_MS = lowBandwidth ? 950 : 700;
-    const CALL_VIDEO_SEGMENT_MS = lowBandwidth ? 1700 : 1100;
-    const CALL_AUDIO_POLL_ACTIVE_MS = lowBandwidth ? 380 : 240;
-    const CALL_AUDIO_POLL_RETRY_MS = lowBandwidth ? 950 : 700;
-    const CALL_VIDEO_POLL_ACTIVE_MS = lowBandwidth ? 420 : 280;
-    const CALL_VIDEO_POLL_RETRY_MS = lowBandwidth ? 1100 : 800;
+    const CALL_AUDIO_SEGMENT_MS = 1200;
+    const CALL_VIDEO_SEGMENT_MS = lowBandwidth ? 1600 : 1300;
     let chatPollTimer = null;
     let chatPollInFlight = false;
     let currentCall = null;
@@ -1667,10 +1663,10 @@ document.addEventListener('DOMContentLoaded', function() {
                 callPlaybackQueue.push(chunk);
             });
             playNextCallChunk();
-            scheduleCallAudioPoll(CALL_AUDIO_POLL_ACTIVE_MS);
+            scheduleCallAudioPoll(450);
         } catch (error) {
             setCallLiveStatus('دریافت صدای مخاطب انجام نشد. دوباره تلاش می‌شود...');
-            scheduleCallAudioPoll(CALL_AUDIO_POLL_RETRY_MS);
+            scheduleCallAudioPoll(1200);
         } finally {
             callAudioPollInFlight = false;
         }
@@ -1700,10 +1696,10 @@ document.addEventListener('DOMContentLoaded', function() {
                 callVideoPlaybackQueue.push(chunk);
             });
             playNextCallVideoChunk();
-            scheduleCallVideoPoll(CALL_VIDEO_POLL_ACTIVE_MS);
+            scheduleCallVideoPoll(450);
         } catch (error) {
             setVideoCallStatus('دریافت تصویر مخاطب انجام نشد. دوباره تلاش می‌شود...');
-            scheduleCallVideoPoll(CALL_VIDEO_POLL_RETRY_MS);
+            scheduleCallVideoPoll(1200);
         } finally {
             callVideoPollInFlight = false;
         }
@@ -5645,19 +5641,17 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         const recorder = createMediaRecorderForStream(stream);
-        let lastChunkStartedAt = Date.now();
+        let segmentFinalized = false;
         callRecorder = recorder;
-        callRecordingChunkStartedAt = lastChunkStartedAt;
+        callRecordingChunkStartedAt = Date.now();
 
         recorder.addEventListener('dataavailable', function(event) {
-            if (!event.data || event.data.size <= 0) {
+            if (segmentFinalized || !event.data || event.data.size <= 0) {
                 return;
             }
 
-            const now = Date.now();
-            const durationMs = Math.max(1, now - lastChunkStartedAt);
-            lastChunkStartedAt = now;
-            callRecordingChunkStartedAt = now;
+            segmentFinalized = true;
+            const durationMs = Math.max(1, Date.now() - callRecordingChunkStartedAt);
             queueCallAudioChunk(event.data, durationMs);
         });
 
@@ -5666,6 +5660,19 @@ document.addEventListener('DOMContentLoaded', function() {
                 callRecorder = null;
             }
             callRecordingChunkStartedAt = 0;
+
+            if (callTalkPressActive && currentCall && currentCall.status === 'active') {
+                try {
+                    await startCallAudioSegment(stream);
+                } catch (error) {
+                    callTalkPressActive = false;
+                    isRecordingCallAudio = false;
+                    updateCallPttButtonState();
+                    window.ChatCrypto.setStatus('ادامه ضبط صدای تماس انجام نشد.', true);
+                    setCallLiveStatus('ضبط زنده صدا متوقف شد.');
+                }
+                return;
+            }
 
             isRecordingCallAudio = false;
             updateCallPttButtonState();
@@ -5679,7 +5686,17 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         }, { once: true });
 
-        recorder.start(CALL_AUDIO_SEGMENT_MS);
+        recorder.start();
+        window.setTimeout(function() {
+            if (callRecorder !== recorder || recorder.state === 'inactive') {
+                return;
+            }
+
+            try {
+                recorder.stop();
+            } catch (error) {
+            }
+        }, CALL_AUDIO_SEGMENT_MS);
     }
 
     async function beginCallTalkCapture() {
@@ -5833,20 +5850,18 @@ document.addEventListener('DOMContentLoaded', function() {
 
         const recordingSessionId = String(currentCall.sessionId || '');
         const recorder = createVideoRelayRecorderForStream(stream);
-        let lastChunkStartedAt = Date.now();
+        let segmentFinalized = false;
         videoRecorder = recorder;
-        videoRecordingChunkStartedAt = lastChunkStartedAt;
+        videoRecordingChunkStartedAt = Date.now();
         isRecordingCallVideo = true;
 
         recorder.addEventListener('dataavailable', function(event) {
-            if (!event.data || event.data.size <= 0) {
+            if (segmentFinalized || !event.data || event.data.size <= 0) {
                 return;
             }
 
-            const now = Date.now();
-            const durationMs = Math.max(1, now - lastChunkStartedAt);
-            lastChunkStartedAt = now;
-            videoRecordingChunkStartedAt = now;
+            segmentFinalized = true;
+            const durationMs = Math.max(1, Date.now() - videoRecordingChunkStartedAt);
             queueCallVideoChunk(recordingSessionId, event.data, durationMs);
         });
 
@@ -5855,6 +5870,23 @@ document.addEventListener('DOMContentLoaded', function() {
                 videoRecorder = null;
             }
             videoRecordingChunkStartedAt = 0;
+
+            if (
+                currentCall
+                && currentCall.status === 'active'
+                && callUsesVideoRelayMode(currentCall)
+                && currentCallVideoSessionId === recordingSessionId
+                && String(currentCall.sessionId || '') === recordingSessionId
+            ) {
+                try {
+                    await startCallVideoRelaySegment(stream);
+                } catch (error) {
+                    isRecordingCallVideo = false;
+                    window.ChatCrypto.setStatus('ادامه ارسال تصویر تماس انجام نشد.', true);
+                    setVideoCallStatus('ارسال تصویر زنده متوقف شد.');
+                }
+                return;
+            }
 
             isRecordingCallVideo = false;
             try {
@@ -5865,7 +5897,17 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         }, { once: true });
 
-        recorder.start(Math.min(CALL_VIDEO_SEGMENT_MS, Math.max(900, Number(window.CHAT_CALL_VIDEO_MAX_DURATION_SECONDS || 4) * 1000)));
+        recorder.start();
+        window.setTimeout(function() {
+            if (videoRecorder !== recorder || recorder.state === 'inactive') {
+                return;
+            }
+
+            try {
+                recorder.stop();
+            } catch (error) {
+            }
+        }, Math.min(CALL_VIDEO_SEGMENT_MS, Math.max(900, Number(window.CHAT_CALL_VIDEO_MAX_DURATION_SECONDS || 4) * 1000)));
     }
 
     async function startVideoRelayCapture() {
