@@ -2197,6 +2197,21 @@ function app_push_public_key() {
     return is_array($pair) ? (string) ($pair['public_key'] ?? '') : '';
 }
 
+function app_push_safe_topic($topic) {
+    $topic = trim((string) $topic);
+    if ($topic === '') {
+        return '';
+    }
+
+    $digest = hash('sha256', $topic, true);
+    $encoded = app_base64url_encode(substr($digest, 0, 24));
+    if (strlen($encoded) < 32) {
+        $encoded = str_pad($encoded, 32, '0');
+    }
+
+    return substr($encoded, 0, 32);
+}
+
 function app_push_http_version_label($value) {
     $value = (int) $value;
     $labels = [
@@ -2451,9 +2466,10 @@ function app_push_send_signal_to_subscription($subscription, $urgency = 'normal'
     }
     $headers[] = 'Content-Length: ' . strlen($body);
 
-    $topic = trim((string) $topic);
+    $originalTopic = trim((string) $topic);
+    $topic = app_push_safe_topic($originalTopic);
     if ($topic !== '') {
-        $headers[] = 'Topic: ' . preg_replace('/[^A-Za-z0-9._-]/', '-', $topic);
+        $headers[] = 'Topic: ' . $topic;
     }
 
     $ch = curl_init($subscription['endpoint']);
@@ -2501,6 +2517,7 @@ function app_push_send_signal_to_subscription($subscription, $urgency = 'normal'
             'http_version' => $httpVersion,
             'urgency' => (string) $urgency,
             'topic' => (string) $topic,
+            'topic_original' => (string) $originalTopic,
             'has_payload' => $body !== '',
             'payload_bytes' => strlen($body),
             'response_sample' => is_string($responseBody) ? substr($responseBody, 0, 200) : '',
