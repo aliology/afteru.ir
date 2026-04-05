@@ -83,6 +83,10 @@ function app_storage_file_log_path() {
     return APP_STORAGE_DIR . '/logs/storage-file-events.log';
 }
 
+function app_push_delivery_log_path() {
+    return APP_STORAGE_DIR . '/logs/push-delivery.log';
+}
+
 function app_users_file_backup_dir() {
     return APP_STORAGE_DIR . '/backup';
 }
@@ -104,6 +108,10 @@ function app_log_users_file_event($event, $details = []) {
 
 function app_log_storage_file_event($event, $details = []) {
     app_log_file_event(app_storage_file_log_path(), $event, $details);
+}
+
+function app_log_push_delivery_event($event, $details = []) {
+    app_log_file_event(app_push_delivery_log_path(), $event, $details);
 }
 
 function app_users_zip_backup_dir() {
@@ -2189,6 +2197,19 @@ function app_push_public_key() {
     return is_array($pair) ? (string) ($pair['public_key'] ?? '') : '';
 }
 
+function app_push_http_version_label($value) {
+    $value = (int) $value;
+    $labels = [
+        0 => 'none',
+        1 => '1.0',
+        2 => '1.1',
+        3 => '2',
+        30 => '3',
+    ];
+
+    return $labels[$value] ?? (string) $value;
+}
+
 function app_push_der_signature_to_jose($derSignature, $partLength = 32) {
     if (!is_string($derSignature) || strlen($derSignature) < 8) {
         return null;
@@ -2436,7 +2457,7 @@ function app_push_send_signal_to_subscription($subscription, $urgency = 'normal'
     }
 
     $ch = curl_init($subscription['endpoint']);
-    curl_setopt_array($ch, [
+    $curlOptions = [
         CURLOPT_POST => true,
         CURLOPT_POSTFIELDS => $body,
         CURLOPT_RETURNTRANSFER => true,
@@ -2445,17 +2466,48 @@ function app_push_send_signal_to_subscription($subscription, $urgency = 'normal'
         CURLOPT_HTTPHEADER => $headers,
         CURLOPT_SSL_VERIFYPEER => true,
         CURLOPT_SSL_VERIFYHOST => 2,
-    ]);
-    curl_exec($ch);
+    ];
+    if (defined('CURL_HTTP_VERSION_2TLS')) {
+        $curlOptions[CURLOPT_HTTP_VERSION] = CURL_HTTP_VERSION_2TLS;
+    } elseif (defined('CURL_HTTP_VERSION_2_0')) {
+        $curlOptions[CURLOPT_HTTP_VERSION] = CURL_HTTP_VERSION_2_0;
+    }
+
+    curl_setopt_array($ch, $curlOptions);
+    $responseBody = curl_exec($ch);
     $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    $httpVersion = app_push_http_version_label((int) curl_getinfo($ch, CURLINFO_HTTP_VERSION));
     $error = curl_error($ch);
     curl_close($ch);
 
-    return [
+    $result = [
         'ok' => in_array($status, [200, 201, 202, 204], true),
         'status' => $status,
         'error' => $error,
     ];
+
+    $hostLower = strtolower($host);
+    $shouldLogAttempt = !$result['ok']
+        || $topic === 'afteru-test'
+        || strpos($hostLower, 'push.apple.com') !== false;
+
+    if ($shouldLogAttempt) {
+        app_log_push_delivery_event('push-send', [
+            'endpoint_hash' => (string) ($subscription['endpoint_hash'] ?? ''),
+            'host' => $host,
+            'ok' => $result['ok'],
+            'status' => $status,
+            'error' => $error,
+            'http_version' => $httpVersion,
+            'urgency' => (string) $urgency,
+            'topic' => (string) $topic,
+            'has_payload' => $body !== '',
+            'payload_bytes' => strlen($body),
+            'response_sample' => is_string($responseBody) ? substr($responseBody, 0, 200) : '',
+        ]);
+    }
+
+    return $result;
 }
 
 function app_push_remove_subscription_by_hash($endpointHash) {

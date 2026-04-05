@@ -796,6 +796,9 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
 
+        var supportsRemotePush = typeof window.SiteNotifications.supportsRemotePush === 'function'
+            && window.SiteNotifications.supportsRemotePush();
+
         if (window.API_URL && typeof window.SiteNotifications.sendTestPush === 'function') {
             var pushed = false;
             try {
@@ -805,7 +808,12 @@ document.addEventListener('DOMContentLoaded', function() {
             }
 
             if (pushed) {
-                setStatus('اعلان آزمایشی از مسیر واقعی اعلان‌ها ارسال شد.', true);
+                setStatus('اعلان آزمایشی به سرویس اعلان ارسال شد. برای تست واقعی، برنامه را ببندید یا به پس‌زمینه ببرید و رسیدن اعلان را بررسی کنید.', true);
+                return;
+            }
+
+            if (supportsRemotePush) {
+                setStatus('ارسال اعلان واقعی انجام نشد. برای اینکه نتیجه اشتباه نگیریم، اعلان محلی جایگزین نمایش داده نشد. برنامه نصب‌شده را یک بار باز کنید و دوباره امتحان کنید.', false);
                 return;
             }
         }
