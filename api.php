@@ -91,6 +91,24 @@ if ($action === 'push_poll') {
     exit;
 }
 
+if ($action === 'push_ack') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        echo json_encode(['ok' => false], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    $endpointHash = strtolower(trim((string) ($_POST['endpoint_hash'] ?? '')));
+    $eventIds = json_decode((string) ($_POST['event_ids'] ?? ''), true);
+    $removed = app_push_ack_events_for_subscription($endpointHash, is_array($eventIds) ? $eventIds : []);
+    echo json_encode([
+        'ok' => true,
+        'removed' => $removed,
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
 $myEmail = require_logged_in_user_or_403();
 $users = app_users();
 app_close_session_readonly();

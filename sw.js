@@ -126,8 +126,66 @@ async function _showQueuedPushEvents() {
     }
 }
 
+async function _ackDeliveredPushEvents(eventIds) {
+    const endpointHash = await _currentPushEndpointHash();
+    if (!endpointHash || !Array.isArray(eventIds) || eventIds.length === 0) {
+        return;
+    }
+
+    const body = new URLSearchParams();
+    body.set('action', 'push_ack');
+    body.set('endpoint_hash', endpointHash);
+    body.set('event_ids', JSON.stringify(eventIds));
+
+    await fetch('/api', {
+        method: 'POST',
+        body: body,
+        cache: 'no-store',
+    });
+}
+
+async function _showPayloadPushEvents(payload) {
+    const events = Array.isArray(payload && payload.events) ? payload.events : [];
+    const deliveredIds = [];
+
+    for (const item of events) {
+        if (!item || !item.title) {
+            continue;
+        }
+
+        const eventId = String(item.id || '').trim();
+        if (eventId !== '') {
+            deliveredIds.push(eventId);
+        }
+
+        await self.registration.showNotification(String(item.title || 'اعلان جدید'), {
+            body: String(item.body || ''),
+            icon: '/icon-192.png',
+            tag: String(item.tag || eventId || 'afteru'),
+            data: { url: String(item.url || '/') },
+        });
+    }
+
+    if (deliveredIds.length > 0) {
+        await _ackDeliveredPushEvents(deliveredIds);
+    }
+}
+
 self.addEventListener('push', function(event) {
-    event.waitUntil(_showQueuedPushEvents().catch(function() {}));
+    event.waitUntil((async function() {
+        try {
+            if (event.data) {
+                const payload = event.data.json();
+                if (payload && payload.type === 'afteru-push' && Array.isArray(payload.events) && payload.events.length > 0) {
+                    await _showPayloadPushEvents(payload);
+                    return;
+                }
+            }
+        } catch (error) {
+        }
+
+        await _showQueuedPushEvents();
+    })().catch(function() {}));
 });
 
 self.addEventListener('message', function(event) {

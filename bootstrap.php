@@ -2287,7 +2287,110 @@ function app_push_create_vapid_jwt($audienceOrigin) {
     ];
 }
 
-function app_push_send_signal_to_subscription($subscription, $urgency = 'normal', $topic = '') {
+function app_push_hkdf_extract($salt, $inputKeyMaterial) {
+    return hash_hmac('sha256', (string) $inputKeyMaterial, (string) $salt, true);
+}
+
+function app_push_hkdf_expand($pseudoRandomKey, $info, $length) {
+    $length = max(0, (int) $length);
+    if ($length === 0) {
+        return '';
+    }
+
+    $currentBlock = '';
+    $output = '';
+    $counter = 1;
+    while (strlen($output) < $length) {
+        $currentBlock = hash_hmac('sha256', $currentBlock . (string) $info . chr($counter), (string) $pseudoRandomKey, true);
+        $output .= $currentBlock;
+        $counter += 1;
+    }
+
+    return substr($output, 0, $length);
+}
+
+function app_push_raw_public_key_to_pem($rawPublicKey) {
+    $rawPublicKey = (string) $rawPublicKey;
+    if (strlen($rawPublicKey) !== 65 || ord($rawPublicKey[0]) !== 0x04) {
+        return '';
+    }
+
+    $der = hex2bin('3059301306072A8648CE3D020106082A8648CE3D030107034200') . $rawPublicKey;
+    if ($der === false) {
+        return '';
+    }
+
+    return "-----BEGIN PUBLIC KEY-----\n"
+        . chunk_split(base64_encode($der), 64, "\n")
+        . "-----END PUBLIC KEY-----\n";
+}
+
+function app_push_encrypt_payload_for_subscription($subscription, $payloadJson) {
+    $subscription = app_push_normalize_subscription($subscription);
+    $payloadJson = (string) $payloadJson;
+    if ($subscription === null || $payloadJson === '') {
+        return null;
+    }
+
+    $clientPublicKey = app_base64url_decode($subscription['keys']['p256dh'] ?? '');
+    $authSecret = app_base64url_decode($subscription['keys']['auth'] ?? '');
+    if ($clientPublicKey === '' || $authSecret === '' || strlen($clientPublicKey) !== 65) {
+        return null;
+    }
+
+    $clientPublicPem = app_push_raw_public_key_to_pem($clientPublicKey);
+    if ($clientPublicPem === '') {
+        return null;
+    }
+
+    $serverKey = openssl_pkey_new([
+        'private_key_type' => OPENSSL_KEYTYPE_EC,
+        'curve_name' => 'prime256v1',
+    ]);
+    if ($serverKey === false) {
+        return null;
+    }
+
+    $serverDetails = openssl_pkey_get_details($serverKey);
+    if (
+        !is_array($serverDetails)
+        || !isset($serverDetails['ec']['x'], $serverDetails['ec']['y'])
+        || strlen((string) $serverDetails['ec']['x']) !== 32
+        || strlen((string) $serverDetails['ec']['y']) !== 32
+    ) {
+        return null;
+    }
+
+    $serverPublicKey = "\x04" . $serverDetails['ec']['x'] . $serverDetails['ec']['y'];
+    $sharedSecret = openssl_pkey_derive($clientPublicPem, $serverKey, 32);
+    if (!is_string($sharedSecret) || strlen($sharedSecret) !== 32) {
+        return null;
+    }
+
+    $keyInfo = "WebPush: info\x00" . $clientPublicKey . $serverPublicKey;
+    $inputKeyMaterial = app_push_hkdf_expand(app_push_hkdf_extract($authSecret, $sharedSecret), $keyInfo, 32);
+    $salt = random_bytes(16);
+    $contentPrk = app_push_hkdf_extract($salt, $inputKeyMaterial);
+    $contentEncryptionKey = app_push_hkdf_expand($contentPrk, "Content-Encoding: aes128gcm\x00", 16);
+    $nonce = app_push_hkdf_expand($contentPrk, "Content-Encoding: nonce\x00", 12);
+
+    $tag = '';
+    $ciphertext = openssl_encrypt($payloadJson . "\x02", 'aes-128-gcm', $contentEncryptionKey, OPENSSL_RAW_DATA, $nonce, $tag);
+    if (!is_string($ciphertext) || !is_string($tag) || strlen($tag) !== 16) {
+        return null;
+    }
+
+    $recordSize = 4096;
+    return [
+        'body' => $salt . pack('N', $recordSize) . chr(strlen($serverPublicKey)) . $serverPublicKey . $ciphertext . $tag,
+        'headers' => [
+            'Content-Encoding: aes128gcm',
+            'Content-Type: application/octet-stream',
+        ],
+    ];
+}
+
+function app_push_send_signal_to_subscription($subscription, $urgency = 'normal', $topic = '', $payloadJson = '') {
     $subscription = app_push_normalize_subscription($subscription);
     if ($subscription === null) {
         return ['ok' => false, 'status' => 0];
@@ -2314,8 +2417,20 @@ function app_push_send_signal_to_subscription($subscription, $urgency = 'normal'
         'Authorization: vapid t=' . $jwtBundle['jwt'] . ', k=' . $jwtBundle['public_key'],
         'TTL: 60',
         'Urgency: ' . preg_replace('/[^a-z]/i', '', (string) $urgency),
-        'Content-Length: 0',
     ];
+
+    $body = '';
+    $payloadJson = trim((string) $payloadJson);
+    if ($payloadJson !== '') {
+        $encryptedPayload = app_push_encrypt_payload_for_subscription($subscription, $payloadJson);
+        if (is_array($encryptedPayload)) {
+            $body = (string) ($encryptedPayload['body'] ?? '');
+            foreach ((array) ($encryptedPayload['headers'] ?? []) as $headerLine) {
+                $headers[] = (string) $headerLine;
+            }
+        }
+    }
+    $headers[] = 'Content-Length: ' . strlen($body);
 
     $topic = trim((string) $topic);
     if ($topic !== '') {
@@ -2325,7 +2440,7 @@ function app_push_send_signal_to_subscription($subscription, $urgency = 'normal'
     $ch = curl_init($subscription['endpoint']);
     curl_setopt_array($ch, [
         CURLOPT_POST => true,
-        CURLOPT_POSTFIELDS => '',
+        CURLOPT_POSTFIELDS => $body,
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_HEADER => false,
         CURLOPT_TIMEOUT => 15,
@@ -2479,6 +2594,65 @@ function app_push_pull_events_for_subscription($endpointHash) {
     return $events;
 }
 
+function app_push_ack_events_for_subscription($endpointHash, $eventIds) {
+    $endpointHash = strtolower(trim((string) $endpointHash));
+    if (!preg_match('/^[a-f0-9]{64}$/', $endpointHash)) {
+        return 0;
+    }
+
+    $eventIds = array_values(array_filter(array_map(function ($value) {
+        $value = trim((string) $value);
+        return preg_match('/^[a-f0-9]{24}$/', $value) ? $value : '';
+    }, (array) $eventIds)));
+    if (empty($eventIds)) {
+        return 0;
+    }
+
+    $queuePath = app_push_queue_path($endpointHash);
+    if ($queuePath === '' || !is_file($queuePath)) {
+        return 0;
+    }
+
+    $removed = 0;
+    json_update_file($queuePath, ['events' => []], function ($payload) use ($eventIds, &$removed) {
+        $payload = is_array($payload) ? $payload : ['events' => []];
+        $events = array_values(array_filter($payload['events'] ?? [], 'is_array'));
+        $payload['events'] = array_values(array_filter($events, function ($event) use ($eventIds, &$removed) {
+            $eventId = trim((string) ($event['id'] ?? ''));
+            if ($eventId !== '' && in_array($eventId, $eventIds, true)) {
+                $removed += 1;
+                return false;
+            }
+            return true;
+        }));
+        return $payload;
+    });
+
+    return $removed;
+}
+
+function app_push_build_signal_payload($events) {
+    $normalizedEvents = [];
+    foreach (array_slice(array_values(array_filter((array) $events, 'is_array')), -3) as $event) {
+        $normalizedEvents[] = [
+            'id' => trim((string) ($event['id'] ?? '')),
+            'title' => trim((string) ($event['title'] ?? '')),
+            'body' => trim((string) ($event['body'] ?? '')),
+            'url' => trim((string) ($event['url'] ?? '')),
+            'tag' => trim((string) ($event['tag'] ?? '')),
+        ];
+    }
+
+    if (empty($normalizedEvents)) {
+        return '';
+    }
+
+    return json_encode([
+        'type' => 'afteru-push',
+        'events' => $normalizedEvents,
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+}
+
 function app_push_dispatch_events_to_user($email, $events, $urgency = 'normal', $topic = 'afteru') {
     $email = normalize_email($email);
     $events = array_values(array_filter((array) $events, 'is_array'));
@@ -2491,13 +2665,14 @@ function app_push_dispatch_events_to_user($email, $events, $urgency = 'normal', 
         return 0;
     }
 
+    $signalPayload = app_push_build_signal_payload($events);
     $sentCount = 0;
     foreach ($subscriptions as $subscription) {
         foreach ($events as $event) {
             app_push_enqueue_event_for_subscription_hash($subscription['endpoint_hash'], $event);
         }
 
-        $result = app_push_send_signal_to_subscription($subscription, $urgency, $topic);
+        $result = app_push_send_signal_to_subscription($subscription, $urgency, $topic, $signalPayload);
         if (!empty($result['ok'])) {
             $sentCount += 1;
             continue;
