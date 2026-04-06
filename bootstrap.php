@@ -73,8 +73,6 @@ define('APP_CALL_VIDEO_MAX_DURATION_SECONDS', 4);
 define('APP_CALL_VIDEO_TTL_SECONDS', 1800);
 define('APP_EXTENDED_MEDIA_TTL_SECONDS', 259200);
 define('APP_MEDIA_EXPIRY_MARKER_OFFSET', 315360000);
-define('APP_MEDIA_UPLOAD_RESOURCE_USER_MAX_ACTIVE', 1);
-define('APP_MEDIA_UPLOAD_RESOURCE_SLOT_STALE_SECONDS', 600);
 define('APP_JSON_STORAGE_FLAGS', JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
 function app_users_file_log_path() {
@@ -1213,42 +1211,6 @@ function app_media_upload_resource_lock_path($email) {
     return APP_MEDIA_UPLOAD_RESOURCE_DIR . '/' . $userKey . '.lock';
 }
 
-function app_media_upload_resource_slot_glob($email) {
-    $userKey = app_media_upload_resource_user_key($email);
-    if ($userKey === '') {
-        return '';
-    }
-
-    return APP_MEDIA_UPLOAD_RESOURCE_DIR . '/' . $userKey . '-*.slot';
-}
-
-function app_cleanup_media_upload_resource_slots($email, $now = null) {
-    $globPattern = app_media_upload_resource_slot_glob($email);
-    if ($globPattern === '') {
-        return [];
-    }
-
-    $now = $now === null ? time() : max(0, (int) $now);
-    $activeSlots = [];
-
-    foreach (glob($globPattern) ?: [] as $path) {
-        $modifiedAt = @filemtime($path);
-        if ($modifiedAt === false) {
-            @unlink($path);
-            continue;
-        }
-
-        if (($now - $modifiedAt) > APP_MEDIA_UPLOAD_RESOURCE_SLOT_STALE_SECONDS) {
-            @unlink($path);
-            continue;
-        }
-
-        $activeSlots[] = $path;
-    }
-
-    return $activeSlots;
-}
-
 function app_acquire_media_upload_resource_slot($email) {
     $email = normalize_email($email);
     if ($email === '' || app_is_media_upload_resource_limit_exempt($email)) {
@@ -1266,33 +1228,14 @@ function app_acquire_media_upload_resource_slot($email) {
         throw new RuntimeException('بررسی محدودیت آپلود انجام نشد.');
     }
 
-    $slotPath = '';
-
     try {
         if (!flock($lockHandle, LOCK_EX)) {
             throw new RuntimeException('بررسی محدودیت آپلود انجام نشد.');
         }
-
-        $activeSlots = app_cleanup_media_upload_resource_slots($email);
-        if (count($activeSlots) >= APP_MEDIA_UPLOAD_RESOURCE_USER_MAX_ACTIVE) {
-            throw new RuntimeException('در حال حاضر یک آپلود رسانه‌ای دیگر برای این حساب در حال پردازش است. لطفاً پس از پایان آن دوباره تلاش کنید.');
-        }
-
-        $slotPath = APP_MEDIA_UPLOAD_RESOURCE_DIR . '/' . app_media_upload_resource_user_key($email) . '-' . bin2hex(random_bytes(12)) . '.slot';
-        if (@file_put_contents($slotPath, (string) time(), LOCK_EX) === false) {
-            throw new RuntimeException('ثبت محدودیت آپلود انجام نشد.');
-        }
-
-        @chmod($slotPath, 0600);
         return [
-            'path' => $slotPath,
             'lock_handle' => $lockHandle,
         ];
     } catch (Throwable $error) {
-        if ($slotPath !== '' && is_file($slotPath)) {
-            @unlink($slotPath);
-        }
-
         flock($lockHandle, LOCK_UN);
         fclose($lockHandle);
         throw $error;
@@ -1304,12 +1247,7 @@ function app_release_media_upload_resource_slot($slot) {
         return;
     }
 
-    $slotPath = (string) ($slot['path'] ?? '');
     $lockHandle = $slot['lock_handle'] ?? null;
-
-    if ($slotPath !== '' && is_file($slotPath)) {
-        @unlink($slotPath);
-    }
 
     if (is_resource($lockHandle)) {
         flock($lockHandle, LOCK_UN);
@@ -1337,6 +1275,69 @@ function app_effective_voice_ttl_seconds($email = '') {
 
 function app_effective_media_retention_hours($email = '') {
     return (int) round(app_effective_media_ttl_seconds($email) / 3600);
+}
+
+function app_media_expiration_index_path() {
+    return APP_STORAGE_DIR . '/media-expirations.json';
+}
+
+function app_media_expiration_index_entries() {
+    $entries = json_read_file(app_media_expiration_index_path(), []);
+    if (!is_array($entries)) {
+        return [];
+    }
+
+    $normalized = [];
+    foreach ($entries as $path => $expiresAt) {
+        $path = (string) $path;
+        $expiresAt = max(0, (int) $expiresAt);
+        if ($path === '' || $expiresAt <= 0) {
+            continue;
+        }
+        $normalized[$path] = $expiresAt;
+    }
+
+    return $normalized;
+}
+
+function app_store_media_expiration_index_entries($entries) {
+    $entries = is_array($entries) ? $entries : [];
+    ksort($entries, SORT_STRING);
+
+    $currentEntries = app_media_expiration_index_entries();
+    ksort($currentEntries, SORT_STRING);
+    if ($currentEntries === $entries) {
+        return;
+    }
+
+    json_write_file(app_media_expiration_index_path(), $entries);
+}
+
+function app_register_media_expiration($path, $expiresAt) {
+    $path = (string) $path;
+    $expiresAt = max(0, (int) $expiresAt);
+    if ($path === '' || $expiresAt <= 0) {
+        return;
+    }
+
+    json_update_file(app_media_expiration_index_path(), [], function ($entries) use ($path, $expiresAt) {
+        $entries = is_array($entries) ? $entries : [];
+        $entries[$path] = $expiresAt;
+        return $entries;
+    });
+}
+
+function app_unregister_media_expiration($path) {
+    $path = (string) $path;
+    if ($path === '') {
+        return;
+    }
+
+    json_update_file(app_media_expiration_index_path(), [], function ($entries) use ($path) {
+        $entries = is_array($entries) ? $entries : [];
+        unset($entries[$path]);
+        return $entries;
+    });
 }
 
 function app_media_expiry_sidecar_path($path) {
@@ -1384,10 +1385,9 @@ function app_mark_media_file_expiration($path, $expiresAt) {
         return;
     }
 
-    // Store expiry in a sidecar file so the media file's own mtime stays
-    // equal to the real upload time (fixes incorrect "last modified" dates).
-    $sidecarPath = app_media_expiry_sidecar_path($path);
-    @file_put_contents($sidecarPath, (string) $expiresAt, LOCK_EX);
+    // Keep expiry in a single shared index instead of creating one sidecar
+    // file per upload.
+    app_register_media_expiration($path, $expiresAt);
 }
 
 function app_media_file_should_be_deleted_by_cleanup($path, $defaultTtlSeconds, $now = null) {
@@ -3029,90 +3029,54 @@ function app_cleanup_expired_uploads_if_due() {
         return;
     }
 
-    foreach (glob(APP_UPLOAD_DIR . '/*.*') ?: [] as $path) {
-        if (!is_file($path) || substr($path, -4) === '.xpr') {
+    $indexedExpirations = app_media_expiration_index_entries();
+    $activeExpirations = [];
+
+    foreach ($indexedExpirations as $path => $expiresAt) {
+        if (!is_file($path)) {
             continue;
         }
 
-        if (app_media_file_should_be_deleted_by_cleanup($path, APP_IMAGE_TTL_SECONDS, $now)) {
+        if ($expiresAt <= $now) {
             @unlink(app_media_expiry_sidecar_path($path));
             @unlink($path);
-        }
-    }
-
-    foreach (glob(APP_UPLOAD_DIR . '/*.xpr') ?: [] as $sidecar) {
-        if (is_file($sidecar) && !is_file(substr($sidecar, 0, -4))) {
-            @unlink($sidecar);
-        }
-    }
-
-    foreach (glob(APP_VIDEO_DIR . '/*.*') ?: [] as $path) {
-        if (!is_file($path) || substr($path, -4) === '.xpr') {
             continue;
         }
 
-        if (app_media_file_should_be_deleted_by_cleanup($path, APP_VIDEO_TTL_SECONDS, $now)) {
-            @unlink(app_media_expiry_sidecar_path($path));
-            @unlink($path);
+        $activeExpirations[$path] = $expiresAt;
+    }
+
+    foreach ([APP_UPLOAD_DIR, APP_VIDEO_DIR, APP_VOICE_DIR, APP_PDF_DIR, APP_AUDIO_DIR] as $dir) {
+        foreach (glob($dir . '/*.*') ?: [] as $path) {
+            if (!is_file($path) || substr($path, -4) === '.xpr' || isset($activeExpirations[$path])) {
+                continue;
+            }
+
+            $legacyExpiresAt = app_media_file_explicit_expiration_timestamp($path, $now);
+            if ($legacyExpiresAt > 0) {
+                if ($legacyExpiresAt <= $now) {
+                    @unlink($path);
+                    continue;
+                }
+
+                $activeExpirations[$path] = $legacyExpiresAt;
+                continue;
+            }
+
+            $modifiedAt = @filemtime($path);
+            if ($modifiedAt !== false && $modifiedAt <= ($now - APP_EXTENDED_MEDIA_TTL_SECONDS)) {
+                @unlink($path);
+            }
+        }
+
+        foreach (glob($dir . '/*.xpr') ?: [] as $sidecar) {
+            if (is_file($sidecar)) {
+                @unlink($sidecar);
+            }
         }
     }
 
-    foreach (glob(APP_VIDEO_DIR . '/*.xpr') ?: [] as $sidecar) {
-        if (is_file($sidecar) && !is_file(substr($sidecar, 0, -4))) {
-            @unlink($sidecar);
-        }
-    }
-
-    foreach (glob(APP_VOICE_DIR . '/*.*') ?: [] as $path) {
-        if (!is_file($path) || substr($path, -4) === '.xpr') {
-            continue;
-        }
-
-        if (app_media_file_should_be_deleted_by_cleanup($path, APP_VOICE_TTL_SECONDS, $now)) {
-            @unlink(app_media_expiry_sidecar_path($path));
-            @unlink($path);
-        }
-    }
-
-    foreach (glob(APP_VOICE_DIR . '/*.xpr') ?: [] as $sidecar) {
-        if (is_file($sidecar) && !is_file(substr($sidecar, 0, -4))) {
-            @unlink($sidecar);
-        }
-    }
-
-    foreach (glob(APP_PDF_DIR . '/*.*') ?: [] as $path) {
-        if (!is_file($path) || substr($path, -4) === '.xpr') {
-            continue;
-        }
-
-        if (app_media_file_should_be_deleted_by_cleanup($path, APP_IMAGE_TTL_SECONDS, $now)) {
-            @unlink(app_media_expiry_sidecar_path($path));
-            @unlink($path);
-        }
-    }
-
-    foreach (glob(APP_PDF_DIR . '/*.xpr') ?: [] as $sidecar) {
-        if (is_file($sidecar) && !is_file(substr($sidecar, 0, -4))) {
-            @unlink($sidecar);
-        }
-    }
-
-    foreach (glob(APP_AUDIO_DIR . '/*.*') ?: [] as $path) {
-        if (!is_file($path) || substr($path, -4) === '.xpr') {
-            continue;
-        }
-
-        if (app_media_file_should_be_deleted_by_cleanup($path, APP_IMAGE_TTL_SECONDS, $now)) {
-            @unlink(app_media_expiry_sidecar_path($path));
-            @unlink($path);
-        }
-    }
-
-    foreach (glob(APP_AUDIO_DIR . '/*.xpr') ?: [] as $sidecar) {
-        if (is_file($sidecar) && !is_file(substr($sidecar, 0, -4))) {
-            @unlink($sidecar);
-        }
-    }
+    app_store_media_expiration_index_entries($activeExpirations);
 
     json_write_file($stampPath, ['last_run' => $now]);
 }
@@ -3185,6 +3149,9 @@ function app_message_image_is_visible_to($image, $readerEmail) {
 
 function app_delete_message_image_file($image) {
     $path = app_message_image_path($image);
+    if ($path !== '') {
+        app_unregister_media_expiration($path);
+    }
     if ($path !== '' && is_file($path)) {
         @unlink(app_media_expiry_sidecar_path($path));
         @unlink($path);
@@ -3277,6 +3244,9 @@ function app_message_video_is_visible_to($video, $readerEmail) {
 
 function app_delete_message_video_file($video) {
     $path = app_message_video_path($video);
+    if ($path !== '') {
+        app_unregister_media_expiration($path);
+    }
     if ($path !== '' && is_file($path)) {
         @unlink(app_media_expiry_sidecar_path($path));
         @unlink($path);
@@ -4043,6 +4013,9 @@ function app_message_voice_is_recipient($voice, $readerEmail) {
 
 function app_delete_message_voice_file($voice) {
     $path = app_message_voice_path($voice);
+    if ($path !== '') {
+        app_unregister_media_expiration($path);
+    }
     if ($path !== '' && is_file($path)) {
         @unlink(app_media_expiry_sidecar_path($path));
         @unlink($path);
@@ -4277,6 +4250,9 @@ function app_message_pdf_is_visible_to($pdf, $readerEmail) {
 
 function app_delete_message_pdf_file($pdf) {
     $path = app_message_pdf_path($pdf);
+    if ($path !== '') {
+        app_unregister_media_expiration($path);
+    }
     if ($path !== '' && is_file($path)) {
         @unlink(app_media_expiry_sidecar_path($path));
         @unlink($path);
@@ -4465,6 +4441,9 @@ function app_message_audio_is_visible_to($audio, $readerEmail) {
 
 function app_delete_message_audio_file($audio) {
     $path = app_message_audio_path($audio);
+    if ($path !== '') {
+        app_unregister_media_expiration($path);
+    }
     if ($path !== '' && is_file($path)) {
         @unlink(app_media_expiry_sidecar_path($path));
         @unlink($path);
