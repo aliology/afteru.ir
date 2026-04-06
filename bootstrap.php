@@ -1322,11 +1322,16 @@ function app_register_media_expiration($path, $expiresAt) {
         return;
     }
 
-    json_update_file(app_media_expiration_index_path(), [], function ($entries) use ($path, $expiresAt) {
-        $entries = is_array($entries) ? $entries : [];
-        $entries[$path] = $expiresAt;
-        return $entries;
-    });
+    try {
+        json_update_file(app_media_expiration_index_path(), [], function ($entries) use ($path, $expiresAt) {
+            $entries = is_array($entries) ? $entries : [];
+            $entries[$path] = $expiresAt;
+            return $entries;
+        });
+    } catch (RuntimeException $exception) {
+        // Media expiry tracking is best-effort. If storage is temporarily full,
+        // keep the upload readable instead of failing the request here.
+    }
 }
 
 function app_unregister_media_expiration($path) {
@@ -1335,11 +1340,15 @@ function app_unregister_media_expiration($path) {
         return;
     }
 
-    json_update_file(app_media_expiration_index_path(), [], function ($entries) use ($path) {
-        $entries = is_array($entries) ? $entries : [];
-        unset($entries[$path]);
-        return $entries;
-    });
+    try {
+        json_update_file(app_media_expiration_index_path(), [], function ($entries) use ($path) {
+            $entries = is_array($entries) ? $entries : [];
+            unset($entries[$path]);
+            return $entries;
+        });
+    } catch (RuntimeException $exception) {
+        // Cleanup bookkeeping should never turn read/delete paths into fatals.
+    }
 }
 
 function app_media_expiry_sidecar_path($path) {
@@ -1926,7 +1935,7 @@ function app_write_json_file_atomically($path, $encodedContents) {
             $totalBytes = strlen($encodedContents);
             $offset = 0;
             while ($offset < $totalBytes) {
-                $bytesWritten = fwrite($handle, substr($encodedContents, $offset));
+                $bytesWritten = @fwrite($handle, substr($encodedContents, $offset));
                 if ($bytesWritten === false || $bytesWritten <= 0) {
                     throw new RuntimeException('Unable to fully write JSON data.');
                 }
@@ -5396,13 +5405,17 @@ function app_touch_recent_thread_items_version($myEmail, $version = 0) {
     $nextVersion = max((int) $version, app_recent_thread_items_version_now());
     $storedVersion = 0;
 
-    json_update_file($versionPath, [], function ($payload) use ($nextVersion, &$storedVersion) {
-        $payload = is_array($payload) ? $payload : [];
-        $currentVersion = max(0, (int) ($payload['version'] ?? 0));
-        $storedVersion = max($currentVersion, $nextVersion);
-        $payload['version'] = $storedVersion;
-        return $payload;
-    });
+    try {
+        json_update_file($versionPath, [], function ($payload) use ($nextVersion, &$storedVersion) {
+            $payload = is_array($payload) ? $payload : [];
+            $currentVersion = max(0, (int) ($payload['version'] ?? 0));
+            $storedVersion = max($currentVersion, $nextVersion);
+            $payload['version'] = $storedVersion;
+            return $payload;
+        });
+    } catch (RuntimeException $exception) {
+        return app_recent_thread_items_current_version($myEmail);
+    }
 
     return $storedVersion;
 }
@@ -5454,17 +5467,21 @@ function app_update_thread_read_timestamp($myEmail, $threadKey, $nextReadTime) {
 
     $changed = false;
 
-    json_update_file($readFile, [], function ($readMap) use ($threadKey, $nextReadTime, &$changed) {
-        $readMap = is_array($readMap) ? $readMap : [];
-        $currentReadTime = max(0, (int) ($readMap[$threadKey] ?? 0));
-        if ($nextReadTime <= $currentReadTime) {
-            return $readMap;
-        }
+    try {
+        json_update_file($readFile, [], function ($readMap) use ($threadKey, $nextReadTime, &$changed) {
+            $readMap = is_array($readMap) ? $readMap : [];
+            $currentReadTime = max(0, (int) ($readMap[$threadKey] ?? 0));
+            if ($nextReadTime <= $currentReadTime) {
+                return $readMap;
+            }
 
-        $readMap[$threadKey] = $nextReadTime;
-        $changed = true;
-        return $readMap;
-    });
+            $readMap[$threadKey] = $nextReadTime;
+            $changed = true;
+            return $readMap;
+        });
+    } catch (RuntimeException $exception) {
+        return false;
+    }
 
     if ($changed) {
         app_invalidate_recent_thread_items_cache($myEmail);

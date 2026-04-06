@@ -60,6 +60,12 @@ if ($action === 'push_public_key') {
         exit;
     }
 
+    if (!function_exists('app_push_public_key')) {
+        http_response_code(503);
+        echo json_encode(['ok' => false], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
     $publicKey = app_push_public_key();
     if ($publicKey === '') {
         http_response_code(500);
@@ -82,6 +88,12 @@ if ($action === 'push_poll') {
         exit;
     }
 
+    if (!function_exists('app_push_pull_events_for_subscription')) {
+        http_response_code(503);
+        echo json_encode(['ok' => false, 'events' => []], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
     $endpointHash = strtolower(trim((string) ($_GET['endpoint_hash'] ?? '')));
     $events = app_push_pull_events_for_subscription($endpointHash);
     echo json_encode([
@@ -95,6 +107,12 @@ if ($action === 'push_ack') {
     app_send_json_headers();
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
         http_response_code(405);
+        echo json_encode(['ok' => false], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    if (!function_exists('app_push_ack_events_for_subscription')) {
+        http_response_code(503);
         echo json_encode(['ok' => false], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         exit;
     }
@@ -1793,14 +1811,18 @@ if ($action === 'send') {
                 continue;
             }
 
-            $groupEvent = app_push_group_message_event($myEmail, $participantEmail, $group, $storedMessage ?? [], $users);
+            $groupEvent = function_exists('app_push_group_message_event')
+                ? app_push_group_message_event($myEmail, $participantEmail, $group, $storedMessage ?? [], $users)
+                : null;
             if (is_array($groupEvent)) {
                 $groupPushEvents[$participantEmail] = $groupEvent;
             }
         }
 
         foreach ($groupPushEvents as $participantEmail => $groupEvent) {
-            app_push_dispatch_events_to_user($participantEmail, [$groupEvent], 'high', 'group-' . $groupId);
+            if (function_exists('app_push_dispatch_events_to_user')) {
+                app_push_dispatch_events_to_user($participantEmail, [$groupEvent], 'high', 'group-' . $groupId);
+            }
         }
 
         if (app_send_wants_json_response()) {
@@ -1957,26 +1979,34 @@ if ($action === 'send') {
     ensure_directory($recentDir);
     $otherEmail = ($myEmail === $chatPair[0]) ? $chatPair[1] : $chatPair[0];
 
-    foreach ([[$myEmail, $otherEmail], [$otherEmail, $myEmail]] as $recentPair) {
-        $recentFile = $recentDir . md5($recentPair[0]) . '.json';
-        json_update_file($recentFile, [], function ($recentChats) use ($recentPair) {
-            $recentChats = is_array($recentChats) ? $recentChats : [];
-            $recentChats = array_values(array_filter($recentChats, function ($email) use ($recentPair) {
-                return normalize_email($email) !== $recentPair[1];
-            }));
-            array_unshift($recentChats, $recentPair[1]);
+    try {
+        foreach ([[$myEmail, $otherEmail], [$otherEmail, $myEmail]] as $recentPair) {
+            $recentFile = $recentDir . md5($recentPair[0]) . '.json';
+            json_update_file($recentFile, [], function ($recentChats) use ($recentPair) {
+                $recentChats = is_array($recentChats) ? $recentChats : [];
+                $recentChats = array_values(array_filter($recentChats, function ($email) use ($recentPair) {
+                    return normalize_email($email) !== $recentPair[1];
+                }));
+                array_unshift($recentChats, $recentPair[1]);
 
-            return array_slice($recentChats, 0, 200);
-        });
+                return array_slice($recentChats, 0, 200);
+            });
+        }
+    } catch (RuntimeException $exception) {
+        // Keep delivery successful even if ancillary recent-chat ordering could not persist.
     }
 
     if (function_exists('app_invalidate_recent_thread_items_cache_for_emails')) {
         app_invalidate_recent_thread_items_cache_for_emails($chatPair);
     }
 
-    $directPushEvent = app_push_direct_message_event($myEmail, $otherEmail, $storedMessage ?? [], $users);
+    $directPushEvent = function_exists('app_push_direct_message_event')
+        ? app_push_direct_message_event($myEmail, $otherEmail, $storedMessage ?? [], $users)
+        : null;
     if (is_array($directPushEvent)) {
-        app_push_dispatch_events_to_user($otherEmail, [$directPushEvent], 'high', 'direct-' . md5($myEmail . '|' . $otherEmail));
+        if (function_exists('app_push_dispatch_events_to_user')) {
+            app_push_dispatch_events_to_user($otherEmail, [$directPushEvent], 'high', 'direct-' . md5($myEmail . '|' . $otherEmail));
+        }
     }
 
     if (app_send_wants_json_response()) {
@@ -2347,16 +2377,20 @@ if ($action === 'call_start') {
         exit;
     }
 
-    $callPushEvent = app_push_call_event(
-        $myEmail,
-        $otherEmail,
-        build_cid($chatPair[0], $chatPair[1]),
-        (string) ($createdCall['session_id'] ?? ''),
-        $mediaMode,
-        $users
-    );
+    $callPushEvent = function_exists('app_push_call_event')
+        ? app_push_call_event(
+            $myEmail,
+            $otherEmail,
+            build_cid($chatPair[0], $chatPair[1]),
+            (string) ($createdCall['session_id'] ?? ''),
+            $mediaMode,
+            $users
+        )
+        : null;
     if (is_array($callPushEvent)) {
-        app_push_dispatch_events_to_user($otherEmail, [$callPushEvent], 'high', 'call-' . (string) ($createdCall['session_id'] ?? ''));
+        if (function_exists('app_push_dispatch_events_to_user')) {
+            app_push_dispatch_events_to_user($otherEmail, [$callPushEvent], 'high', 'call-' . (string) ($createdCall['session_id'] ?? ''));
+        }
     }
 
     if (is_array($createdCall)) {
