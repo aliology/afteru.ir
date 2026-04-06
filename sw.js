@@ -75,7 +75,7 @@ self.addEventListener('fetch', function(event) {
 // ── Background notification polling ──
 // Runs while the page is hidden/minimized so notifications still arrive
 // even after Android suspends the page's JavaScript thread.
-let _bgPoll = { running: false, config: null, snapshot: {} };
+let _bgPoll = { running: false, config: null, snapshot: {}, version: 0 };
 
 async function _currentPushEndpointHash() {
     if (!self.registration || !self.registration.pushManager) {
@@ -223,6 +223,7 @@ self.addEventListener('message', function(event) {
     if (d.type === 'notification-poll-start') {
         _bgPoll.config = { apiUrl: String(d.apiUrl || '') };
         _bgPoll.snapshot = (d.snapshot && typeof d.snapshot === 'object') ? d.snapshot : {};
+        _bgPoll.version = Math.max(0, Number(d.version || 0));
         if (!_bgPoll.running) {
             // event.waitUntil keeps the SW alive for the duration of the promise
             event.waitUntil(_bgPollLoop());
@@ -246,13 +247,27 @@ async function _bgPollOnce() {
     const apiUrl = _bgPoll.config && _bgPoll.config.apiUrl;
     if (!apiUrl) return;
 
-    const res = await fetch(apiUrl + '?action=message_notifications&_=' + Date.now(), {
-        cache: 'no-store',
-        credentials: 'include',
-    });
+    const res = await fetch(
+        apiUrl
+        + '?action=message_notifications&since='
+        + encodeURIComponent(String(_bgPoll.version || 0))
+        + '&_='
+        + Date.now(),
+        {
+            cache: 'no-store',
+            credentials: 'include',
+        }
+    );
     if (!res.ok) return;
 
     const data = await res.json();
+    if (data && data.version) {
+        _bgPoll.version = Math.max(0, Number(data.version || 0));
+    }
+    if (data && data.unchanged) {
+        return;
+    }
+
     const threads = Array.isArray(data && data.threads) ? data.threads : [];
     const next = {};
 

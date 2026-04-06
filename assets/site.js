@@ -642,26 +642,44 @@ document.addEventListener('DOMContentLoaded', function() {
     const pollErrorMs = lowBandwidth ? 120000 : 90000;
     const iOSPwaHiddenPollMs = lowBandwidth ? 25000 : 15000;
     const storageKey = 'message-notification-snapshot:' + myEmail;
+    const storageVersionKey = storageKey + ':version';
     let notificationTimer = null;
     let notificationInFlight = false;
     let hasPrimedSnapshot = false;
     let snapshot = {};
+    let snapshotVersion = 0;
     let faviconLinkNode = null;
     let baseFaviconImagePromise = null;
 
-    try {
-        const savedSnapshot = window.localStorage.getItem(storageKey);
-        if (savedSnapshot) {
-            const parsedSnapshot = JSON.parse(savedSnapshot);
-            if (parsedSnapshot && typeof parsedSnapshot === 'object') {
-                snapshot = parsedSnapshot;
-                hasPrimedSnapshot = true;
+    function readPersistedSnapshotState() {
+        let nextSnapshot = {};
+        let nextVersion = 0;
+
+        try {
+            const savedSnapshot = window.localStorage.getItem(storageKey);
+            if (savedSnapshot) {
+                const parsedSnapshot = JSON.parse(savedSnapshot);
+                if (parsedSnapshot && typeof parsedSnapshot === 'object') {
+                    nextSnapshot = parsedSnapshot;
+                }
             }
+
+            nextVersion = Math.max(0, Number(window.localStorage.getItem(storageVersionKey) || 0));
+        } catch (error) {
+            nextSnapshot = {};
+            nextVersion = 0;
         }
-    } catch (error) {
-        snapshot = {};
-        hasPrimedSnapshot = false;
+
+        return {
+            snapshot: nextSnapshot,
+            version: nextVersion
+        };
     }
+
+    const persistedSnapshotState = readPersistedSnapshotState();
+    snapshot = persistedSnapshotState.snapshot;
+    snapshotVersion = persistedSnapshotState.version;
+    hasPrimedSnapshot = Object.keys(snapshot).length > 0;
 
     function ensureFaviconLinkNode() {
         if (faviconLinkNode && faviconLinkNode.parentNode) {
@@ -820,9 +838,10 @@ document.addEventListener('DOMContentLoaded', function() {
         notificationTimer = window.setTimeout(runNotificationPollCycle, Math.max(1000, Number(delay || 0)));
     }
 
-    function persistSnapshot(nextSnapshot) {
+    function persistSnapshotState(nextSnapshot, nextVersion) {
         try {
             window.localStorage.setItem(storageKey, JSON.stringify(nextSnapshot));
+            window.localStorage.setItem(storageVersionKey, String(Math.max(0, Number(nextVersion || 0))));
         } catch (error) {
         }
     }
@@ -859,10 +878,11 @@ document.addEventListener('DOMContentLoaded', function() {
         const settings = options && typeof options === 'object' ? options : {};
 
         snapshot = normalizedSnapshot;
+        snapshotVersion = Math.max(0, Number(settings.version || 0));
         hasPrimedSnapshot = true;
 
         if (!settings.skipPersist) {
-            persistSnapshot(snapshot);
+            persistSnapshotState(snapshot, snapshotVersion);
         }
 
         updateTabAttention(snapshot);
@@ -1082,21 +1102,37 @@ document.addEventListener('DOMContentLoaded', function() {
 
         notificationInFlight = true;
         try {
-            const response = await fetch(apiUrl + '?action=message_notifications&_=' + Date.now(), {
-                cache: 'no-store',
-            });
+            const response = await fetch(
+                apiUrl
+                + '?action=message_notifications&since='
+                + encodeURIComponent(String(snapshotVersion || 0))
+                + '&_='
+                + Date.now(),
+                {
+                    cache: 'no-store',
+                }
+            );
             if (!response.ok) {
                 throw new Error('message-notifications');
             }
 
             const payload = await response.json();
+            if (payload && payload.unchanged) {
+                if (payload.version) {
+                    snapshotVersion = Math.max(0, Number(payload.version || 0));
+                }
+                scheduleNotificationPoll(notificationPollInterval(false));
+                return;
+            }
+
             const nextSnapshot = normalizeThreadSnapshot(payload && payload.threads ? payload.threads : []);
+            const nextVersion = Math.max(0, Number(payload && payload.version ? payload.version : 0));
 
             if (hasPrimedSnapshot) {
                 notifyForSnapshotChanges(snapshot, nextSnapshot);
             }
 
-            applyNotificationSnapshot(nextSnapshot);
+            applyNotificationSnapshot(nextSnapshot, { version: nextVersion });
             scheduleNotificationPoll(notificationPollInterval(false));
         } catch (error) {
             scheduleNotificationPoll(notificationPollInterval(true));
@@ -1124,7 +1160,12 @@ document.addEventListener('DOMContentLoaded', function() {
                 // Page is hidden/minimized — stop page poll and hand off to the Service Worker
                 // so notifications still arrive even after Android suspends page JS.
                 if (notificationTimer) { window.clearTimeout(notificationTimer); notificationTimer = null; }
-                sendToServiceWorker({ type: 'notification-poll-start', apiUrl: apiUrl, snapshot: snapshot });
+                sendToServiceWorker({
+                    type: 'notification-poll-start',
+                    apiUrl: apiUrl,
+                    snapshot: snapshot,
+                    version: snapshotVersion
+                });
                 syncNativeBackgroundNotifications();
             }
         } else {
@@ -1136,22 +1177,15 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 
     window.addEventListener('storage', function(event) {
-        if (event.key !== storageKey) {
+        if (event.key !== storageKey && event.key !== storageVersionKey) {
             return;
         }
 
-        let nextSnapshot = {};
-        if (event.newValue) {
-            try {
-                const parsedSnapshot = JSON.parse(event.newValue);
-                if (parsedSnapshot && typeof parsedSnapshot === 'object') {
-                    nextSnapshot = parsedSnapshot;
-                }
-            } catch (error) {
-            }
-        }
-
-        applyNotificationSnapshot(nextSnapshot, { skipPersist: true });
+        const persistedState = readPersistedSnapshotState();
+        applyNotificationSnapshot(persistedState.snapshot, {
+            skipPersist: true,
+            version: persistedState.version
+        });
     });
 
     window.SiteTabAttention = {

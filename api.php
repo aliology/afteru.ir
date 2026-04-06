@@ -41,8 +41,8 @@ if (!function_exists('app_update_thread_read_timestamp')) {
             return $readMap;
         });
 
-        if ($changed && function_exists('app_clear_recent_thread_items_cache')) {
-            app_clear_recent_thread_items_cache($myEmail);
+        if ($changed && function_exists('app_invalidate_recent_thread_items_cache')) {
+            app_invalidate_recent_thread_items_cache($myEmail);
         }
 
         return $changed;
@@ -1709,8 +1709,8 @@ if ($action === 'send') {
             // even if the metadata file is currently protected from unsafe rewrites.
         }
 
-        if (function_exists('app_clear_recent_thread_items_cache_for_emails')) {
-            app_clear_recent_thread_items_cache_for_emails($participants);
+        if (function_exists('app_invalidate_recent_thread_items_cache_for_emails')) {
+            app_invalidate_recent_thread_items_cache_for_emails($participants);
         }
 
         $groupPushEvents = [];
@@ -1897,8 +1897,8 @@ if ($action === 'send') {
         });
     }
 
-    if (function_exists('app_clear_recent_thread_items_cache_for_emails')) {
-        app_clear_recent_thread_items_cache_for_emails($chatPair);
+    if (function_exists('app_invalidate_recent_thread_items_cache_for_emails')) {
+        app_invalidate_recent_thread_items_cache_for_emails($chatPair);
     }
 
     $directPushEvent = app_push_direct_message_event($myEmail, $otherEmail, $storedMessage ?? [], $users);
@@ -2076,6 +2076,14 @@ if ($action === 'edit_own_message') {
         exit('MESSAGE');
     }
 
+    if (function_exists('app_invalidate_recent_thread_items_cache_for_emails')) {
+        if ($groupId !== '') {
+            app_invalidate_recent_thread_items_cache_for_emails($participants);
+        } else {
+            app_invalidate_recent_thread_items_cache_for_emails($chatPair);
+        }
+    }
+
     exit('OK');
 }
 
@@ -2151,11 +2159,11 @@ if ($action === 'react_message') {
         exit;
     }
 
-    if (function_exists('app_clear_recent_thread_items_cache_for_emails')) {
+    if (function_exists('app_invalidate_recent_thread_items_cache_for_emails')) {
         if ($groupId !== '') {
-            app_clear_recent_thread_items_cache_for_emails(app_group_member_emails($group));
+            app_invalidate_recent_thread_items_cache_for_emails(app_group_member_emails($group));
         } else {
-            app_clear_recent_thread_items_cache_for_emails($chatPair);
+            app_invalidate_recent_thread_items_cache_for_emails($chatPair);
         }
     }
 
@@ -3147,7 +3155,24 @@ if ($action === 'message_notifications') {
         exit;
     }
 
+    $clientVersion = max(0, (int) ($_GET['since'] ?? 0));
+    $currentVersion = function_exists('app_recent_thread_items_current_version')
+        ? app_recent_thread_items_current_version($myEmail)
+        : 0;
+    if ($clientVersion > 0 && $currentVersion > 0 && $clientVersion === $currentVersion) {
+        echo json_encode([
+            'ok' => true,
+            'unchanged' => true,
+            'version' => $currentVersion,
+            'threads' => [],
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
     $threads = app_recent_thread_items_for_user($myEmail, $users);
+    if (function_exists('app_recent_thread_items_current_version')) {
+        $currentVersion = app_recent_thread_items_current_version($myEmail);
+    }
     $result = [];
 
     foreach ($threads as $thread) {
@@ -3172,6 +3197,8 @@ if ($action === 'message_notifications') {
 
     echo json_encode([
         'ok' => true,
+        'unchanged' => false,
+        'version' => $currentVersion,
         'threads' => $result,
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;

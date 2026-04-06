@@ -5320,6 +5320,64 @@ function app_recent_thread_items_cache_path($myEmail) {
     return APP_STORAGE_DIR . '/cache/recent-threads-' . md5($myEmail) . '.json';
 }
 
+function app_recent_thread_items_version_path($myEmail) {
+    $myEmail = normalize_email($myEmail);
+    if ($myEmail === '') {
+        return '';
+    }
+
+    return APP_STORAGE_DIR . '/cache/recent-threads-version-' . md5($myEmail) . '.json';
+}
+
+function app_recent_thread_items_version_now() {
+    return max(1, (int) floor(microtime(true) * 1000));
+}
+
+function app_recent_thread_items_current_version($myEmail) {
+    $versionPath = app_recent_thread_items_version_path($myEmail);
+    if ($versionPath === '' || !is_file($versionPath)) {
+        return 0;
+    }
+
+    $payload = json_read_file($versionPath, []);
+    return max(0, (int) ($payload['version'] ?? 0));
+}
+
+function app_touch_recent_thread_items_version($myEmail, $version = 0) {
+    $myEmail = normalize_email($myEmail);
+    if ($myEmail === '') {
+        return 0;
+    }
+
+    $versionPath = app_recent_thread_items_version_path($myEmail);
+    if ($versionPath === '') {
+        return 0;
+    }
+
+    $nextVersion = max((int) $version, app_recent_thread_items_version_now());
+    $storedVersion = 0;
+
+    json_update_file($versionPath, [], function ($payload) use ($nextVersion, &$storedVersion) {
+        $payload = is_array($payload) ? $payload : [];
+        $currentVersion = max(0, (int) ($payload['version'] ?? 0));
+        $storedVersion = max($currentVersion, $nextVersion);
+        $payload['version'] = $storedVersion;
+        return $payload;
+    });
+
+    return $storedVersion;
+}
+
+function app_invalidate_recent_thread_items_cache($myEmail) {
+    app_touch_recent_thread_items_version($myEmail);
+}
+
+function app_invalidate_recent_thread_items_cache_for_emails($emails) {
+    foreach (normalize_email_list($emails) as $email) {
+        app_invalidate_recent_thread_items_cache($email);
+    }
+}
+
 function app_clear_recent_thread_items_cache($myEmail) {
     $cachePath = app_recent_thread_items_cache_path($myEmail);
     if ($cachePath === '') {
@@ -5370,7 +5428,7 @@ function app_update_thread_read_timestamp($myEmail, $threadKey, $nextReadTime) {
     });
 
     if ($changed) {
-        app_clear_recent_thread_items_cache($myEmail);
+        app_invalidate_recent_thread_items_cache($myEmail);
     }
 
     return $changed;
@@ -5535,12 +5593,15 @@ function app_recent_thread_items_for_user($myEmail, $users = null, $groups = nul
     }
 
     $cachePath = app_recent_thread_items_cache_path($myEmail);
-    $cacheTtlSeconds = 120;
+    $cacheVersion = app_recent_thread_items_current_version($myEmail);
+    if ($cacheVersion <= 0) {
+        $cacheVersion = app_touch_recent_thread_items_version($myEmail);
+    }
     if ($cachePath !== '' && is_file($cachePath)) {
         $cachedPayload = json_read_file($cachePath, []);
-        $cachedFetchedAt = max(0, (int) ($cachedPayload['fetched_at'] ?? 0));
+        $cachedVersion = max(0, (int) ($cachedPayload['version'] ?? 0));
         $cachedItems = $cachedPayload['items'] ?? null;
-        if (is_array($cachedItems) && (time() - $cachedFetchedAt) < $cacheTtlSeconds) {
+        if (is_array($cachedItems) && $cachedVersion === $cacheVersion) {
             return $cachedItems;
         }
     }
@@ -5549,6 +5610,7 @@ function app_recent_thread_items_for_user($myEmail, $users = null, $groups = nul
     if ($cachePath !== '') {
         json_write_file($cachePath, [
             'fetched_at' => time(),
+            'version' => $cacheVersion,
             'items' => $items,
         ]);
     }
