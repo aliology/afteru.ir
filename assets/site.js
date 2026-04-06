@@ -1215,6 +1215,7 @@ document.addEventListener('DOMContentLoaded', function() {
     let incomingCallPollTimer = null;
     let incomingCallPollInFlight = false;
     let currentIncomingCallSessionId = '';
+    let currentIncomingCallVersion = 0;
     const apiUrl = String(window.API_URL || 'api');
 
     function createIncomingCallOverlay() {
@@ -1290,6 +1291,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const incomingStoragePrefix = 'incoming-call-sync:' + String(window.MY_EMAIL || '').trim().toLowerCase();
     const incomingLeaderKey = incomingStoragePrefix + ':leader';
     const incomingStateKey = incomingStoragePrefix + ':state';
+    const incomingVersionKey = incomingStoragePrefix + ':version';
     const incomingTabId = 'tab-' + Date.now() + '-' + Math.random().toString(36).slice(2);
 
     function readLocalJson(key) {
@@ -1316,6 +1318,9 @@ document.addEventListener('DOMContentLoaded', function() {
         } catch (error) {
         }
     }
+
+    const persistedIncomingVersion = readLocalJson(incomingVersionKey);
+    currentIncomingCallVersion = Math.max(0, Number(persistedIncomingVersion && persistedIncomingVersion.version ? persistedIncomingVersion.version : 0));
 
     function currentIncomingCallDelay(hasError) {
         if (hasError || (window.SitePerformance && window.SitePerformance.isOffline())) {
@@ -1383,6 +1388,10 @@ document.addEventListener('DOMContentLoaded', function() {
             updated_at: Date.now(),
             call: call && call.session_id ? call : null
         });
+        writeLocalJson(incomingVersionKey, {
+            updated_at: Date.now(),
+            version: currentIncomingCallVersion
+        });
     }
 
     function scheduleIncomingCallPoll(delay) {
@@ -1445,13 +1454,27 @@ document.addEventListener('DOMContentLoaded', function() {
         incomingCallPollInFlight = true;
         try {
             refreshIncomingCallLeadership();
-            const response = await fetch(apiUrl + '?action=incoming_calls&_=' + Date.now(), {
-                cache: 'no-store',
-            });
+            const response = await fetch(
+                apiUrl
+                + '?action=incoming_calls&since='
+                + encodeURIComponent(String(currentIncomingCallVersion || 0))
+                + '&_='
+                + Date.now(),
+                {
+                    cache: 'no-store',
+                }
+            );
             if (!response.ok) {
                 throw new Error('incoming-calls');
             }
             const payload = await response.json();
+            if (payload && payload.version) {
+                currentIncomingCallVersion = Math.max(0, Number(payload.version || 0));
+            }
+            if (payload && payload.unchanged) {
+                scheduleIncomingCallPoll(currentIncomingCallDelay(false));
+                return;
+            }
             const nextCall = payload && payload.call ? payload.call : null;
             setIncomingCall(nextCall);
             broadcastIncomingCallState(nextCall);
@@ -1468,6 +1491,15 @@ document.addEventListener('DOMContentLoaded', function() {
             try {
                 const payload = JSON.parse(event.newValue);
                 setIncomingCall(payload && payload.call ? payload.call : null);
+            } catch (error) {
+            }
+            return;
+        }
+
+        if (event.key === incomingVersionKey && event.newValue) {
+            try {
+                const payload = JSON.parse(event.newValue);
+                currentIncomingCallVersion = Math.max(0, Number(payload && payload.version ? payload.version : 0));
             } catch (error) {
             }
             return;

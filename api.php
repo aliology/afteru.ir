@@ -349,16 +349,94 @@ function app_call_public_payload($state) {
     ];
 }
 
+function app_incoming_call_cache_path($userEmail) {
+    $userEmail = normalize_email($userEmail);
+    if ($userEmail === '') {
+        return '';
+    }
+
+    return APP_STORAGE_DIR . '/cache/incoming-call-' . md5($userEmail) . '.json';
+}
+
+function app_build_incoming_call_payload($state, $users) {
+    if (!is_array($state)) {
+        return null;
+    }
+
+    $participants = normalize_email_list($state['participants'] ?? []);
+    $recipient = normalize_email($state['recipient'] ?? '');
+    $initiator = normalize_email($state['initiator'] ?? '');
+    if (
+        count($participants) !== 2
+        || $recipient === ''
+        || $initiator === ''
+        || ($state['status'] ?? '') !== 'ringing'
+    ) {
+        return null;
+    }
+
+    $emailMap = app_email_name_map($users);
+    return [
+        'session_id' => (string) ($state['session_id'] ?? ''),
+        'cid' => build_cid($participants[0], $participants[1]),
+        'chat_url' => app_url('chat', [
+            'cid' => build_cid($participants[0], $participants[1]),
+            'auto_answer_call' => (string) ($state['session_id'] ?? ''),
+        ]),
+        'peer_email' => $initiator,
+        'peer_name' => $emailMap[$initiator] ?? email_local_part($initiator),
+        'updated_at' => max(0, (int) ($state['updated_at'] ?? 0)),
+    ];
+}
+
+function app_store_incoming_call_cache($userEmail, $callPayload) {
+    $userEmail = normalize_email($userEmail);
+    $path = app_incoming_call_cache_path($userEmail);
+    if ($userEmail === '' || $path === '') {
+        return;
+    }
+
+    $version = max(1, (int) floor(microtime(true) * 1000));
+    $payload = [
+        'version' => $version,
+        'call' => is_array($callPayload) ? $callPayload : null,
+    ];
+
+    json_write_file($path, $payload);
+}
+
+function app_clear_incoming_call_cache($userEmail) {
+    app_store_incoming_call_cache($userEmail, null);
+}
+
+function app_read_incoming_call_cache($userEmail) {
+    $userEmail = normalize_email($userEmail);
+    $path = app_incoming_call_cache_path($userEmail);
+    if ($userEmail === '' || $path === '') {
+        return ['version' => 0, 'call' => null];
+    }
+
+    $payload = json_read_file($path, []);
+    return [
+        'version' => max(0, (int) ($payload['version'] ?? 0)),
+        'call' => is_array($payload['call'] ?? null) ? $payload['call'] : null,
+    ];
+}
+
 function app_find_incoming_call_for_user($userEmail, $users) {
     $userEmail = normalize_email($userEmail);
     if ($userEmail === '') {
         return null;
     }
 
+    $cached = app_read_incoming_call_cache($userEmail);
+    if (is_array($cached['call'] ?? null)) {
+        return $cached['call'];
+    }
+
     $callDirectory = APP_STORAGE_DIR . '/calls';
     ensure_directory($callDirectory);
     $bestCall = null;
-    $emailMap = app_email_name_map($users);
 
     foreach (glob($callDirectory . '/*.json') ?: [] as $path) {
         $rawState = json_read_file($path, []);
@@ -380,18 +458,13 @@ function app_find_incoming_call_for_user($userEmail, $users) {
             continue;
         }
 
-        $peerEmail = $state['initiator'];
-        $bestCall = [
-            'session_id' => $state['session_id'],
-            'cid' => build_cid($participants[0], $participants[1]),
-            'chat_url' => app_url('chat', [
-                'cid' => build_cid($participants[0], $participants[1]),
-                'auto_answer_call' => $state['session_id'],
-            ]),
-            'peer_email' => $peerEmail,
-            'peer_name' => $emailMap[$peerEmail] ?? email_local_part($peerEmail),
-            'updated_at' => $state['updated_at'],
-        ];
+        $bestCall = app_build_incoming_call_payload($state, $users);
+    }
+
+    if ($bestCall !== null) {
+        app_store_incoming_call_cache($userEmail, $bestCall);
+    } else {
+        app_clear_incoming_call_cache($userEmail);
     }
 
     return $bestCall;
@@ -2286,6 +2359,10 @@ if ($action === 'call_start') {
         app_push_dispatch_events_to_user($otherEmail, [$callPushEvent], 'high', 'call-' . (string) ($createdCall['session_id'] ?? ''));
     }
 
+    if (is_array($createdCall)) {
+        app_store_incoming_call_cache($otherEmail, app_build_incoming_call_payload($createdCall, $users));
+    }
+
     echo json_encode([
         'ok' => true,
         'call' => app_call_public_payload($createdCall),
@@ -2346,6 +2423,10 @@ if ($action === 'call_answer') {
         http_response_code($errorCode === 'CALL' ? 404 : 409);
         echo json_encode(['ok' => false, 'error' => $errorCode], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         exit;
+    }
+
+    if (is_array($updatedCall)) {
+        app_clear_incoming_call_cache((string) ($updatedCall['recipient'] ?? ''));
     }
 
     echo json_encode([
@@ -2419,6 +2500,7 @@ if ($action === 'call_decline' || $action === 'call_end') {
     if (is_array($updatedCall) && in_array($updatedCall['status'] ?? '', ['declined', 'ended'], true)) {
         app_call_audio_cleanup_session($sessionId);
         app_call_video_cleanup_session($sessionId);
+        app_clear_incoming_call_cache((string) ($updatedCall['recipient'] ?? ''));
     }
 
     echo json_encode([
@@ -3139,9 +3221,26 @@ if ($action === 'incoming_calls') {
         exit;
     }
 
-    $incomingCall = app_find_incoming_call_for_user($myEmail, $users);
+    $clientVersion = max(0, (int) ($_GET['since'] ?? 0));
+    $cachedIncomingCall = app_read_incoming_call_cache($myEmail);
+    if ($clientVersion > 0 && $clientVersion === (int) ($cachedIncomingCall['version'] ?? 0)) {
+        echo json_encode([
+            'ok' => true,
+            'unchanged' => true,
+            'version' => (int) ($cachedIncomingCall['version'] ?? 0),
+            'call' => null,
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    $incomingCall = is_array($cachedIncomingCall['call'] ?? null)
+        ? $cachedIncomingCall['call']
+        : app_find_incoming_call_for_user($myEmail, $users);
+    $currentVersion = app_read_incoming_call_cache($myEmail);
     echo json_encode([
         'ok' => true,
+        'unchanged' => false,
+        'version' => (int) ($currentVersion['version'] ?? 0),
         'call' => $incomingCall,
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
