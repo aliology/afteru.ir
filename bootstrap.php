@@ -3014,6 +3014,45 @@ function app_normalize_upload_token($value) {
     return $value;
 }
 
+function app_maintenance_lock_path($name) {
+    $name = preg_replace('/[^a-z0-9_-]/i', '', (string) $name);
+    if ($name === '') {
+        return '';
+    }
+
+    $directory = APP_STORAGE_DIR . '/locks';
+    ensure_directory($directory);
+    return $directory . '/' . $name . '.lock';
+}
+
+function app_acquire_maintenance_lock($name) {
+    $path = app_maintenance_lock_path($name);
+    if ($path === '') {
+        return null;
+    }
+
+    $handle = @fopen($path, 'c+');
+    if ($handle === false) {
+        return null;
+    }
+
+    if (!@flock($handle, LOCK_EX | LOCK_NB)) {
+        fclose($handle);
+        return null;
+    }
+
+    return $handle;
+}
+
+function app_release_maintenance_lock($handle) {
+    if (!is_resource($handle)) {
+        return;
+    }
+
+    @flock($handle, LOCK_UN);
+    fclose($handle);
+}
+
 function app_cleanup_expired_uploads_if_due() {
     ensure_directory(APP_UPLOAD_DIR);
     ensure_directory(APP_VIDEO_DIR);
@@ -3029,56 +3068,71 @@ function app_cleanup_expired_uploads_if_due() {
         return;
     }
 
-    $indexedExpirations = app_media_expiration_index_entries();
-    $activeExpirations = [];
-
-    foreach ($indexedExpirations as $path => $expiresAt) {
-        if (!is_file($path)) {
-            continue;
-        }
-
-        if ($expiresAt <= $now) {
-            @unlink(app_media_expiry_sidecar_path($path));
-            @unlink($path);
-            continue;
-        }
-
-        $activeExpirations[$path] = $expiresAt;
+    $lockHandle = app_acquire_maintenance_lock('upload-cleanup');
+    if (!is_resource($lockHandle)) {
+        return;
     }
 
-    foreach ([APP_UPLOAD_DIR, APP_VIDEO_DIR, APP_VOICE_DIR, APP_PDF_DIR, APP_AUDIO_DIR] as $dir) {
-        foreach (glob($dir . '/*.*') ?: [] as $path) {
-            if (!is_file($path) || substr($path, -4) === '.xpr' || isset($activeExpirations[$path])) {
+    try {
+        $stamp = json_read_file($stampPath, ['last_run' => 0]);
+        $lastRun = max(0, (int) ($stamp['last_run'] ?? 0));
+        $now = time();
+        if (($now - $lastRun) < APP_UPLOAD_CLEANUP_INTERVAL) {
+            return;
+        }
+
+        $indexedExpirations = app_media_expiration_index_entries();
+        $activeExpirations = [];
+
+        foreach ($indexedExpirations as $path => $expiresAt) {
+            if (!is_file($path)) {
                 continue;
             }
 
-            $legacyExpiresAt = app_media_file_explicit_expiration_timestamp($path, $now);
-            if ($legacyExpiresAt > 0) {
-                if ($legacyExpiresAt <= $now) {
-                    @unlink($path);
+            if ($expiresAt <= $now) {
+                @unlink(app_media_expiry_sidecar_path($path));
+                @unlink($path);
+                continue;
+            }
+
+            $activeExpirations[$path] = $expiresAt;
+        }
+
+        foreach ([APP_UPLOAD_DIR, APP_VIDEO_DIR, APP_VOICE_DIR, APP_PDF_DIR, APP_AUDIO_DIR] as $dir) {
+            foreach (glob($dir . '/*.*') ?: [] as $path) {
+                if (!is_file($path) || substr($path, -4) === '.xpr' || isset($activeExpirations[$path])) {
                     continue;
                 }
 
-                $activeExpirations[$path] = $legacyExpiresAt;
-                continue;
+                $legacyExpiresAt = app_media_file_explicit_expiration_timestamp($path, $now);
+                if ($legacyExpiresAt > 0) {
+                    if ($legacyExpiresAt <= $now) {
+                        @unlink($path);
+                        continue;
+                    }
+
+                    $activeExpirations[$path] = $legacyExpiresAt;
+                    continue;
+                }
+
+                $modifiedAt = @filemtime($path);
+                if ($modifiedAt !== false && $modifiedAt <= ($now - APP_EXTENDED_MEDIA_TTL_SECONDS)) {
+                    @unlink($path);
+                }
             }
 
-            $modifiedAt = @filemtime($path);
-            if ($modifiedAt !== false && $modifiedAt <= ($now - APP_EXTENDED_MEDIA_TTL_SECONDS)) {
-                @unlink($path);
+            foreach (glob($dir . '/*.xpr') ?: [] as $sidecar) {
+                if (is_file($sidecar)) {
+                    @unlink($sidecar);
+                }
             }
         }
 
-        foreach (glob($dir . '/*.xpr') ?: [] as $sidecar) {
-            if (is_file($sidecar)) {
-                @unlink($sidecar);
-            }
-        }
+        app_store_media_expiration_index_entries($activeExpirations);
+        json_write_file($stampPath, ['last_run' => $now]);
+    } finally {
+        app_release_maintenance_lock($lockHandle);
     }
-
-    app_store_media_expiration_index_entries($activeExpirations);
-
-    json_write_file($stampPath, ['last_run' => $now]);
 }
 
 function app_normalize_message_image($image) {

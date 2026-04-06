@@ -156,9 +156,9 @@ document.addEventListener('DOMContentLoaded', function() {
     const canUseVoiceMessages = !!window.CHAT_ENABLE_VOICE_MESSAGES;
     const canUseVoiceCalls = !isGroupChat && !!window.CHAT_ENABLE_VOICE_CALLS;
     const canUseVideoCalls = !isGroupChat && !!window.CHAT_ENABLE_VIDEO_CALLS;
-    const CHAT_POLL_ACTIVE_MS = lowBandwidth ? 5500 : 3200;
-    const CHAT_POLL_HIDDEN_MS = lowBandwidth ? 18000 : 10000;
-    const CHAT_POLL_ERROR_MS = lowBandwidth ? 22000 : 14000;
+    const CHAT_POLL_ACTIVE_MS = lowBandwidth ? 7500 : 4500;
+    const CHAT_POLL_HIDDEN_MS = lowBandwidth ? 25000 : 15000;
+    const CHAT_POLL_ERROR_MS = lowBandwidth ? 30000 : 20000;
     const CALL_AUDIO_SEGMENT_MS = 1200;
     const CALL_VIDEO_SEGMENT_MS = lowBandwidth ? 1600 : 1300;
     let chatPollTimer = null;

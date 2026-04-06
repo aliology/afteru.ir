@@ -461,19 +461,35 @@ function app_cleanup_expired_call_audio_if_due() {
         return;
     }
 
-    $ttlCutoff = $now - APP_CALL_AUDIO_TTL_SECONDS;
-    foreach (glob(APP_CALL_AUDIO_DIR . '/*') ?: [] as $path) {
-        if (!is_dir($path)) {
-            continue;
-        }
-
-        $modifiedAt = @filemtime($path);
-        if ($modifiedAt !== false && $modifiedAt <= $ttlCutoff) {
-            app_cleanup_call_media_directory($path);
-        }
+    $lockHandle = app_acquire_maintenance_lock('call-audio-cleanup');
+    if (!is_resource($lockHandle)) {
+        return;
     }
 
-    json_write_file($stampPath, ['last_run' => $now]);
+    try {
+        $stamp = json_read_file($stampPath, ['last_run' => 0]);
+        $lastRun = max(0, (int) ($stamp['last_run'] ?? 0));
+        $now = time();
+        if (($now - $lastRun) < APP_UPLOAD_CLEANUP_INTERVAL) {
+            return;
+        }
+
+        $ttlCutoff = $now - APP_CALL_AUDIO_TTL_SECONDS;
+        foreach (glob(APP_CALL_AUDIO_DIR . '/*') ?: [] as $path) {
+            if (!is_dir($path)) {
+                continue;
+            }
+
+            $modifiedAt = @filemtime($path);
+            if ($modifiedAt !== false && $modifiedAt <= $ttlCutoff) {
+                app_cleanup_call_media_directory($path);
+            }
+        }
+
+        json_write_file($stampPath, ['last_run' => $now]);
+    } finally {
+        app_release_maintenance_lock($lockHandle);
+    }
 }
 
 function app_call_audio_store_chunk($file, $sessionId, $senderEmail, $durationMs) {
@@ -669,19 +685,51 @@ function app_cleanup_expired_call_video_if_due() {
         return;
     }
 
-    $ttlCutoff = $now - APP_CALL_VIDEO_TTL_SECONDS;
-    foreach (glob(APP_CALL_VIDEO_DIR . '/*') ?: [] as $path) {
-        if (!is_dir($path)) {
-            continue;
-        }
-
-        $modifiedAt = @filemtime($path);
-        if ($modifiedAt !== false && $modifiedAt <= $ttlCutoff) {
-            app_cleanup_call_media_directory($path);
-        }
+    $lockHandle = app_acquire_maintenance_lock('call-video-cleanup');
+    if (!is_resource($lockHandle)) {
+        return;
     }
 
-    json_write_file($stampPath, ['last_run' => $now]);
+    try {
+        $stamp = json_read_file($stampPath, ['last_run' => 0]);
+        $lastRun = max(0, (int) ($stamp['last_run'] ?? 0));
+        $now = time();
+        if (($now - $lastRun) < APP_UPLOAD_CLEANUP_INTERVAL) {
+            return;
+        }
+
+        $ttlCutoff = $now - APP_CALL_VIDEO_TTL_SECONDS;
+        foreach (glob(APP_CALL_VIDEO_DIR . '/*') ?: [] as $path) {
+            if (!is_dir($path)) {
+                continue;
+            }
+
+            $modifiedAt = @filemtime($path);
+            if ($modifiedAt !== false && $modifiedAt <= $ttlCutoff) {
+                app_cleanup_call_media_directory($path);
+            }
+        }
+
+        json_write_file($stampPath, ['last_run' => $now]);
+    } finally {
+        app_release_maintenance_lock($lockHandle);
+    }
+}
+
+function app_message_poll_file_has_updates($path, $lastTime) {
+    $path = (string) $path;
+    $lastTime = max(0, (int) $lastTime);
+    if ($path === '' || $lastTime <= 0 || !is_file($path)) {
+        return true;
+    }
+
+    clearstatcache(false, $path);
+    $modifiedAt = @filemtime($path);
+    if ($modifiedAt === false) {
+        return true;
+    }
+
+    return $modifiedAt > $lastTime;
 }
 
 function app_call_video_store_chunk($file, $sessionId, $senderEmail, $durationMs) {
@@ -2788,7 +2836,21 @@ if ($action === 'fetch') {
         }
 
         $lastTime = isset($_GET['last']) ? max(0, (int) $_GET['last']) : 0;
-        $messages = json_read_file(app_group_storage_path($groupId), []);
+        $messagePath = app_group_storage_path($groupId);
+        if ($lastTime > 0 && !app_message_poll_file_has_updates($messagePath, $lastTime)) {
+            if ($includeMeta) {
+                echo json_encode([
+                    'ok' => true,
+                    'messages' => [],
+                ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                exit;
+            }
+
+            echo json_encode([], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            exit;
+        }
+
+        $messages = json_read_file($messagePath, []);
 
         // On the initial page load (last=0) only deliver the most recent 150 messages.
         // Subsequent incremental polls (last > 0) return only new messages, which are
@@ -2890,6 +2952,27 @@ if ($action === 'fetch') {
 
     $lastTime = isset($_GET['last']) ? max(0, (int) $_GET['last']) : 0;
     $filename = conversation_storage_path($chatPair[0], $chatPair[1]);
+    $threadKey = direct_thread_read_key($chatPair[0], $chatPair[1]);
+    $otherEmail = $myEmail === $chatPair[0] ? $chatPair[1] : $chatPair[0];
+    $peerReadFile = APP_STORAGE_DIR . '/read/' . md5($otherEmail) . '.json';
+    $peerReadMap = json_read_file($peerReadFile, []);
+    $peerLastRead = max(0, (int) ($peerReadMap[$threadKey] ?? 0));
+
+    if ($lastTime > 0 && !app_message_poll_file_has_updates($filename, $lastTime)) {
+        if ($includeMeta) {
+            echo json_encode([
+                'ok' => true,
+                'messages' => [],
+                'peer_last_read' => $peerLastRead,
+                'current_call' => app_call_public_payload(app_read_call_state($chatPair)),
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            exit;
+        }
+
+        echo json_encode([], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
     $messages = json_read_file($filename, []);
 
     // On the initial page load (last=0) only deliver the most recent 150 messages.
@@ -2900,12 +2983,7 @@ if ($action === 'fetch') {
         $messages = array_slice($messages, -150);
     }
 
-    $threadKey = direct_thread_read_key($chatPair[0], $chatPair[1]);
     $visibility = app_chat_visibility_for_thread($myEmail, $threadKey);
-    $otherEmail = $myEmail === $chatPair[0] ? $chatPair[1] : $chatPair[0];
-    $peerReadFile = APP_STORAGE_DIR . '/read/' . md5($otherEmail) . '.json';
-    $peerReadMap = json_read_file($peerReadFile, []);
-    $peerLastRead = max(0, (int) ($peerReadMap[$threadKey] ?? 0));
     $result = [];
     $serverKey = null;
     $voiceSeenMessageIds = [];
