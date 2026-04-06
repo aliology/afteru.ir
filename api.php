@@ -1210,8 +1210,7 @@ if ($action === 'image') {
         // when scrolling through a conversation multiple times.
         header('Cache-Control: private, max-age=43200');
         header('Cross-Origin-Resource-Policy: same-origin');
-        header('Content-Disposition: ' . ($downloadRequested ? 'attachment' : 'inline') . '; filename="' . $downloadName . '"');
-        header("Content-Disposition: " . ($downloadRequested ? 'attachment' : 'inline') . "; filename*=UTF-8''" . rawurlencode($downloadName));
+        header('Content-Disposition: ' . ($downloadRequested ? 'attachment' : 'inline') . '; filename="' . $downloadName . '"; filename*=UTF-8\'\'' . rawurlencode($downloadName));
     }
     readfile($path);
     exit;
@@ -1282,8 +1281,7 @@ if ($action === 'video') {
         header('Content-Length: ' . filesize($path));
         header('Cache-Control: private, max-age=43200');
         header('Cross-Origin-Resource-Policy: same-origin');
-        header('Content-Disposition: ' . ($downloadRequested ? 'attachment' : 'inline') . '; filename="' . $downloadName . '"');
-        header("Content-Disposition: " . ($downloadRequested ? 'attachment' : 'inline') . "; filename*=UTF-8''" . rawurlencode($downloadName));
+        header('Content-Disposition: ' . ($downloadRequested ? 'attachment' : 'inline') . '; filename="' . $downloadName . '"; filename*=UTF-8\'\'' . rawurlencode($downloadName));
     }
     readfile($path);
     exit;
@@ -1355,8 +1353,78 @@ if ($action === 'pdf') {
         header('Cache-Control: private, max-age=43200');
         header('Cross-Origin-Resource-Policy: same-origin');
         // Always attachment — PDFs should download, not open inline
-        header('Content-Disposition: attachment; filename="' . $downloadName . '"');
-        header("Content-Disposition: attachment; filename*=UTF-8''" . rawurlencode($downloadName));
+        header('Content-Disposition: attachment; filename="' . $downloadName . '"; filename*=UTF-8\'\'' . rawurlencode($downloadName));
+    }
+    readfile($path);
+    exit;
+}
+
+if ($action === 'audio') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        http_response_code(405);
+        exit('METHOD');
+    }
+
+    $messageId = normalize_message_id($_GET['mid'] ?? '');
+    if ($messageId === '') {
+        http_response_code(400);
+        exit('MESSAGE');
+    }
+    $groupId = normalize_group_id($_GET['gid'] ?? '');
+    $downloadRequested = ($_GET['download'] ?? '') === '1';
+
+    if ($groupId !== '') {
+        $group = app_group_record($groupId);
+        if (!is_array($group) || !app_group_has_member($group, $myEmail)) {
+            http_response_code(403);
+            exit('DENIED');
+        }
+
+        $messageRow = app_find_message_row_by_id(json_read_file(app_group_storage_path($groupId), []), $messageId);
+        $audio = is_array($messageRow) ? app_normalize_message_audio($messageRow['audio'] ?? null) : null;
+        if ($audio === null || !app_message_audio_is_available($audio, $myEmail)) {
+            http_response_code(404);
+            exit('AUDIO');
+        }
+    } else {
+        $chatPair = normalize_chat_pair_from_cid($_GET['cid'] ?? '');
+        if ($chatPair === null || !in_array($myEmail, $chatPair, true)) {
+            http_response_code(403);
+            exit('DENIED');
+        }
+
+        if (!app_direct_chat_is_accessible($chatPair, $users)) {
+            http_response_code(404);
+            exit('CHAT');
+        }
+
+        $messageRow = app_find_message_row_by_id(json_read_file(conversation_storage_path($chatPair[0], $chatPair[1]), []), $messageId);
+        $audio = is_array($messageRow) ? app_normalize_message_audio($messageRow['audio'] ?? null) : null;
+        if ($audio === null || !app_message_audio_is_available($audio, $myEmail)) {
+            http_response_code(404);
+            exit('AUDIO');
+        }
+    }
+
+    $path = app_message_audio_path($audio);
+    if ($path === '' || !is_file($path)) {
+        http_response_code(404);
+        exit('AUDIO');
+    }
+
+    app_send_security_headers();
+    app_send_no_cache_headers();
+    if (!headers_sent()) {
+        $downloadName = app_message_audio_download_name($audio);
+        $requestedName = trim((string) ($_GET['name'] ?? ''));
+        if ($requestedName !== '' && preg_match('/^[a-z0-9._\- ]+\.mp3$/i', $requestedName) === 1) {
+            $downloadName = $requestedName;
+        }
+        header('Content-Type: ' . $audio['mime']);
+        header('Content-Length: ' . filesize($path));
+        header('Cache-Control: private, max-age=43200');
+        header('Cross-Origin-Resource-Policy: same-origin');
+        header('Content-Disposition: ' . ($downloadRequested ? 'attachment' : 'inline') . '; filename="' . $downloadName . '"; filename*=UTF-8\'\'' . rawurlencode($downloadName));
     }
     readfile($path);
     exit;
@@ -1492,6 +1560,16 @@ if ($action === 'send') {
             }
         }
 
+        $audio = null;
+        if (isset($_FILES['audio']) && (int) ($_FILES['audio']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            try {
+                $audio = app_store_uploaded_audio($_FILES['audio'], $participants, $myEmail);
+            } catch (RuntimeException $exception) {
+                http_response_code(400);
+                exit($exception->getMessage());
+            }
+        }
+
         $voice = null;
         if (isset($_FILES['voice']) && (int) ($_FILES['voice']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
             try {
@@ -1508,12 +1586,12 @@ if ($action === 'send') {
             }
         }
 
-        if ($voice !== null && ($payload !== null || $legacyMessage !== null || $image !== null || $video !== null)) {
+        if ($voice !== null && ($payload !== null || $legacyMessage !== null || $image !== null || $video !== null || $pdf !== null || $audio !== null)) {
             http_response_code(400);
-            exit('پیام صوتی باید بدون متن، تصویر یا ویدیو ارسال شود.');
+            exit('پیام صوتی باید بدون متن یا فایل دیگر ارسال شود.');
         }
 
-        if ($payload === null && $legacyMessage === null && $image === null && $video === null && $voice === null) {
+        if ($payload === null && $legacyMessage === null && $image === null && $video === null && $voice === null && $pdf === null && $audio === null) {
             http_response_code(400);
             exit('PAYLOAD');
         }
@@ -1524,7 +1602,7 @@ if ($action === 'send') {
         $filename = app_group_storage_path($groupId);
         $existingMessages = json_read_file($filename, []);
         $replyToId = app_resolve_reply_to_message_id($existingMessages, $_POST['reply_to_id'] ?? '');
-        json_update_file($filename, [], function ($messages) use ($myEmail, $payload, $legacyMessage, $image, $video, $pdf, $voice, $timestamp, $messageId, $replyToId, &$storedMessage) {
+        json_update_file($filename, [], function ($messages) use ($myEmail, $payload, $legacyMessage, $image, $video, $pdf, $audio, $voice, $timestamp, $messageId, $replyToId, &$storedMessage) {
             $messages = is_array($messages) ? $messages : [];
             if ($payload !== null) {
                 $storedMessage = [
@@ -1540,6 +1618,7 @@ if ($action === 'send') {
                     'video' => $video,
                     'voice' => $voice,
                     'pdf' => $pdf,
+                    'audio' => $audio,
                 ];
             } else {
                 $storedMessage = [
@@ -1553,6 +1632,7 @@ if ($action === 'send') {
                     'video' => $video,
                     'voice' => $voice,
                     'pdf' => $pdf,
+                    'audio' => $audio,
                 ];
             }
 
@@ -1671,6 +1751,16 @@ if ($action === 'send') {
         }
     }
 
+    $audio = null;
+    if (isset($_FILES['audio']) && (int) ($_FILES['audio']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+        try {
+            $audio = app_store_uploaded_audio($_FILES['audio'], $chatPair, $myEmail);
+        } catch (RuntimeException $exception) {
+            http_response_code(400);
+            exit($exception->getMessage());
+        }
+    }
+
     $voice = null;
     if (isset($_FILES['voice']) && (int) ($_FILES['voice']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
         try {
@@ -1687,12 +1777,12 @@ if ($action === 'send') {
         }
     }
 
-    if ($voice !== null && ($payload !== null || $legacyMessage !== null || $image !== null || $video !== null)) {
+    if ($voice !== null && ($payload !== null || $legacyMessage !== null || $image !== null || $video !== null || $pdf !== null || $audio !== null)) {
         http_response_code(400);
-        exit('پیام صوتی باید بدون متن، تصویر یا ویدیو ارسال شود.');
+        exit('پیام صوتی باید بدون متن یا فایل دیگر ارسال شود.');
     }
 
-    if ($payload === null && $legacyMessage === null && $image === null && $video === null && $voice === null) {
+    if ($payload === null && $legacyMessage === null && $image === null && $video === null && $voice === null && $pdf === null && $audio === null) {
         http_response_code(400);
         exit('PAYLOAD');
     }
@@ -1703,7 +1793,7 @@ if ($action === 'send') {
     $filename = conversation_storage_path($chatPair[0], $chatPair[1]);
     $existingMessages = json_read_file($filename, []);
     $replyToId = app_resolve_reply_to_message_id($existingMessages, $_POST['reply_to_id'] ?? '');
-    json_update_file($filename, [], function ($messages) use ($myEmail, $payload, $legacyMessage, $image, $video, $pdf, $voice, $timestamp, $messageId, $replyToId, &$storedMessage) {
+    json_update_file($filename, [], function ($messages) use ($myEmail, $payload, $legacyMessage, $image, $video, $pdf, $audio, $voice, $timestamp, $messageId, $replyToId, &$storedMessage) {
         $messages = is_array($messages) ? $messages : [];
         if ($payload !== null) {
             $storedMessage = [
@@ -1719,6 +1809,7 @@ if ($action === 'send') {
                 'video' => $video,
                 'voice' => $voice,
                 'pdf' => $pdf,
+                'audio' => $audio,
             ];
         } else {
             $storedMessage = [
@@ -1732,6 +1823,7 @@ if ($action === 'send') {
                 'video' => $video,
                 'voice' => $voice,
                 'pdf' => $pdf,
+                'audio' => $audio,
             ];
         }
 

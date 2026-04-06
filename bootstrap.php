@@ -24,7 +24,9 @@ define('APP_MEDIA_UPLOAD_RESOURCE_DIR', APP_STORAGE_DIR . '/media-upload-slots')
 define('APP_UPLOAD_DIR', APP_STORAGE_DIR . '/uploads');
 define('APP_VIDEO_DIR', APP_STORAGE_DIR . '/videos');
 define('APP_PDF_DIR', APP_STORAGE_DIR . '/pdfs');
+define('APP_AUDIO_DIR', APP_STORAGE_DIR . '/audios');
 define('APP_PDF_UPLOAD_MAX_BYTES', 20971520); // 20 MB
+define('APP_AUDIO_UPLOAD_MAX_BYTES', 20971520); // 20 MB
 define('APP_PROFILE_IMAGE_DIR', APP_STORAGE_DIR . '/profiles');
 define('APP_GROUP_IMAGE_DIR', APP_STORAGE_DIR . '/group-profiles');
 define('APP_SITE_NOTICE_ADMIN_AVATAR_FILE', '4e2f08166937d9e2ae7afc9c34ac1174.jpg');
@@ -72,7 +74,7 @@ define('APP_CALL_VIDEO_TTL_SECONDS', 1800);
 define('APP_EXTENDED_MEDIA_TTL_SECONDS', 259200);
 define('APP_MEDIA_EXPIRY_MARKER_OFFSET', 315360000);
 define('APP_MEDIA_UPLOAD_RESOURCE_USER_MAX_ACTIVE', 1);
-define('APP_MEDIA_UPLOAD_RESOURCE_SLOT_STALE_SECONDS', 3600);
+define('APP_MEDIA_UPLOAD_RESOURCE_SLOT_STALE_SECONDS', 600);
 define('APP_JSON_STORAGE_FLAGS', JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
 function app_users_file_log_path() {
@@ -2842,6 +2844,19 @@ function app_allowed_image_upload_types() {
     ];
 }
 
+function app_browser_safe_image_upload_types() {
+    return [
+        'image/jpeg',
+        'image/png',
+        'image/webp',
+        'image/gif',
+    ];
+}
+
+function app_is_browser_safe_image_upload_type($mime) {
+    return in_array(strtolower(trim((string) $mime)), app_browser_safe_image_upload_types(), true);
+}
+
 function app_allowed_video_upload_types() {
     return [
         'video/mp4' => 'mp4',
@@ -2857,6 +2872,13 @@ function app_allowed_video_upload_types() {
         'video/x-ms-wmv' => 'wmv',
         'video/mpeg' => 'mpeg',
         'video/mp2t' => 'ts',
+    ];
+}
+
+function app_allowed_audio_upload_types() {
+    return [
+        'audio/mpeg' => 'mp3',
+        'audio/mp3' => 'mp3',
     ];
 }
 
@@ -2997,6 +3019,7 @@ function app_cleanup_expired_uploads_if_due() {
     ensure_directory(APP_VIDEO_DIR);
     ensure_directory(APP_VOICE_DIR);
     ensure_directory(APP_PDF_DIR);
+    ensure_directory(APP_AUDIO_DIR);
 
     $stampPath = app_upload_cleanup_stamp_path();
     $stamp = json_read_file($stampPath, ['last_run' => 0]);
@@ -3069,6 +3092,23 @@ function app_cleanup_expired_uploads_if_due() {
     }
 
     foreach (glob(APP_PDF_DIR . '/*.xpr') ?: [] as $sidecar) {
+        if (is_file($sidecar) && !is_file(substr($sidecar, 0, -4))) {
+            @unlink($sidecar);
+        }
+    }
+
+    foreach (glob(APP_AUDIO_DIR . '/*.*') ?: [] as $path) {
+        if (!is_file($path) || substr($path, -4) === '.xpr') {
+            continue;
+        }
+
+        if (app_media_file_should_be_deleted_by_cleanup($path, APP_IMAGE_TTL_SECONDS, $now)) {
+            @unlink(app_media_expiry_sidecar_path($path));
+            @unlink($path);
+        }
+    }
+
+    foreach (glob(APP_AUDIO_DIR . '/*.xpr') ?: [] as $sidecar) {
         if (is_file($sidecar) && !is_file(substr($sidecar, 0, -4))) {
             @unlink($sidecar);
         }
@@ -3734,6 +3774,10 @@ function app_store_uploaded_image($file, $readers, $uploaderEmail = '') {
         throw new RuntimeException('فرمت تصویر پشتیبانی نمی‌شود.');
     }
 
+    if (!app_is_browser_safe_image_upload_type($mime) && !app_can_process_image_with_gd($mime, $tmpName)) {
+        throw new RuntimeException('این فرمت تصویر در بیشتر دستگاه‌ها به‌درستی نمایش داده نمی‌شود. لطفاً تصویر را به JPG، PNG یا WebP تبدیل کرده و دوباره ارسال کنید.');
+    }
+
     $resourceSlot = app_acquire_media_upload_resource_slot($uploaderEmail);
 
     try {
@@ -4342,6 +4386,180 @@ function app_store_uploaded_pdf($file, $readers, $uploaderEmail = '') {
     }
 }
 
+function app_normalize_message_audio($audio) {
+    if (!is_array($audio)) {
+        return null;
+    }
+
+    $allowedTypes = app_allowed_audio_upload_types();
+    $token = app_normalize_upload_token($audio['token'] ?? '');
+    $mime = strtolower(trim((string) ($audio['mime'] ?? '')));
+    $ext = strtolower(trim((string) ($audio['ext'] ?? '')));
+    $size = max(0, (int) ($audio['size'] ?? 0));
+    $uploadedAt = max(0, (int) ($audio['uploaded_at'] ?? 0));
+    $expiresAt = max(0, (int) ($audio['expires_at'] ?? 0));
+    $readers = normalize_email_list($audio['readers'] ?? []);
+    $name = trim((string) ($audio['name'] ?? ''));
+
+    if (
+        $token === '' ||
+        !isset($allowedTypes[$mime]) ||
+        $allowedTypes[$mime] !== $ext ||
+        $size <= 0 ||
+        $size > APP_AUDIO_UPLOAD_MAX_BYTES ||
+        $uploadedAt <= 0 ||
+        $expiresAt <= $uploadedAt ||
+        empty($readers)
+    ) {
+        return null;
+    }
+
+    return [
+        'token' => $token,
+        'mime' => $mime,
+        'ext' => $ext,
+        'size' => $size,
+        'name' => $name,
+        'uploaded_at' => $uploadedAt,
+        'expires_at' => $expiresAt,
+        'readers' => $readers,
+    ];
+}
+
+function app_message_audio_path($audio) {
+    $audio = app_normalize_message_audio($audio);
+    if ($audio === null) {
+        return '';
+    }
+
+    return APP_AUDIO_DIR . '/' . $audio['token'] . '.mp3';
+}
+
+function app_message_audio_download_name($audio) {
+    $audio = app_normalize_message_audio($audio);
+    if ($audio === null) {
+        return '';
+    }
+
+    $name = trim($audio['name'] ?? '');
+    if ($name !== '' && preg_match('/^[\w\s\-\.()]+$/u', $name) === 1 && mb_strlen($name) <= 100) {
+        $safe = preg_replace('/[^\w\s\-\.()]/u', '', $name);
+        if (!preg_match('/\.mp3$/i', $safe)) {
+            $safe .= '.mp3';
+        }
+        return $safe;
+    }
+
+    return substr($audio['token'], 0, 8) . '.mp3';
+}
+
+function app_message_audio_is_visible_to($audio, $readerEmail) {
+    $audio = app_normalize_message_audio($audio);
+    $readerEmail = normalize_email($readerEmail);
+    if ($audio === null || $readerEmail === '') {
+        return false;
+    }
+
+    return in_array($readerEmail, $audio['readers'], true);
+}
+
+function app_delete_message_audio_file($audio) {
+    $path = app_message_audio_path($audio);
+    if ($path !== '' && is_file($path)) {
+        @unlink(app_media_expiry_sidecar_path($path));
+        @unlink($path);
+    }
+}
+
+function app_message_audio_is_available($audio, $readerEmail = '') {
+    $audio = app_normalize_message_audio($audio);
+    if ($audio === null) {
+        return false;
+    }
+
+    if ($readerEmail !== '' && !app_message_audio_is_visible_to($audio, $readerEmail)) {
+        return false;
+    }
+
+    if ($audio['expires_at'] <= time()) {
+        app_delete_message_audio_file($audio);
+        return false;
+    }
+
+    return is_file(app_message_audio_path($audio));
+}
+
+function app_store_uploaded_audio($file, $readers, $uploaderEmail = '') {
+    $readers = normalize_email_list($readers);
+    if (!is_array($file) || empty($readers)) {
+        return null;
+    }
+
+    $error = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+    if ($error === UPLOAD_ERR_NO_FILE) {
+        return null;
+    }
+
+    if ($error !== UPLOAD_ERR_OK) {
+        throw new RuntimeException('آپلود فایل MP3 انجام نشد.');
+    }
+
+    $maxBytes = APP_AUDIO_UPLOAD_MAX_BYTES;
+    $size = max(0, (int) ($file['size'] ?? 0));
+    if ($size <= 0 || $size > $maxBytes) {
+        throw new RuntimeException('حجم فایل MP3 بیشتر از حد مجاز است. حداکثر ' . app_format_upload_limit_label($maxBytes) . '.');
+    }
+
+    $tmpName = (string) ($file['tmp_name'] ?? '');
+    if ($tmpName === '' || !is_uploaded_file($tmpName)) {
+        throw new RuntimeException('فایل MP3 معتبر نیست.');
+    }
+
+    $allowedTypes = app_allowed_audio_upload_types();
+    $mime = app_resolve_uploaded_mime($file, $allowedTypes);
+    if ($mime === '') {
+        throw new RuntimeException('فرمت فایل پشتیبانی نمی‌شود. فقط فایل MP3 مجاز است.');
+    }
+
+    $originalName = trim(basename((string) ($file['name'] ?? '')));
+    $resourceSlot = app_acquire_media_upload_resource_slot($uploaderEmail);
+
+    try {
+        ensure_directory(APP_AUDIO_DIR);
+        $token = bin2hex(random_bytes(16));
+        $path = APP_AUDIO_DIR . '/' . $token . '.mp3';
+
+        if (!move_uploaded_file($tmpName, $path)) {
+            throw new RuntimeException('ذخیره فایل MP3 انجام نشد.');
+        }
+
+        @chmod($path, 0600);
+
+        $storedSize = @filesize($path);
+        if ($storedSize === false || $storedSize <= 0 || $storedSize > $maxBytes) {
+            @unlink($path);
+            throw new RuntimeException('ذخیره فایل MP3 انجام نشد.');
+        }
+
+        $uploadedAt = time();
+        $expiresAt = $uploadedAt + app_effective_media_ttl_seconds($uploaderEmail);
+        app_mark_media_file_expiration($path, $expiresAt);
+
+        return [
+            'token' => $token,
+            'mime' => $mime,
+            'ext' => 'mp3',
+            'size' => (int) $storedSize,
+            'name' => $originalName,
+            'uploaded_at' => $uploadedAt,
+            'expires_at' => $expiresAt,
+            'readers' => $readers,
+        ];
+    } finally {
+        app_release_media_upload_resource_slot($resourceSlot);
+    }
+}
+
 function normalize_chat_pair_from_cid($cid) {
     $decoded = base64_decode((string) $cid, true);
     if ($decoded === false) {
@@ -4576,7 +4794,7 @@ function app_extract_message_participants($messageRow) {
         }
     }
 
-    foreach (['image', 'video', 'voice'] as $attachmentKey) {
+    foreach (['image', 'video', 'voice', 'pdf', 'audio'] as $attachmentKey) {
         $attachment = $messageRow[$attachmentKey] ?? null;
         if (!is_array($attachment)) {
             continue;
@@ -4965,6 +5183,16 @@ function app_message_notification_preview($messageRow, $readerEmail) {
     $video = app_normalize_message_video($messageRow['video'] ?? null);
     if ($video !== null && app_message_video_is_visible_to($video, $readerEmail)) {
         return 'ویدیو';
+    }
+
+    $pdf = app_normalize_message_pdf($messageRow['pdf'] ?? null);
+    if ($pdf !== null && app_message_pdf_is_visible_to($pdf, $readerEmail)) {
+        return 'PDF';
+    }
+
+    $audio = app_normalize_message_audio($messageRow['audio'] ?? null);
+    if ($audio !== null && app_message_audio_is_visible_to($audio, $readerEmail)) {
+        return 'فایل صوتی';
     }
 
     $voice = app_normalize_message_voice($messageRow['voice'] ?? null);
@@ -5516,6 +5744,8 @@ function app_delete_direct_chats_for_user($email, $users = null) {
         app_delete_images_from_messages($messages);
         app_delete_videos_from_messages($messages);
         app_delete_voices_from_messages($messages);
+        app_delete_pdfs_from_messages($messages);
+        app_delete_audios_from_messages($messages);
         @unlink($path);
     }
 }
@@ -5550,6 +5780,8 @@ function app_delete_or_rewrite_groups_for_user($email) {
                 app_delete_message_image_file($messageRow['image'] ?? null);
                 app_delete_message_video_file($messageRow['video'] ?? null);
                 app_delete_message_voice_file($messageRow['voice'] ?? null);
+                app_delete_message_pdf_file($messageRow['pdf'] ?? null);
+                app_delete_message_audio_file($messageRow['audio'] ?? null);
                 continue;
             }
             $keptMessages[] = $messageRow;
@@ -5566,6 +5798,8 @@ function app_delete_or_rewrite_groups_for_user($email) {
             app_delete_images_from_messages($keptMessages);
             app_delete_videos_from_messages($keptMessages);
             app_delete_voices_from_messages($keptMessages);
+            app_delete_pdfs_from_messages($keptMessages);
+            app_delete_audios_from_messages($keptMessages);
             app_delete_group_avatar_file($group['avatar'] ?? null);
             app_delete_file_if_exists($groupPath);
             continue;
@@ -6369,20 +6603,58 @@ function app_append_pdf_fields_to_row($row, $messageRow, $messageId, $queryParam
     return $row;
 }
 
+function app_append_audio_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail) {
+    $row = is_array($row) ? $row : [];
+    $audio = app_normalize_message_audio($messageRow['audio'] ?? null);
+    if ($audio === null || !app_message_audio_is_visible_to($audio, $readerEmail)) {
+        return $row;
+    }
+
+    if (app_message_audio_is_available($audio, $readerEmail)) {
+        $params = is_array($queryParams) ? $queryParams : [];
+        $urlParams = ['action' => 'audio', 'mid' => $messageId];
+        $downloadParams = ['action' => 'audio', 'mid' => $messageId, 'download' => '1', 'name' => app_message_audio_download_name($audio)];
+        $groupId = normalize_group_id($params['gid'] ?? '');
+        if ($groupId !== '') {
+            $urlParams['gid'] = $groupId;
+            $downloadParams['gid'] = $groupId;
+        } else {
+            $cid = trim((string) ($params['cid'] ?? ''));
+            if ($cid !== '') {
+                $urlParams['cid'] = $cid;
+                $downloadParams['cid'] = $cid;
+            }
+        }
+        $row['audio_url'] = app_url('api', $urlParams);
+        $row['audio_download_url'] = app_url('api', $downloadParams);
+        $row['audio_download_name'] = app_message_audio_download_name($audio);
+        $row['audio_expires_at'] = $audio['expires_at'];
+        $row['audio_size'] = $audio['size'];
+        $row['audio_mime'] = $audio['mime'];
+        return $row;
+    }
+
+    $row['audio_expired'] = true;
+    $row['audio_expires_at'] = $audio['expires_at'];
+    return $row;
+}
+
 function app_append_attachment_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail) {
     $row = app_append_reply_fields_to_row($row, $messageRow);
     $row = app_append_reaction_fields_to_row($row, $messageRow, $readerEmail);
     $row = app_append_image_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail);
     $row = app_append_video_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail);
     $row = app_append_voice_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail);
-    return app_append_pdf_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail);
+    $row = app_append_pdf_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail);
+    return app_append_audio_fields_to_row($row, $messageRow, $messageId, $queryParams, $readerEmail);
 }
 
 function app_message_has_media_attachment($messageRow) {
     return app_normalize_message_image(is_array($messageRow) ? ($messageRow['image'] ?? null) : null) !== null
         || app_normalize_message_video(is_array($messageRow) ? ($messageRow['video'] ?? null) : null) !== null
         || app_normalize_message_voice(is_array($messageRow) ? ($messageRow['voice'] ?? null) : null) !== null
-        || app_normalize_message_pdf(is_array($messageRow) ? ($messageRow['pdf'] ?? null) : null) !== null;
+        || app_normalize_message_pdf(is_array($messageRow) ? ($messageRow['pdf'] ?? null) : null) !== null
+        || app_normalize_message_audio(is_array($messageRow) ? ($messageRow['audio'] ?? null) : null) !== null;
 }
 
 function app_delete_images_from_messages($messages) {
@@ -6417,6 +6689,30 @@ function app_delete_videos_from_messages($messages) {
     foreach ($messages as $messageRow) {
         if (is_array($messageRow)) {
             app_delete_message_video_file($messageRow['video'] ?? null);
+        }
+    }
+}
+
+function app_delete_pdfs_from_messages($messages) {
+    if (!is_array($messages)) {
+        return;
+    }
+
+    foreach ($messages as $messageRow) {
+        if (is_array($messageRow)) {
+            app_delete_message_pdf_file($messageRow['pdf'] ?? null);
+        }
+    }
+}
+
+function app_delete_audios_from_messages($messages) {
+    if (!is_array($messages)) {
+        return;
+    }
+
+    foreach ($messages as $messageRow) {
+        if (is_array($messageRow)) {
+            app_delete_message_audio_file($messageRow['audio'] ?? null);
         }
     }
 }
