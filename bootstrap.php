@@ -47,11 +47,13 @@ define('APP_IMAGE_MAX_DIMENSION', 1600);
 //define('APP_VIDEO_MAX_DIMENSION', 1280);
 define('APP_VIDEO_MAX_DIMENSION', 960);
 //define('APP_VIDEO_FFMPEG_PRESET', 'veryfast');
-define('APP_VIDEO_FFMPEG_PRESET', 'medium');
+define('APP_VIDEO_FFMPEG_PRESET', 'veryfast');
 //define('APP_VIDEO_FFMPEG_CRF', 30);
 define('APP_VIDEO_FFMPEG_CRF', 33);
 //define('APP_VIDEO_AUDIO_BITRATE', '96k');
 define('APP_VIDEO_AUDIO_BITRATE', '64k');
+define('APP_FFMPEG_LOGLEVEL', 'error');
+define('APP_FFMPEG_THREADS', 1);
 define('APP_PROFILE_IMAGE_MAX_DIMENSION', 1024);
 //define('APP_IMAGE_JPEG_QUALITY', 82);
 define('APP_IMAGE_JPEG_QUALITY', 76);
@@ -2887,6 +2889,14 @@ function app_ffmpeg_binary() {
     return $binary !== '' ? $binary : 'ffmpeg';
 }
 
+function app_acquire_ffmpeg_transcode_lock() {
+    return app_acquire_maintenance_lock('ffmpeg-transcode');
+}
+
+function app_release_ffmpeg_transcode_lock($handle) {
+    app_release_maintenance_lock($handle);
+}
+
 function app_optimize_uploaded_video($sourcePath, $destinationPath) {
     $sourcePath = (string) $sourcePath;
     $destinationPath = (string) $destinationPath;
@@ -2897,6 +2907,12 @@ function app_optimize_uploaded_video($sourcePath, $destinationPath) {
     $command = [
         app_ffmpeg_binary(),
         '-y',
+        '-hide_banner',
+        '-loglevel',
+        APP_FFMPEG_LOGLEVEL,
+        '-nostats',
+        '-threads',
+        (string) APP_FFMPEG_THREADS,
         '-i',
         $sourcePath,
         '-map',
@@ -2957,6 +2973,12 @@ function app_optimize_uploaded_voice($sourcePath, $destinationPath) {
     $command = [
         app_ffmpeg_binary(),
         '-y',
+        '-hide_banner',
+        '-loglevel',
+        APP_FFMPEG_LOGLEVEL,
+        '-nostats',
+        '-threads',
+        (string) APP_FFMPEG_THREADS,
         '-i',
         $sourcePath,
         '-map',
@@ -3888,7 +3910,17 @@ function app_store_uploaded_video($file, $readers, $uploaderEmail = '') {
         $mime = 'video/mp4';
         $path = APP_VIDEO_DIR . '/' . $token . '.' . $ext;
 
-        if (!app_optimize_uploaded_video($tmpName, $path)) {
+        $optimized = false;
+        $transcodeLock = app_acquire_ffmpeg_transcode_lock();
+        if (is_resource($transcodeLock)) {
+            try {
+                $optimized = app_optimize_uploaded_video($tmpName, $path);
+            } finally {
+                app_release_ffmpeg_transcode_lock($transcodeLock);
+            }
+        }
+
+        if (!$optimized) {
             $mime = app_resolve_uploaded_mime($file, $allowedTypes);
             if ($mime === '') {
                 throw new RuntimeException('فرمت ویدیو پشتیبانی نمی‌شود.');
@@ -4184,11 +4216,18 @@ function app_store_uploaded_voice($file, $readers, $recipientEmail, $durationMs,
         $optimized = false;
         if (app_should_optimize_uploaded_voice($mime)) {
             $optimizedPath = APP_VOICE_DIR . '/' . $token . '.m4a';
-            if (app_optimize_uploaded_voice($tmpName, $optimizedPath)) {
-                $path = $optimizedPath;
-                $storedMime = 'audio/mp4';
-                $storedExt = 'm4a';
-                $optimized = true;
+            $transcodeLock = app_acquire_ffmpeg_transcode_lock();
+            if (is_resource($transcodeLock)) {
+                try {
+                    if (app_optimize_uploaded_voice($tmpName, $optimizedPath)) {
+                        $path = $optimizedPath;
+                        $storedMime = 'audio/mp4';
+                        $storedExt = 'm4a';
+                        $optimized = true;
+                    }
+                } finally {
+                    app_release_ffmpeg_transcode_lock($transcodeLock);
+                }
             }
         }
 
