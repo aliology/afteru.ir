@@ -8,6 +8,7 @@ $groupNotice = '';
 $groupAvatarError = '';
 $groupStorageErrorMessage = 'فایل گروه‌ها در وضعیت امنی برای بروزرسانی نیست. لطفاً بکاپ را بررسی کنید.';
 $emailAvatarMap = [];
+$otherUserPublicKey = null;
 
 $groupId = normalize_group_id($_GET['gid'] ?? '');
 $chatType = $groupId !== '' ? 'group' : 'direct';
@@ -319,6 +320,7 @@ if ($chatType === 'group') {
     $myUser = app_user_record($myEmail);
     $otherUserRecord = app_user_summary_record($otherUser);
     $emailMap = app_email_name_map_for_emails([$user1, $user2]);
+    $otherUserPublicKey = app_user_storage_get_public_key_by_email($otherUser);
     foreach ([$user1, $user2] as $participantEmail) {
         $participantLabel = $emailMap[$participantEmail] ?? email_local_part($participantEmail);
         $participantUser = app_user_summary_record($participantEmail);
@@ -800,7 +802,7 @@ window.IS_GROUP_ADMIN = <?=json_encode(app_group_is_admin($group, $myEmail))?>;
 <?php else: ?>
 window.CHAT_CID = "<?=htmlspecialchars(build_cid($user1, $user2))?>";
 window.OTHER_EMAIL = "<?=htmlspecialchars($otherUser)?>";
-window.OTHER_PUBLIC_KEY = <?=json_encode(is_array($otherUserRecord) ? ($otherUserRecord['public_key'] ?? null) : null, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
+window.OTHER_PUBLIC_KEY = <?=json_encode($otherUserPublicKey, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
 window.CHAT_HEADER_AVATAR_URL = <?=json_encode($headerAvatarUrl, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
 window.CHAT_HEADER_AVATAR_INITIAL = <?=json_encode($headerAvatarInitial, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
 window.CHAT_HEADER_TITLE = <?=json_encode($threadTitle, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;

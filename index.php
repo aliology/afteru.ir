@@ -26,7 +26,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (rate_limit_is_blocked('login', $loginBucket, APP_LOGIN_ATTEMPT_LIMIT, APP_LOGIN_ATTEMPT_WINDOW)) {
         $error = 'تعداد تلاش‌های ورود بیش از حد مجاز است. چند دقیقه دیگر دوباره تلاش کنید.';
     } else {
-        $found = app_user_storage_get_user_by_email($email);
+        $found = app_user_storage_get_auth_user_by_email($email);
         if (is_array($found)) {
             if (password_verify($password, (string) ($found['password'] ?? ''))) {
                 $writeOk = true;

@@ -5780,12 +5780,30 @@ function app_normalize_group_record($group) {
 }
 
 function app_group_public_key_map($group, $users = null) {
-    $users = is_array($users) ? $users : app_users();
     $map = [];
-    foreach (app_group_member_emails($group) as $memberEmail) {
-        $member = app_user_record($memberEmail);
-        $map[$memberEmail] = is_array($member) ? ($member['public_key'] ?? null) : null;
+    $memberEmails = app_group_member_emails($group);
+    if (empty($memberEmails)) {
+        return $map;
     }
+
+    if (is_array($users)) {
+        foreach ($memberEmails as $memberEmail) {
+            $member = app_user_record($memberEmail, $users);
+            $map[$memberEmail] = is_array($member) ? ($member['public_key'] ?? null) : null;
+        }
+        return $map;
+    }
+
+    foreach (app_user_storage_fetch_public_keys_by_emails($memberEmails) as $memberEmail => $publicKey) {
+        $map[$memberEmail] = $publicKey;
+    }
+
+    foreach ($memberEmails as $memberEmail) {
+        if (!array_key_exists($memberEmail, $map)) {
+            $map[$memberEmail] = null;
+        }
+    }
+
     return $map;
 }
 
