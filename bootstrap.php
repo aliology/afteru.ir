@@ -5777,8 +5777,18 @@ function app_group_public_key_map($group, $users = null) {
 }
 
 function app_users() {
-    if (app_user_storage_mode() !== 'json') {
-        return app_user_storage_fetch_all_users();
+    static $requestUsersCache = null;
+    static $requestUsersMode = '';
+
+    $storageMode = app_user_storage_mode();
+    if ($storageMode !== 'json') {
+        if ($requestUsersMode === $storageMode && is_array($requestUsersCache)) {
+            return $requestUsersCache;
+        }
+
+        $requestUsersCache = app_user_storage_fetch_all_users();
+        $requestUsersMode = $storageMode;
+        return $requestUsersCache;
     }
 
     $state = app_users_file_state();

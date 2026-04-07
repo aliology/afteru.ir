@@ -128,7 +128,6 @@ if ($action === 'push_ack') {
 }
 
 $myEmail = require_logged_in_user_or_403();
-$users = app_users();
 app_close_session_readonly();
 app_cleanup_expired_uploads_if_due();
 app_cleanup_expired_call_audio_if_due();
@@ -136,6 +135,15 @@ app_cleanup_expired_call_video_if_due();
 
 function app_send_wants_json_response() {
     return (string) ($_POST['response_format'] ?? '') === 'json';
+}
+
+function app_api_users() {
+    static $users = null;
+    if ($users === null) {
+        $users = app_users();
+    }
+
+    return $users;
 }
 
 function app_build_sent_message_response_row($messageRow, $messageId, $readerEmail, $queryParams, $includeDirectMeta = false) {
@@ -1090,7 +1098,7 @@ if ($action === 'verify_password') {
 
     $password = (string) ($_POST['password'] ?? '');
     $verifyBucket = normalize_email($myEmail) . '|' . client_ip_address();
-    $user = app_user_record($myEmail, $users);
+    $user = app_user_record($myEmail);
     if (!is_array($user) || !isset($user['password']) || !is_string($user['password'])) {
         http_response_code(404);
         exit('USER');
@@ -1170,7 +1178,7 @@ if ($action === 'profile_image') {
         exit('EMAIL');
     }
 
-    $targetUser = app_user_record($targetEmail, $users);
+    $targetUser = app_user_record($targetEmail);
     $image = is_array($targetUser) ? app_normalize_profile_image($targetUser['profile_image'] ?? null) : null;
     if ($image === null || !app_profile_image_is_available($image)) {
         http_response_code(404);
@@ -3255,7 +3263,7 @@ if ($action === 'incoming_calls') {
 
     $incomingCall = is_array($cachedIncomingCall['call'] ?? null)
         ? $cachedIncomingCall['call']
-        : app_find_incoming_call_for_user($myEmail, $users);
+        : app_find_incoming_call_for_user($myEmail, app_api_users());
     $currentVersion = app_read_incoming_call_cache($myEmail);
     echo json_encode([
         'ok' => true,
@@ -3288,7 +3296,7 @@ if ($action === 'message_notifications') {
         exit;
     }
 
-    $threads = app_recent_thread_items_for_user($myEmail, $users);
+    $threads = app_recent_thread_items_for_user($myEmail, app_api_users());
     if (function_exists('app_recent_thread_items_current_version')) {
         $currentVersion = app_recent_thread_items_current_version($myEmail);
     }
@@ -3339,7 +3347,7 @@ if ($action === 'admin_user_directory') {
 
     $directory = app_admin_user_directory_page(
         $myEmail,
-        $users,
+        app_api_users(),
         (string) ($_GET['q'] ?? ''),
         max(1, (int) ($_GET['page'] ?? 1)),
         10
@@ -3369,7 +3377,7 @@ if ($action === 'search') {
 
     $q = normalize_email($_GET['q'] ?? '');
     $result = [];
-    if ($q !== '' && $q !== $myEmail && app_user_exists($q, $users)) {
+    if ($q !== '' && $q !== $myEmail && app_user_exists($q)) {
         $result[] = $q;
     }
 

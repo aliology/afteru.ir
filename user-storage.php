@@ -233,6 +233,113 @@ function app_user_storage_json_user_by_email($email) {
     return null;
 }
 
+function app_user_storage_json_insert_user($user) {
+    $user = is_array($user) ? $user : [];
+    $email = normalize_email($user['email'] ?? '');
+    if ($email === '') {
+        throw new RuntimeException('ایمیل کاربر معتبر نیست.');
+    }
+
+    $created = false;
+    json_update_file(APP_USERS_FILE, [], function ($users) use ($user, $email, &$created) {
+        $users = is_array($users) ? $users : [];
+        foreach ($users as $storedUser) {
+            if (normalize_email($storedUser['email'] ?? '') === $email) {
+                return $users;
+            }
+        }
+
+        $users[] = $user;
+        $created = true;
+        return $users;
+    });
+
+    return $created ? app_user_storage_json_user_by_email($email) : null;
+}
+
+function app_user_storage_json_upsert_user($user) {
+    $user = is_array($user) ? $user : [];
+    $email = normalize_email($user['email'] ?? '');
+    if ($email === '') {
+        throw new RuntimeException('ایمیل کاربر معتبر نیست.');
+    }
+
+    $stored = false;
+    json_update_file(APP_USERS_FILE, [], function ($users) use ($user, $email, &$stored) {
+        $users = is_array($users) ? $users : [];
+        foreach ($users as $index => $storedUser) {
+            if (normalize_email($storedUser['email'] ?? '') !== $email) {
+                continue;
+            }
+
+            $users[$index] = $user;
+            $stored = true;
+            return $users;
+        }
+
+        $users[] = $user;
+        $stored = true;
+        return $users;
+    });
+
+    return $stored ? app_user_storage_json_user_by_email($email) : null;
+}
+
+function app_user_storage_json_update_user($email, callable $mutator) {
+    $email = normalize_email($email);
+    if ($email === '') {
+        return null;
+    }
+
+    $updatedUser = null;
+    json_update_file(APP_USERS_FILE, [], function ($users) use ($email, $mutator, &$updatedUser) {
+        $users = is_array($users) ? $users : [];
+        foreach ($users as $index => $user) {
+            if (normalize_email($user['email'] ?? '') !== $email) {
+                continue;
+            }
+
+            $nextUser = $mutator($user);
+            if (is_array($nextUser)) {
+                $user = $nextUser;
+            }
+
+            $users[$index] = $user;
+            $updatedUser = $user;
+            return $users;
+        }
+
+        return $users;
+    });
+
+    return $updatedUser;
+}
+
+function app_user_storage_json_delete_user($email) {
+    $email = normalize_email($email);
+    if ($email === '') {
+        return false;
+    }
+
+    $deleted = false;
+    json_update_file(APP_USERS_FILE, [], function ($users) use ($email, &$deleted) {
+        $users = is_array($users) ? $users : [];
+        $filtered = array_values(array_filter($users, function ($user) use ($email, &$deleted) {
+            $match = normalize_email($user['email'] ?? '') === $email;
+            if ($match) {
+                $deleted = true;
+                return false;
+            }
+
+            return true;
+        }));
+
+        return $filtered;
+    });
+
+    return $deleted;
+}
+
 function app_user_storage_encode_json_field($value) {
     if ($value === null) {
         return null;
@@ -556,34 +663,34 @@ function app_user_storage_email_exists($email) {
 function app_user_storage_create_user($user) {
     $mode = app_user_storage_mode();
     if ($mode === 'json') {
-        $user = is_array($user) ? $user : [];
-        $email = normalize_email($user['email'] ?? '');
-        if ($email === '') {
-            throw new RuntimeException('ایمیل کاربر معتبر نیست.');
-        }
-
-        $created = false;
-        json_update_file(APP_USERS_FILE, [], function ($users) use ($user, $email, &$created) {
-            $users = is_array($users) ? $users : [];
-            foreach ($users as $storedUser) {
-                if (normalize_email($storedUser['email'] ?? '') === $email) {
-                    return $users;
-                }
-            }
-
-            $users[] = $user;
-            $created = true;
-            return $users;
-        });
-
-        return $created ? app_user_storage_json_user_by_email($email) : null;
+        return app_user_storage_json_insert_user($user);
     }
 
     if (!app_user_storage_db_table_exists()) {
         throw new RuntimeException('جدول کاربران در پایگاه داده هنوز ساخته نشده است.');
     }
 
-    return app_user_storage_db_insert_user($user);
+    $email = normalize_email(is_array($user) ? ($user['email'] ?? '') : '');
+    if ($email === '') {
+        throw new RuntimeException('ایمیل کاربر معتبر نیست.');
+    }
+
+    $createdUser = app_user_storage_db_insert_user($user);
+    if (!is_array($createdUser)) {
+        return null;
+    }
+
+    try {
+        $mirroredUser = app_user_storage_json_insert_user($createdUser);
+        if (!is_array($mirroredUser)) {
+            throw new RuntimeException('کاربر برای ذخیره در فایل پشتیبان از قبل وجود دارد.');
+        }
+    } catch (Throwable $error) {
+        app_user_storage_db_delete_user($email);
+        throw new RuntimeException('ذخیره نسخه پشتیبان JSON انجام نشد: ' . $error->getMessage());
+    }
+
+    return $createdUser;
 }
 
 function app_user_storage_update_user($email, callable $mutator) {
@@ -594,28 +701,7 @@ function app_user_storage_update_user($email, callable $mutator) {
 
     $mode = app_user_storage_mode();
     if ($mode === 'json') {
-        $updatedUser = null;
-        json_update_file(APP_USERS_FILE, [], function ($users) use ($email, $mutator, &$updatedUser) {
-            $users = is_array($users) ? $users : [];
-            foreach ($users as $index => $user) {
-                if (normalize_email($user['email'] ?? '') !== $email) {
-                    continue;
-                }
-
-                $nextUser = $mutator($user);
-                if (is_array($nextUser)) {
-                    $user = $nextUser;
-                }
-
-                $users[$index] = $user;
-                $updatedUser = $user;
-                return $users;
-            }
-
-            return $users;
-        });
-
-        return $updatedUser;
+        return app_user_storage_json_update_user($email, $mutator);
     }
 
     if (!app_user_storage_db_table_exists()) {
@@ -635,12 +721,28 @@ function app_user_storage_update_user($email, callable $mutator) {
         return null;
     }
 
+    $previousUser = $currentUser;
     $nextUser = $mutator($currentUser);
     if (is_array($nextUser)) {
         $currentUser = $nextUser;
     }
 
-    return app_user_storage_db_update_user($currentUser);
+    $updatedUser = app_user_storage_db_update_user($currentUser);
+    if (!is_array($updatedUser)) {
+        return null;
+    }
+
+    try {
+        $mirroredUser = app_user_storage_json_upsert_user($updatedUser);
+        if (!is_array($mirroredUser)) {
+            throw new RuntimeException('به‌روزرسانی فایل پشتیبان انجام نشد.');
+        }
+    } catch (Throwable $error) {
+        app_user_storage_db_update_user($previousUser);
+        throw new RuntimeException('ذخیره نسخه پشتیبان JSON انجام نشد: ' . $error->getMessage());
+    }
+
+    return $updatedUser;
 }
 
 function app_user_storage_delete_user($email) {
@@ -651,30 +753,31 @@ function app_user_storage_delete_user($email) {
 
     $mode = app_user_storage_mode();
     if ($mode === 'json') {
-        $deleted = false;
-        json_update_file(APP_USERS_FILE, [], function ($users) use ($email, &$deleted) {
-            $users = is_array($users) ? $users : [];
-            $filtered = array_values(array_filter($users, function ($user) use ($email, &$deleted) {
-                $match = normalize_email($user['email'] ?? '') === $email;
-                if ($match) {
-                    $deleted = true;
-                    return false;
-                }
-
-                return true;
-            }));
-
-            return $filtered;
-        });
-
-        return $deleted;
+        return app_user_storage_json_delete_user($email);
     }
 
     if (!app_user_storage_db_table_exists()) {
         return false;
     }
 
-    return app_user_storage_db_delete_user($email);
+    $existingUser = app_user_storage_db_get_user_by_email($email);
+    if (!is_array($existingUser)) {
+        return false;
+    }
+
+    $deleted = app_user_storage_db_delete_user($email);
+    if (!$deleted) {
+        return false;
+    }
+
+    try {
+        app_user_storage_json_delete_user($email);
+    } catch (Throwable $error) {
+        app_user_storage_db_insert_user($existingUser);
+        throw new RuntimeException('حذف نسخه پشتیبان JSON انجام نشد: ' . $error->getMessage());
+    }
+
+    return true;
 }
 
 function app_user_storage_migration_secret() {
