@@ -536,6 +536,237 @@ function app_user_storage_db_fetch_all_user_summaries() {
     return $users;
 }
 
+function app_user_storage_db_count_users() {
+    $table = app_user_storage_db_table();
+    $statement = app_user_storage_db_pdo()->query("SELECT COUNT(*) FROM `{$table}`");
+    return max(0, (int) $statement->fetchColumn());
+}
+
+function app_user_storage_db_fetch_user_summaries_by_emails($emails) {
+    $emails = normalize_email_list($emails);
+    if (empty($emails)) {
+        return [];
+    }
+
+    $table = app_user_storage_db_table();
+    $placeholders = [];
+    $params = [];
+    foreach ($emails as $index => $email) {
+        $placeholder = ':email_' . $index;
+        $placeholders[] = $placeholder;
+        $params['email_' . $index] = $email;
+    }
+
+    $statement = app_user_storage_db_pdo()->prepare(
+        "SELECT email, name, profile_image_json
+         FROM `{$table}`
+         WHERE email IN (" . implode(', ', $placeholders) . ')'
+    );
+    $statement->execute($params);
+
+    $users = [];
+    foreach ($statement->fetchAll() as $row) {
+        $user = app_user_storage_summary_row_to_user($row);
+        if (!is_array($user)) {
+            continue;
+        }
+
+        $email = normalize_email($user['email'] ?? '');
+        if ($email !== '') {
+            $users[$email] = $user;
+        }
+    }
+
+    return $users;
+}
+
+function app_user_storage_json_fetch_user_summaries_by_emails($emails) {
+    $emails = normalize_email_list($emails);
+    if (empty($emails)) {
+        return [];
+    }
+
+    $wanted = array_fill_keys($emails, true);
+    $users = [];
+
+    foreach (app_user_storage_json_users() as $row) {
+        if (!is_array($row)) {
+            continue;
+        }
+
+        $email = normalize_email($row['email'] ?? '');
+        if ($email === '' || !isset($wanted[$email])) {
+            continue;
+        }
+
+        $summary = [
+            'email' => $email,
+        ];
+
+        $name = normalize_name($row['name'] ?? '');
+        if ($name !== '') {
+            $summary['name'] = $name;
+        }
+
+        $profileImage = app_normalize_profile_image($row['profile_image'] ?? null);
+        if ($profileImage !== null) {
+            $summary['profile_image'] = $profileImage;
+        }
+
+        $users[$email] = $summary;
+    }
+
+    return $users;
+}
+
+function app_user_storage_fetch_user_summaries_by_emails($emails) {
+    static $cache = [];
+
+    $emails = normalize_email_list($emails);
+    if (empty($emails)) {
+        return [];
+    }
+
+    $mode = app_user_storage_mode();
+    $results = [];
+    $missing = [];
+
+    foreach ($emails as $email) {
+        $cacheKey = $mode . ':' . $email;
+        if (array_key_exists($cacheKey, $cache)) {
+            if (is_array($cache[$cacheKey])) {
+                $results[$email] = $cache[$cacheKey];
+            }
+            continue;
+        }
+
+        $missing[] = $email;
+    }
+
+    if (!empty($missing)) {
+        if ($mode === 'json') {
+            $fetched = app_user_storage_json_fetch_user_summaries_by_emails($missing);
+        } else {
+            try {
+                $fetched = app_user_storage_db_fetch_user_summaries_by_emails($missing);
+            } catch (Throwable $error) {
+                if ($mode !== 'hybrid') {
+                    throw $error;
+                }
+
+                $fetched = [];
+            }
+
+            if ($mode === 'hybrid' && count($fetched) < count($missing)) {
+                $missingFromDb = array_values(array_diff($missing, array_keys($fetched)));
+                if (!empty($missingFromDb)) {
+                    $fetched += app_user_storage_json_fetch_user_summaries_by_emails($missingFromDb);
+                }
+            }
+        }
+
+        foreach ($missing as $email) {
+            $cacheKey = $mode . ':' . $email;
+            $cache[$cacheKey] = $fetched[$email] ?? null;
+            if (is_array($cache[$cacheKey])) {
+                $results[$email] = $cache[$cacheKey];
+            }
+        }
+    }
+
+    foreach ($emails as $email) {
+        $cacheKey = $mode . ':' . $email;
+        if (isset($results[$email]) || !array_key_exists($cacheKey, $cache) || !is_array($cache[$cacheKey])) {
+            continue;
+        }
+
+        $results[$email] = $cache[$cacheKey];
+    }
+
+    return $results;
+}
+
+function app_user_storage_get_user_summary_by_email($email) {
+    $email = normalize_email($email);
+    if ($email === '') {
+        return null;
+    }
+
+    $users = app_user_storage_fetch_user_summaries_by_emails([$email]);
+    return is_array($users[$email] ?? null) ? $users[$email] : null;
+}
+
+function app_user_storage_db_fetch_user_directory_page($search = '', $page = 1, $perPage = 10) {
+    $search = strtolower(trim((string) $search));
+    $page = max(1, (int) $page);
+    $perPage = max(1, min(100, (int) $perPage));
+    $offset = ($page - 1) * $perPage;
+    $table = app_user_storage_db_table();
+    $whereSql = '';
+    $params = [];
+
+    if ($search !== '') {
+        $whereSql = ' WHERE email LIKE :search';
+        $params['search'] = '%' . $search . '%';
+    }
+
+    $countStatement = app_user_storage_db_pdo()->prepare(
+        "SELECT COUNT(*) FROM `{$table}`" . $whereSql
+    );
+    $countStatement->execute($params);
+    $total = max(0, (int) $countStatement->fetchColumn());
+    $totalPages = max(1, (int) ceil($total / $perPage));
+    $page = min($page, $totalPages);
+    $offset = ($page - 1) * $perPage;
+
+    $statement = app_user_storage_db_pdo()->prepare(
+        "SELECT email, name, profile_image_json
+         FROM `{$table}`" . $whereSql . "
+         ORDER BY email ASC
+         LIMIT :limit OFFSET :offset"
+    );
+
+    foreach ($params as $key => $value) {
+        $statement->bindValue(':' . $key, $value, PDO::PARAM_STR);
+    }
+    $statement->bindValue(':limit', $perPage, PDO::PARAM_INT);
+    $statement->bindValue(':offset', $offset, PDO::PARAM_INT);
+    $statement->execute();
+
+    $rows = [];
+    foreach ($statement->fetchAll() as $row) {
+        $user = app_user_storage_summary_row_to_user($row);
+        if (!is_array($user)) {
+            continue;
+        }
+
+        $email = normalize_email($user['email'] ?? '');
+        if ($email === '') {
+            continue;
+        }
+
+        $name = normalize_name($user['name'] ?? '');
+        $displayLabel = $name !== '' ? $name : $email;
+        $rows[] = [
+            'email' => $email,
+            'name' => $name,
+            'avatar_url' => app_user_profile_image_url($user),
+            'avatar_initial' => app_avatar_initial($displayLabel),
+        ];
+    }
+
+    return [
+        'users' => $rows,
+        'pagination' => [
+            'page' => $page,
+            'per_page' => $perPage,
+            'total' => $total,
+            'total_pages' => $totalPages,
+            'query' => $search,
+        ],
+    ];
+}
+
 function app_user_storage_db_insert_user($user) {
     $payload = app_user_storage_user_to_db_payload($user);
     $table = app_user_storage_db_table();
@@ -672,6 +903,35 @@ function app_user_storage_fetch_all_users() {
     }
 
     return $users;
+}
+
+function app_user_storage_count_users() {
+    $mode = app_user_storage_mode();
+    if ($mode === 'json') {
+        $count = 0;
+        foreach (app_user_storage_json_users() as $user) {
+            if (normalize_email($user['email'] ?? '') !== '') {
+                $count++;
+            }
+        }
+        return $count;
+    }
+
+    try {
+        return app_user_storage_db_count_users();
+    } catch (Throwable $error) {
+        if ($mode !== 'hybrid') {
+            throw $error;
+        }
+    }
+
+    $count = 0;
+    foreach (app_user_storage_json_users() as $user) {
+        if (normalize_email($user['email'] ?? '') !== '') {
+            $count++;
+        }
+    }
+    return $count;
 }
 
 function app_user_storage_get_user_by_email($email) {

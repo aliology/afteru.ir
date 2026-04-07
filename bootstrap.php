@@ -1104,6 +1104,16 @@ function app_admin_user_directory_page($viewerEmail, $users, $search = '', $page
         return null;
     }
 
+    if (app_user_storage_mode() !== 'json') {
+        try {
+            return app_user_storage_db_fetch_user_directory_page($search, $page, $perPage);
+        } catch (Throwable $error) {
+            if (app_user_storage_mode() !== 'hybrid') {
+                throw $error;
+            }
+        }
+    }
+
     $search = strtolower(trim((string) $search));
     $page = max(1, (int) $page);
     $perPage = max(1, min(100, (int) $perPage));
@@ -5302,8 +5312,7 @@ function app_push_direct_message_event($senderEmail, $recipientEmail, $messageRo
         return null;
     }
 
-    $users = is_array($users) ? $users : app_users();
-    $emailMap = app_email_name_map($users);
+    $emailMap = app_email_name_map_for_emails([$senderEmail], $users);
     $senderLabel = $emailMap[$senderEmail] ?? email_local_part($senderEmail);
     $preview = app_message_notification_preview($messageRow, $recipientEmail);
 
@@ -5324,8 +5333,7 @@ function app_push_group_message_event($senderEmail, $recipientEmail, $group, $me
         return null;
     }
 
-    $users = is_array($users) ? $users : app_users();
-    $emailMap = app_email_name_map($users);
+    $emailMap = app_email_name_map_for_emails([$senderEmail], $users);
     $senderLabel = $emailMap[$senderEmail] ?? email_local_part($senderEmail);
     $preview = app_message_notification_preview($messageRow, $recipientEmail);
 
@@ -5347,8 +5355,7 @@ function app_push_call_event($callerEmail, $recipientEmail, $cid, $sessionId, $m
         return null;
     }
 
-    $users = is_array($users) ? $users : app_users();
-    $emailMap = app_email_name_map($users);
+    $emailMap = app_email_name_map_for_emails([$callerEmail], $users);
     $callerLabel = $emailMap[$callerEmail] ?? email_local_part($callerEmail);
     $isVideo = $mediaMode === 'video_relay';
 
@@ -5498,10 +5505,11 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
         return [];
     }
 
-    $users = is_array($users) ? $users : app_users();
+    $users = is_array($users) ? $users : null;
     $groups = is_array($groups) ? $groups : app_groups();
-    $emailMap = app_email_name_map($users);
     $recentDirectEmails = app_recent_direct_emails_for_user($myEmail, $users);
+    $directEmailMap = app_email_name_map_for_emails($recentDirectEmails, $users);
+    $directUserSummaries = app_user_summary_records_by_emails($recentDirectEmails, $users);
 
     $readDir = APP_STORAGE_DIR . '/read/';
     $readFile = $readDir . md5($myEmail) . '.json';
@@ -5509,8 +5517,8 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
     $threadItems = [];
 
     foreach ($recentDirectEmails as $recent) {
-        $label = $emailMap[$recent] ?? email_local_part($recent);
-        $userRecord = app_user_record($recent, $users);
+        $label = $directEmailMap[$recent] ?? email_local_part($recent);
+        $userRecord = $directUserSummaries[$recent] ?? null;
         $messages = json_read_file(conversation_storage_path($myEmail, $recent), []);
         $readKey = direct_thread_read_key($myEmail, $recent);
         $lastRead = (int) ($readMap[$readKey] ?? 0);
@@ -5615,6 +5623,11 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
             $latestUnreadPreview = app_message_notification_preview($latestUnreadMessage, $myEmail);
         }
 
+        $latestUnreadSenderLabel = '';
+        if ($latestUnreadSender !== '') {
+            $latestUnreadSenderLabel = app_user_display_name($latestUnreadSender, $users);
+        }
+
         $threadItems[] = [
             'thread_id' => 'group:' . $group['id'],
             'type' => 'group',
@@ -5627,7 +5640,7 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
             'latest_unread_at' => $latestUnreadTime,
             'latest_reaction_at' => $latestReactionTime,
             'has_unseen_reaction' => $latestReactionTime > 0,
-            'notification_sender_label' => $latestUnreadSender !== '' ? ($emailMap[$latestUnreadSender] ?? email_local_part($latestUnreadSender)) : '',
+            'notification_sender_label' => $latestUnreadSenderLabel,
             'notification_preview' => $latestUnreadPreview !== '' ? $latestUnreadPreview : ($latestReactionTime > 0 ? 'واکنش جدید' : 'پیام جدید'),
         ];
     }
@@ -6055,6 +6068,40 @@ function app_email_name_map($users = null) {
     return $map;
 }
 
+function app_email_name_map_for_emails($emails, $users = null) {
+    $emails = normalize_email_list($emails);
+    if (empty($emails)) {
+        return [];
+    }
+
+    $map = [];
+    if (is_array($users)) {
+        $wanted = array_fill_keys($emails, true);
+        foreach ($users as $user) {
+            $email = normalize_email($user['email'] ?? '');
+            if ($email === '' || !isset($wanted[$email])) {
+                continue;
+            }
+
+            $name = normalize_name($user['name'] ?? '');
+            if ($name !== '') {
+                $map[$email] = $name;
+            }
+        }
+
+        return $map;
+    }
+
+    foreach (app_user_summary_records_by_emails($emails) as $email => $user) {
+        $name = normalize_name($user['name'] ?? '');
+        if ($name !== '') {
+            $map[$email] = $name;
+        }
+    }
+
+    return $map;
+}
+
 function current_user_email() {
     $email = normalize_email($_SESSION['user'] ?? '');
     if ($email !== '') {
@@ -6221,6 +6268,55 @@ function app_user_record($email, $users = null) {
     }
 
     return null;
+}
+
+function app_user_summary_record($email, $users = null) {
+    $email = normalize_email($email);
+    if ($email === '') {
+        return null;
+    }
+
+    if (is_array($users)) {
+        foreach ($users as $user) {
+            if (normalize_email($user['email'] ?? '') === $email) {
+                return $user;
+            }
+        }
+    }
+
+    return app_user_storage_get_user_summary_by_email($email);
+}
+
+function app_user_summary_records_by_emails($emails, $users = null) {
+    $emails = normalize_email_list($emails);
+    if (empty($emails)) {
+        return [];
+    }
+
+    if (is_array($users)) {
+        $wanted = array_fill_keys($emails, true);
+        $results = [];
+        foreach ($users as $user) {
+            $email = normalize_email($user['email'] ?? '');
+            if ($email !== '' && isset($wanted[$email])) {
+                $results[$email] = $user;
+            }
+        }
+        return $results;
+    }
+
+    return app_user_storage_fetch_user_summaries_by_emails($emails);
+}
+
+function app_user_display_name($email, $users = null) {
+    $email = normalize_email($email);
+    if ($email === '') {
+        return '';
+    }
+
+    $user = app_user_summary_record($email, $users);
+    $name = normalize_name(is_array($user) ? ($user['name'] ?? '') : '');
+    return $name !== '' ? $name : email_local_part($email);
 }
 
 function app_user_profile_image_url($userOrEmail, $users = null) {

@@ -3,7 +3,6 @@ require_once __DIR__ . '/bootstrap.php';
 
 app_bootstrap_session();
 $myEmail = require_logged_in_user_or_redirect();
-$users = app_users();
 $groupError = '';
 $groupNotice = '';
 $groupAvatarError = '';
@@ -33,7 +32,7 @@ if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $missingUsers = [];
 
             foreach ($newMembers as $candidate) {
-                if (!app_user_exists($candidate, $users)) {
+                if (!app_user_exists($candidate)) {
                     $missingUsers[] = $candidate;
                 }
             }
@@ -284,22 +283,22 @@ if ($chatType === 'group') {
 
     $memberEmails = app_group_member_emails($group);
     foreach ($memberEmails as $memberEmail) {
-        if (!app_user_exists($memberEmail, $users)) {
+        if (!app_user_exists($memberEmail)) {
             die('یکی از اعضای گروه دیگر در سیستم وجود ندارد.');
         }
     }
 
     $myUser = app_user_record($myEmail);
-    $emailMap = array_intersect_key(app_email_name_map($users), array_flip($memberEmails));
+    $emailMap = app_email_name_map_for_emails($memberEmails);
     foreach ($memberEmails as $memberEmail) {
-        $memberUser = app_user_record($memberEmail, $users);
+        $memberUser = app_user_summary_record($memberEmail);
         $memberLabel = $emailMap[$memberEmail] ?? email_local_part($memberEmail);
         $emailAvatarMap[$memberEmail] = [
             'url' => app_user_profile_image_url($memberUser),
             'initial' => app_avatar_initial($memberLabel),
         ];
     }
-    $groupPublicKeys = app_group_public_key_map($group, $users);
+    $groupPublicKeys = app_group_public_key_map($group);
     $threadTitle = $group['name'];
     $threadSubtitle = 'گروه';
     $threadReadKey = group_thread_read_key($groupId);
@@ -313,17 +312,18 @@ if ($chatType === 'group') {
     $otherUser = ($myEmail === $user1) ? $user2 : (($myEmail === $user2) ? $user1 : '');
     if ($otherUser === '') die('چت نامعتبر است.');
 
-    if (!app_direct_chat_is_accessible($chatPair, $users)) {
+    if (!app_direct_chat_is_accessible($chatPair)) {
         die('کاربر مورد نظر یافت نشد.');
     }
 
     $myUser = app_user_record($myEmail);
-    $otherUserRecord = app_user_record($otherUser);
-    $emailMap = array_intersect_key(app_email_name_map($users), array_flip([$user1, $user2]));
+    $otherUserRecord = app_user_summary_record($otherUser);
+    $emailMap = app_email_name_map_for_emails([$user1, $user2]);
     foreach ([$user1, $user2] as $participantEmail) {
         $participantLabel = $emailMap[$participantEmail] ?? email_local_part($participantEmail);
+        $participantUser = app_user_summary_record($participantEmail);
         $emailAvatarMap[$participantEmail] = [
-            'url' => app_user_profile_image_url($participantEmail, $users),
+            'url' => app_user_profile_image_url($participantUser),
             'initial' => app_avatar_initial($participantLabel),
         ];
     }
@@ -775,8 +775,8 @@ window.CHAT_ENABLE_VOICE_MESSAGES = true;
 window.CHAT_VOICE_MAX_BYTES = <?=json_encode(APP_VOICE_UPLOAD_MAX_BYTES)?>;
 window.CHAT_VOICE_MAX_DURATION_SECONDS = <?=json_encode(APP_VOICE_MAX_DURATION_SECONDS)?>;
 window.CHAT_VOICE_RECORDING_BITS_PER_SECOND = <?=json_encode(APP_VOICE_RECORDING_BITS_PER_SECOND)?>;
-window.CHAT_ENABLE_VOICE_CALLS = <?=json_encode($chatType === 'direct' && isset($otherUser) && app_user_exists($otherUser, $users))?>;
-window.CHAT_ENABLE_VIDEO_CALLS = <?=json_encode($chatType === 'direct' && isset($otherUser) && app_user_exists($otherUser, $users))?>;
+window.CHAT_ENABLE_VOICE_CALLS = <?=json_encode($chatType === 'direct' && isset($otherUser) && app_user_exists($otherUser))?>;
+window.CHAT_ENABLE_VIDEO_CALLS = <?=json_encode($chatType === 'direct' && isset($otherUser) && app_user_exists($otherUser))?>;
 window.CHAT_WEBRTC_ICE_SERVERS = <?=json_encode(app_webrtc_ice_servers(), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
 window.CHAT_WEBRTC_HAS_TURN = <?=json_encode(app_webrtc_has_turn_server())?>;
 window.CHAT_CALL_AUDIO_MAX_BYTES = <?=json_encode(APP_CALL_AUDIO_MAX_BYTES)?>;

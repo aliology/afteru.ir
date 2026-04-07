@@ -3,7 +3,6 @@ require_once __DIR__ . '/bootstrap.php';
 
 app_bootstrap_session();
 $myEmail = require_logged_in_user_or_redirect();
-$users = app_users();
 $groupName = normalize_group_name($_POST['group_name'] ?? '');
 $selectedGroupMembers = normalize_email_list($_POST['group_members'] ?? []);
 $groupError = '';
@@ -25,9 +24,9 @@ $noticeAdminAvatarUrl = app_site_notice_admin_avatar_url();
 $noticeAdminChatUrl = app_url('chat', ['cid' => build_cid($myEmail, 'admin@afteru.ir')]);
 $groupStorageErrorMessage = 'فایل گروه‌ها در وضعیت امنی برای بروزرسانی نیست. لطفاً بکاپ را بررسی کنید.';
 
-$emailMap = app_email_name_map($users);
 $myUser = app_user_record($myEmail);
-$myDisplayLabel = $emailMap[$myEmail] ?? '';
+$emailMap = app_email_name_map_for_emails($selectedGroupMembers);
+$myDisplayLabel = normalize_name($myUser['name'] ?? '');
 $myProfileImageUrl = app_user_profile_image_url($myUser);
 $myProfileInitial = app_avatar_initial($myDisplayLabel);
 
@@ -44,14 +43,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $searchValue = normalize_email($_POST['search'] ?? '');
         $foundUser = null;
 
-        if ($searchValue !== '' && $searchValue !== $myEmail) {
-            foreach ($users as $user) {
-                $userEmail = normalize_email($user['email'] ?? '');
-                if ($userEmail === $searchValue) {
-                    $foundUser = $userEmail;
-                    break;
-                }
-            }
+        if ($searchValue !== '' && $searchValue !== $myEmail && app_user_exists($searchValue)) {
+            $foundUser = $searchValue;
         }
 
         if ($foundUser !== null) {
@@ -69,7 +62,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($candidate === $myEmail) {
                 continue;
             }
-            if (!app_user_exists($candidate, $users)) {
+            if (!app_user_exists($candidate)) {
                 $missingUsers[] = $candidate;
             }
         }

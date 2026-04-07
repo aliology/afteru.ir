@@ -384,7 +384,7 @@ function app_incoming_call_cache_path($userEmail) {
     return APP_STORAGE_DIR . '/cache/incoming-call-' . md5($userEmail) . '.json';
 }
 
-function app_build_incoming_call_payload($state, $users) {
+function app_build_incoming_call_payload($state, $users = null) {
     if (!is_array($state)) {
         return null;
     }
@@ -401,7 +401,7 @@ function app_build_incoming_call_payload($state, $users) {
         return null;
     }
 
-    $emailMap = app_email_name_map($users);
+    $emailMap = app_email_name_map_for_emails([$initiator], $users);
     return [
         'session_id' => (string) ($state['session_id'] ?? ''),
         'cid' => build_cid($participants[0], $participants[1]),
@@ -449,7 +449,7 @@ function app_read_incoming_call_cache($userEmail) {
     ];
 }
 
-function app_find_incoming_call_for_user($userEmail, $users) {
+function app_find_incoming_call_for_user($userEmail, $users = null) {
     $userEmail = normalize_email($userEmail);
     if ($userEmail === '') {
         return null;
@@ -3263,7 +3263,7 @@ if ($action === 'incoming_calls') {
 
     $incomingCall = is_array($cachedIncomingCall['call'] ?? null)
         ? $cachedIncomingCall['call']
-        : app_find_incoming_call_for_user($myEmail, app_api_users());
+        : app_find_incoming_call_for_user($myEmail);
     $currentVersion = app_read_incoming_call_cache($myEmail);
     echo json_encode([
         'ok' => true,
@@ -3296,7 +3296,7 @@ if ($action === 'message_notifications') {
         exit;
     }
 
-    $threads = app_recent_thread_items_for_user($myEmail, app_api_users());
+    $threads = app_recent_thread_items_for_user($myEmail);
     if (function_exists('app_recent_thread_items_current_version')) {
         $currentVersion = app_recent_thread_items_current_version($myEmail);
     }
@@ -3347,7 +3347,7 @@ if ($action === 'admin_user_directory') {
 
     $directory = app_admin_user_directory_page(
         $myEmail,
-        app_api_users(),
+        null,
         (string) ($_GET['q'] ?? ''),
         max(1, (int) ($_GET['page'] ?? 1)),
         10
