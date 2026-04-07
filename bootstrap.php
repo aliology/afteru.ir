@@ -77,6 +77,8 @@ define('APP_EXTENDED_MEDIA_TTL_SECONDS', 259200);
 define('APP_MEDIA_EXPIRY_MARKER_OFFSET', 315360000);
 define('APP_JSON_STORAGE_FLAGS', JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
+require_once __DIR__ . '/user-storage.php';
+
 function app_users_file_log_path() {
     return APP_STORAGE_DIR . '/logs/users-file-events.log';
 }
@@ -5775,6 +5777,10 @@ function app_group_public_key_map($group, $users = null) {
 }
 
 function app_users() {
+    if (app_user_storage_mode() !== 'json') {
+        return app_user_storage_fetch_all_users();
+    }
+
     $state = app_users_file_state();
     if (($state['state'] ?? '') === 'missing') {
         app_log_users_file_event('missing', [
@@ -5978,12 +5984,7 @@ function app_delete_user_record($email) {
         return;
     }
 
-    json_update_file(APP_USERS_FILE, [], function ($users) use ($email) {
-        $users = is_array($users) ? $users : [];
-        return array_values(array_filter($users, function ($user) use ($email) {
-            return normalize_email($user['email'] ?? '') !== $email;
-        }));
-    });
+    app_user_storage_delete_user($email);
 }
 
 function app_delete_user_profile_image($email, $users = null) {
@@ -6013,6 +6014,10 @@ function app_user_exists($email, $users = null) {
     $email = normalize_email($email);
     if ($email === '') {
         return false;
+    }
+
+    if ($users === null) {
+        return app_user_storage_email_exists($email);
     }
 
     $users = is_array($users) ? $users : app_users();
@@ -6192,6 +6197,10 @@ function app_user_record($email, $users = null) {
     $email = normalize_email($email);
     if ($email === '') {
         return null;
+    }
+
+    if ($users === null) {
+        return app_user_storage_get_user_by_email($email);
     }
 
     $users = is_array($users) ? $users : app_users();

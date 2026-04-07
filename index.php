@@ -12,7 +12,6 @@ $showAppDownload = !app_is_embedded_app_request();
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf_or_abort($_POST['csrf_token'] ?? '');
 
-    $users = app_users();
     $rawEmail = strtolower(trim((string) ($_POST['email'] ?? '')));
     $email = normalize_email($_POST['email'] ?? '');
     $password = (string) ($_POST['password'] ?? '');
@@ -27,39 +26,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (rate_limit_is_blocked('login', $loginBucket, APP_LOGIN_ATTEMPT_LIMIT, APP_LOGIN_ATTEMPT_WINDOW)) {
         $error = 'تعداد تلاش‌های ورود بیش از حد مجاز است. چند دقیقه دیگر دوباره تلاش کنید.';
     } else {
-        $found = false;
-        foreach ($users as &$user) {
-            if (normalize_email($user['email'] ?? '') === $email) {
-                $found = &$user;
-                break;
-            }
-        }
-        unset($user);
-        if ($found) {
-            if (password_verify($password, $found['password'])) {
-                $needsWrite = false;
-                if (app_password_needs_rehash_value($found['password'])) {
-                    foreach ($users as &$storedUser) {
-                        if (normalize_email($storedUser['email'] ?? '') === $email) {
-                            $storedUser['password'] = app_hash_password($password);
-                            $needsWrite = true;
-                            break;
-                        }
-                    }
-                    unset($storedUser);
-                }
+        $found = app_user_storage_get_user_by_email($email);
+        if (is_array($found)) {
+            if (password_verify($password, (string) ($found['password'] ?? ''))) {
                 $writeOk = true;
-                if ($needsWrite) {
+                if (app_password_needs_rehash_value((string) $found['password'])) {
                     try {
-                        json_write_file(APP_USERS_FILE, $users);
+                        $updatedUser = app_user_storage_update_user($email, function ($storedUser) use ($password) {
+                            $storedUser['password'] = app_hash_password($password);
+                            return $storedUser;
+                        });
+                        $writeOk = is_array($updatedUser);
                     } catch (RuntimeException $exception) {
-                        $error = 'فایل کاربران در وضعیت امنی برای بروزرسانی نیست. لطفاً بکاپ را بررسی کنید.';
+                        $error = 'بروزرسانی اطلاعات کاربر انجام نشد. لطفاً دوباره تلاش کنید.';
                         $writeOk = false;
                     }
                 }
-                if (!$writeOk) {
-                    // Keep the user on the page rather than risking a partial login flow.
-                } else {
+                if ($writeOk) {
                     rate_limit_clear('login', $loginBucket);
                     app_complete_login($email, $stayLoggedIn, 'home');
                 }
@@ -74,11 +57,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } else {
                 $newUser = ['email' => $email, 'password' => app_hash_password($password)];
                 if ($name !== '') $newUser['name'] = $name;
-                $users[] = $newUser;
                 try {
-                    json_write_file(APP_USERS_FILE, $users);
+                    $createdUser = app_user_storage_create_user($newUser);
+                    if (!is_array($createdUser)) {
+                        $error = 'این ایمیل قبلاً ثبت شده است.';
+                    }
                 } catch (RuntimeException $exception) {
-                    $error = 'فایل کاربران در وضعیت امنی برای ثبت‌نام نیست. لطفاً بکاپ را بررسی کنید.';
+                    $error = 'ثبت‌نام کاربر انجام نشد. لطفاً دوباره تلاش کنید.';
                     app_log_users_file_event('register-blocked', [
                         'email' => $email,
                         'reason' => $exception->getMessage(),
@@ -98,14 +83,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if (isset($_SESSION['user'])) {
-    $users = app_users();
-    $email = current_user_email();
-    foreach ($users as $user) {
-        if (normalize_email($user['email'] ?? '') === $email) {
+        $email = current_user_email();
+        $user = app_user_record($email);
+        if (is_array($user)) {
             $name = normalize_name($user['name'] ?? '');
-            break;
         }
-    }
     }
 }
 

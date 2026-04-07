@@ -20,6 +20,8 @@ $deleteError = '';
 $switchAccountError = '';
 $globalVideoUploadError = '';
 $videoUploadAllowlistError = '';
+$userStorageError = '';
+$userStorageReport = null;
 $successMessage = app_flash_pull('settings_notice', '');
 $noticeUpdatedText = app_format_persian_datetime(app_site_notice_updated_timestamp());
 $noticeUpdatedParts = $noticeUpdatedText !== '' ? preg_split('/\s+/', trim($noticeUpdatedText), 2) : [];
@@ -41,6 +43,8 @@ $canUseAccountSwitcher = $canAccessAdminPanel;
 $canManageGlobalVideoUploads = $canAccessAdminPanel;
 $canManageVideoUploadAllowlist = $canAccessAdminPanel;
 $canViewUserDirectory = $canAccessAdminPanel;
+$currentUserStorageMode = app_user_storage_mode();
+$migrationSecretRequired = app_user_storage_requires_migration_secret();
 $globalVideoUploadsEnabled = app_global_video_upload_enabled();
 $managedVideoUploadEntries = $canManageVideoUploadAllowlist ? app_video_upload_allowed_email_entries() : [];
 $switchTargetEmail = '';
@@ -71,13 +75,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         if ($profileError === '') {
-            json_update_file(APP_USERS_FILE, [], function ($storedUsers) use ($myEmail, $newName, $newProfileImage, &$previousProfileImage, &$updated) {
-                $storedUsers = is_array($storedUsers) ? $storedUsers : [];
-                foreach ($storedUsers as &$user) {
-                    if (normalize_email($user['email'] ?? '') !== $myEmail) {
-                        continue;
-                    }
-
+            try {
+                $updatedUser = app_user_storage_update_user($myEmail, function ($user) use ($newName, $newProfileImage, &$previousProfileImage, &$updated) {
                     if ($newName === '') {
                         unset($user['name']);
                     } else {
@@ -90,12 +89,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
 
                     $updated = true;
-                    return $storedUsers;
+                    return $user;
+                });
+                if (!is_array($updatedUser)) {
+                    $updated = false;
                 }
-                unset($user);
-
-                return $storedUsers;
-            });
+            } catch (RuntimeException $error) {
+                $profileError = $error->getMessage();
+            }
 
             if ($newProfileImage !== null && !$updated) {
                 app_delete_profile_image_file($newProfileImage);
@@ -130,26 +131,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($hasCryptoKeys && $privateKeyBox === null) {
             $passwordError = 'برای تغییر رمز عبور، کلید خصوصی باید با رمز جدید بازبسته شود. صفحه را دوباره تلاش کنید.';
         } else {
-            json_update_file(APP_USERS_FILE, [], function ($storedUsers) use ($myEmail, $newPassword, $privateKeyBox, $hasCryptoKeys) {
-                $storedUsers = is_array($storedUsers) ? $storedUsers : [];
-                foreach ($storedUsers as &$user) {
-                    if (normalize_email($user['email'] ?? '') !== $myEmail) {
-                        continue;
-                    }
-
+            try {
+                $updatedUser = app_user_storage_update_user($myEmail, function ($user) use ($newPassword, $privateKeyBox, $hasCryptoKeys) {
                     $user['password'] = app_hash_password($newPassword);
                     if ($hasCryptoKeys && $privateKeyBox !== null) {
                         $user['private_key_box'] = $privateKeyBox;
                     }
-                    return $storedUsers;
+                    return $user;
+                });
+                if (!is_array($updatedUser)) {
+                    $passwordError = 'کاربر برای بروزرسانی پیدا نشد.';
                 }
-                unset($user);
+            } catch (RuntimeException $error) {
+                $passwordError = $error->getMessage();
+            }
 
-                return $storedUsers;
-            });
-
-            app_flash_set('settings_notice', 'رمز عبور با موفقیت بروزرسانی شد.');
-            app_redirect('settings');
+            if ($passwordError === '') {
+                app_flash_set('settings_notice', 'رمز عبور با موفقیت بروزرسانی شد.');
+                app_redirect('settings');
+            }
         }
     }
 
@@ -250,6 +250,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     }
+
+    if ($action === 'migrate_users_to_db') {
+        $migrationSecret = (string) ($_POST['migration_secret'] ?? '');
+        if (!app_user_storage_can_run_migration($myEmail, $migrationSecret)) {
+            $userStorageError = $migrationSecretRequired
+                ? 'مجوز مهاجرت تأیید نشد. رمز مهاجرت را بررسی کنید.'
+                : 'مجوز اجرای مهاجرت برای این حساب وجود ندارد.';
+        } else {
+            try {
+                $userStorageReport = app_user_storage_migrate_json_users_to_db();
+                if (empty($userStorageReport['errors'])) {
+                    app_user_storage_set_mode_override('db');
+                    $currentUserStorageMode = app_user_storage_mode();
+                    $successMessage = 'مهاجرت کاربران کامل شد و ذخیره‌سازی کاربران روی MariaDB قرار گرفت.';
+                } else {
+                    $userStorageError = 'مهاجرت کامل نشد. گزارش را بررسی کنید.';
+                }
+            } catch (RuntimeException $error) {
+                $userStorageError = $error->getMessage();
+            } catch (Throwable $error) {
+                $userStorageError = $error->getMessage();
+            }
+        }
+    }
+
+    if ($action === 'switch_user_storage_mode') {
+        $requestedMode = app_user_storage_normalize_mode($_POST['user_storage_mode'] ?? '');
+        if (!$canAccessAdminPanel) {
+            $userStorageError = 'تغییر حالت ذخیره‌سازی کاربران فقط برای ادمین فعال است.';
+        } elseif (in_array($requestedMode, ['db', 'hybrid'], true) && !app_user_storage_db_is_configured()) {
+            $userStorageError = 'تنظیمات پایگاه داده کاربران کامل نیست.';
+        } elseif (in_array($requestedMode, ['db', 'hybrid'], true) && !app_user_storage_db_is_ready()) {
+            $userStorageError = 'جدول کاربران هنوز در MariaDB ساخته نشده است. ابتدا مهاجرت را اجرا کنید.';
+        } else {
+            try {
+                app_user_storage_set_mode_override($requestedMode);
+                $currentUserStorageMode = app_user_storage_mode();
+                $successMessage = 'حالت ذخیره‌سازی کاربران به ' . app_user_storage_mode_label($currentUserStorageMode) . ' تغییر کرد.';
+            } catch (RuntimeException $error) {
+                $userStorageError = $error->getMessage();
+            }
+        }
+    }
 }
 
 app_close_session_readonly();
@@ -264,6 +307,7 @@ $websiteUserCount = 0;
 $displayWebsiteUserCount = 0;
 $globalVideoUploadsEnabled = app_global_video_upload_enabled();
 $managedVideoUploadEntries = $canManageVideoUploadAllowlist ? app_video_upload_allowed_email_entries() : [];
+$currentUserStorageMode = app_user_storage_mode();
 
 if ($canViewWebsiteStats) {
     foreach ($users as $userRecord) {
@@ -412,6 +456,65 @@ if ($canViewWebsiteStats) {
                         <?php endif; ?>
                         <button type="submit">ورود سریع به <?=htmlspecialchars($switchTargetEmail)?></button>
                     </form>
+                <?php endif; ?>
+                <form method="POST" class="settings-form" style="max-width:28rem;">
+                    <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
+                    <input type="hidden" name="action" value="switch_user_storage_mode">
+                    <div class="settings-muted">حالت فعلی ذخیره‌سازی کاربران: <strong><?=htmlspecialchars(app_user_storage_mode_label($currentUserStorageMode))?></strong></div>
+                    <label for="user-storage-mode">تغییر حالت</label>
+                    <select id="user-storage-mode" name="user_storage_mode">
+                        <option value="json"<?= $currentUserStorageMode === 'json' ? ' selected' : '' ?>>JSON</option>
+                        <option value="db"<?= $currentUserStorageMode === 'db' ? ' selected' : '' ?>>MariaDB</option>
+                        <option value="hybrid"<?= $currentUserStorageMode === 'hybrid' ? ' selected' : '' ?>>Hybrid</option>
+                    </select>
+                    <?php if ($userStorageError !== '' && $userStorageReport === null): ?>
+                        <div class="settings-message error-message"><?=htmlspecialchars($userStorageError)?></div>
+                    <?php endif; ?>
+                    <button type="submit">ذخیره حالت ذخیره‌سازی کاربران</button>
+                </form>
+                <form method="POST" class="settings-form" style="max-width:28rem;">
+                    <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
+                    <input type="hidden" name="action" value="migrate_users_to_db">
+                    <div class="settings-muted">این عملیات جدول کاربران را در MariaDB می‌سازد، کاربران فعلی را از فایل JSON وارد می‌کند، فایل فعلی را دست‌نخورده نگه می‌دارد و در صورت موفقیت، حالت را روی MariaDB قرار می‌دهد.</div>
+                    <?php if ($migrationSecretRequired): ?>
+                        <label for="migration-secret">رمز مهاجرت</label>
+                        <input id="migration-secret" type="password" name="migration_secret" autocomplete="off">
+                    <?php endif; ?>
+                    <?php if ($userStorageError !== '' && $userStorageReport !== null): ?>
+                        <div class="settings-message error-message"><?=htmlspecialchars($userStorageError)?></div>
+                    <?php endif; ?>
+                    <button type="submit">ساخت جدول کاربران + مهاجرت به MariaDB</button>
+                </form>
+            </div>
+        </div>
+    <?php endif; ?>
+
+    <?php if ($canAccessAdminPanel && is_array($userStorageReport)): ?>
+        <div class="settings-card">
+            <h2>گزارش مهاجرت کاربران</h2>
+            <div class="settings-form">
+                <div class="settings-muted">وضعیت جدول: <?=htmlspecialchars((string) $userStorageReport['table_status'])?></div>
+                <div class="settings-muted">تعداد ردیف‌های JSON: <?=htmlspecialchars((string) ($userStorageReport['json_users_found'] ?? 0))?></div>
+                <div class="settings-muted">کاربران معتبر: <?=htmlspecialchars((string) ($userStorageReport['valid_users'] ?? 0))?></div>
+                <div class="settings-muted">درج‌شده: <?=htmlspecialchars((string) ($userStorageReport['inserted'] ?? 0))?></div>
+                <div class="settings-muted">از قبل موجود: <?=htmlspecialchars((string) ($userStorageReport['skipped_existing'] ?? 0))?></div>
+                <div class="settings-muted">نامعتبر/ردشده: <?=htmlspecialchars((string) ($userStorageReport['skipped_invalid'] ?? 0))?></div>
+                <div class="settings-muted">ایمیل تکراری در JSON: <?=htmlspecialchars((string) ($userStorageReport['duplicate_emails'] ?? 0))?></div>
+                <div class="settings-muted">تعارض با داده DB: <?=htmlspecialchars((string) ($userStorageReport['conflicts'] ?? 0))?></div>
+                <?php if (!empty($userStorageReport['notes'])): ?>
+                    <div class="settings-message">
+                        <?=nl2br(htmlspecialchars(implode("\n", array_slice((array) $userStorageReport['notes'], 0, 20))))?>
+                    </div>
+                <?php endif; ?>
+                <?php if (!empty($userStorageReport['warnings'])): ?>
+                    <div class="settings-message">
+                        <?=nl2br(htmlspecialchars(implode("\n", array_slice((array) $userStorageReport['warnings'], 0, 20))))?>
+                    </div>
+                <?php endif; ?>
+                <?php if (!empty($userStorageReport['errors'])): ?>
+                    <div class="settings-message error-message">
+                        <?=nl2br(htmlspecialchars(implode("\n", array_slice((array) $userStorageReport['errors'], 0, 20))))?>
+                    </div>
                 <?php endif; ?>
             </div>
         </div>

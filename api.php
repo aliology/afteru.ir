@@ -999,36 +999,29 @@ if ($action === 'store_keys') {
 
     $status = 'missing';
     try {
-        json_update_file(APP_USERS_FILE, [], function ($storedUsers) use ($myEmail, $publicKey, $privateKeyBox, &$status) {
-            $storedUsers = is_array($storedUsers) ? $storedUsers : [];
-            foreach ($storedUsers as &$user) {
-                if (normalize_email($user['email'] ?? '') !== $myEmail) {
-                    continue;
+        $updatedUser = app_user_storage_update_user($myEmail, function ($user) use ($publicKey, $privateKeyBox, &$status) {
+            $status = 'found';
+            $existingPublic = app_validate_public_key_jwk($user['public_key'] ?? null);
+            $existingBox = app_validate_private_key_box($user['private_key_box'] ?? null);
+            if ($existingPublic !== null || $existingBox !== null) {
+                if ($existingPublic === $publicKey && $existingBox === $privateKeyBox) {
+                    $status = 'ok';
+                    return $user;
                 }
 
-                $status = 'found';
-                $existingPublic = app_validate_public_key_jwk($user['public_key'] ?? null);
-                $existingBox = app_validate_private_key_box($user['private_key_box'] ?? null);
-                if ($existingPublic !== null || $existingBox !== null) {
-                    if ($existingPublic === $publicKey && $existingBox === $privateKeyBox) {
-                        $status = 'ok';
-                        return $storedUsers;
-                    }
-
-                    $status = 'exists';
-                    return $storedUsers;
-                }
-
-                $user['crypto_version'] = 'e2ee-rsa-oaep-aes-gcm-v1';
-                $user['public_key'] = $publicKey;
-                $user['private_key_box'] = $privateKeyBox;
-                $status = 'ok';
-                return $storedUsers;
+                $status = 'exists';
+                return $user;
             }
-            unset($user);
 
-            return $storedUsers;
+            $user['crypto_version'] = 'e2ee-rsa-oaep-aes-gcm-v1';
+            $user['public_key'] = $publicKey;
+            $user['private_key_box'] = $privateKeyBox;
+            $status = 'ok';
+            return $user;
         });
+        if (!is_array($updatedUser)) {
+            $status = 'missing';
+        }
     } catch (RuntimeException $exception) {
         http_response_code(503);
         exit('USERS_FILE');
@@ -1064,23 +1057,16 @@ if ($action === 'replace_keys') {
 
     $updated = false;
     try {
-        json_update_file(APP_USERS_FILE, [], function ($storedUsers) use ($myEmail, $publicKey, $privateKeyBox, &$updated) {
-            $storedUsers = is_array($storedUsers) ? $storedUsers : [];
-            foreach ($storedUsers as &$user) {
-                if (normalize_email($user['email'] ?? '') !== $myEmail) {
-                    continue;
-                }
-
-                $user['crypto_version'] = 'e2ee-rsa-oaep-aes-gcm-v1';
-                $user['public_key'] = $publicKey;
-                $user['private_key_box'] = $privateKeyBox;
-                $updated = true;
-                return $storedUsers;
-            }
-            unset($user);
-
-            return $storedUsers;
+        $updatedUser = app_user_storage_update_user($myEmail, function ($user) use ($publicKey, $privateKeyBox, &$updated) {
+            $user['crypto_version'] = 'e2ee-rsa-oaep-aes-gcm-v1';
+            $user['public_key'] = $publicKey;
+            $user['private_key_box'] = $privateKeyBox;
+            $updated = true;
+            return $user;
         });
+        if (!is_array($updatedUser)) {
+            $updated = false;
+        }
     } catch (RuntimeException $exception) {
         http_response_code(503);
         exit('USERS_FILE');
