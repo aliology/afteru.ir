@@ -191,6 +191,15 @@ function app_resolve_reply_to_message_id($messages, $candidateId) {
     return app_find_message_row_by_id($messages, $candidateId) !== null ? $candidateId : '';
 }
 
+function app_resolve_reply_to_message_id_for_descriptor($descriptor, $candidateId) {
+    $candidateId = normalize_message_id($candidateId);
+    if ($candidateId === '') {
+        return '';
+    }
+
+    return app_message_storage_resolve_reply_to_message_id($descriptor, $candidateId);
+}
+
 function app_call_storage_path($chatPair) {
     if (!is_array($chatPair) || count($chatPair) !== 2) {
         return '';
@@ -818,6 +827,16 @@ function app_cleanup_expired_call_video_if_due() {
 function app_message_poll_file_has_updates($path, $lastTime) {
     $path = (string) $path;
     $lastTime = max(0, (int) $lastTime);
+    if (app_message_storage_mode_uses_db() && app_message_storage_is_message_path($path)) {
+        try {
+            return app_message_storage_thread_has_updates(app_message_storage_descriptor_from_path($path), $lastTime);
+        } catch (Throwable $error) {
+            if (app_message_storage_mode() !== 'hybrid') {
+                throw $error;
+            }
+        }
+    }
+
     if ($path === '' || $lastTime <= 0 || !is_file($path)) {
         return true;
     }
@@ -1296,7 +1315,7 @@ if ($action === 'image') {
             exit('DENIED');
         }
 
-        $messageRow = app_find_message_row_by_id(json_read_file(app_group_storage_path($groupId), []), $messageId);
+        $messageRow = app_message_storage_find_message_row(app_message_storage_group_descriptor($groupId), $messageId);
         $image = is_array($messageRow) ? app_normalize_message_image($messageRow['image'] ?? null) : null;
         if ($image === null || !app_message_image_is_available($image, $myEmail)) {
             http_response_code(404);
@@ -1314,7 +1333,7 @@ if ($action === 'image') {
             exit('CHAT');
         }
 
-        $messageRow = app_find_message_row_by_id(json_read_file(conversation_storage_path($chatPair[0], $chatPair[1]), []), $messageId);
+        $messageRow = app_message_storage_find_message_row(app_message_storage_direct_descriptor($chatPair), $messageId);
         $image = is_array($messageRow) ? app_normalize_message_image($messageRow['image'] ?? null) : null;
         if ($image === null || !app_message_image_is_available($image, $myEmail)) {
             http_response_code(404);
@@ -1370,7 +1389,7 @@ if ($action === 'video') {
             exit('DENIED');
         }
 
-        $messageRow = app_find_message_row_by_id(json_read_file(app_group_storage_path($groupId), []), $messageId);
+        $messageRow = app_message_storage_find_message_row(app_message_storage_group_descriptor($groupId), $messageId);
         $video = is_array($messageRow) ? app_normalize_message_video($messageRow['video'] ?? null) : null;
         if ($video === null || !app_message_video_is_available($video, $myEmail)) {
             http_response_code(404);
@@ -1388,7 +1407,7 @@ if ($action === 'video') {
             exit('CHAT');
         }
 
-        $messageRow = app_find_message_row_by_id(json_read_file(conversation_storage_path($chatPair[0], $chatPair[1]), []), $messageId);
+        $messageRow = app_message_storage_find_message_row(app_message_storage_direct_descriptor($chatPair), $messageId);
         $video = is_array($messageRow) ? app_normalize_message_video($messageRow['video'] ?? null) : null;
         if ($video === null || !app_message_video_is_available($video, $myEmail)) {
             http_response_code(404);
@@ -1441,7 +1460,7 @@ if ($action === 'pdf') {
             exit('DENIED');
         }
 
-        $messageRow = app_find_message_row_by_id(json_read_file(app_group_storage_path($groupId), []), $messageId);
+        $messageRow = app_message_storage_find_message_row(app_message_storage_group_descriptor($groupId), $messageId);
         $pdf = is_array($messageRow) ? app_normalize_message_pdf($messageRow['pdf'] ?? null) : null;
         if ($pdf === null || !app_message_pdf_is_available($pdf, $myEmail)) {
             http_response_code(404);
@@ -1459,7 +1478,7 @@ if ($action === 'pdf') {
             exit('CHAT');
         }
 
-        $messageRow = app_find_message_row_by_id(json_read_file(conversation_storage_path($chatPair[0], $chatPair[1]), []), $messageId);
+        $messageRow = app_message_storage_find_message_row(app_message_storage_direct_descriptor($chatPair), $messageId);
         $pdf = is_array($messageRow) ? app_normalize_message_pdf($messageRow['pdf'] ?? null) : null;
         if ($pdf === null || !app_message_pdf_is_available($pdf, $myEmail)) {
             http_response_code(404);
@@ -1513,7 +1532,7 @@ if ($action === 'audio') {
             exit('DENIED');
         }
 
-        $messageRow = app_find_message_row_by_id(json_read_file(app_group_storage_path($groupId), []), $messageId);
+        $messageRow = app_message_storage_find_message_row(app_message_storage_group_descriptor($groupId), $messageId);
         $audio = is_array($messageRow) ? app_normalize_message_audio($messageRow['audio'] ?? null) : null;
         if ($audio === null || !app_message_audio_is_available($audio, $myEmail)) {
             http_response_code(404);
@@ -1531,7 +1550,7 @@ if ($action === 'audio') {
             exit('CHAT');
         }
 
-        $messageRow = app_find_message_row_by_id(json_read_file(conversation_storage_path($chatPair[0], $chatPair[1]), []), $messageId);
+        $messageRow = app_message_storage_find_message_row(app_message_storage_direct_descriptor($chatPair), $messageId);
         $audio = is_array($messageRow) ? app_normalize_message_audio($messageRow['audio'] ?? null) : null;
         if ($audio === null || !app_message_audio_is_available($audio, $myEmail)) {
             http_response_code(404);
@@ -1583,7 +1602,7 @@ if ($action === 'voice') {
             exit('DENIED');
         }
 
-        $messageRow = app_find_message_row_by_id(json_read_file(app_group_storage_path($groupId), []), $messageId);
+        $messageRow = app_message_storage_find_message_row(app_message_storage_group_descriptor($groupId), $messageId);
         $voice = is_array($messageRow) ? app_normalize_message_voice($messageRow['voice'] ?? null) : null;
         if ($voice === null || !app_message_voice_is_available($voice, $myEmail)) {
             http_response_code(404);
@@ -1601,7 +1620,7 @@ if ($action === 'voice') {
             exit('CHAT');
         }
 
-        $messageRow = app_find_message_row_by_id(json_read_file(conversation_storage_path($chatPair[0], $chatPair[1]), []), $messageId);
+        $messageRow = app_message_storage_find_message_row(app_message_storage_direct_descriptor($chatPair), $messageId);
         $voice = is_array($messageRow) ? app_normalize_message_voice($messageRow['voice'] ?? null) : null;
         if ($voice === null || !app_message_voice_is_available($voice, $myEmail)) {
             http_response_code(404);
@@ -1646,6 +1665,7 @@ if ($action === 'send') {
             exit('DENIED');
         }
 
+        $descriptor = app_message_storage_group_descriptor($groupId);
         $participants = app_group_member_emails($group);
         $payload = app_validate_message_payload(app_json_decode_object($_POST['payload'] ?? ''), $participants);
         $legacyMessage = null;
@@ -1731,48 +1751,45 @@ if ($action === 'send') {
 
         $timestamp = time();
         $messageId = create_message_id();
-        $storedMessage = null;
-        $filename = app_group_storage_path($groupId);
-        $existingMessages = json_read_file($filename, []);
-        $replyToId = app_resolve_reply_to_message_id($existingMessages, $_POST['reply_to_id'] ?? '');
-        json_update_file($filename, [], function ($messages) use ($myEmail, $payload, $legacyMessage, $image, $video, $pdf, $audio, $voice, $timestamp, $messageId, $replyToId, &$storedMessage) {
-            $messages = is_array($messages) ? $messages : [];
-            if ($payload !== null) {
-                $storedMessage = [
-                    'id' => $messageId,
-                    'from' => $myEmail,
-                    'version' => $payload['version'],
-                    'ciphertext' => $payload['ciphertext'],
-                    'iv' => $payload['iv'],
-                    'keys' => $payload['keys'],
-                    'time' => $timestamp,
-                    'reply_to_id' => $replyToId,
-                    'image' => $image,
-                    'video' => $video,
-                    'voice' => $voice,
-                    'pdf' => $pdf,
-                    'audio' => $audio,
-                ];
-            } else {
-                $storedMessage = [
-                    'id' => $messageId,
-                    'from' => $myEmail,
-                    'version' => 'server-v1',
-                    'msg' => $legacyMessage,
-                    'time' => $timestamp,
-                    'reply_to_id' => $replyToId,
-                    'image' => $image,
-                    'video' => $video,
-                    'voice' => $voice,
-                    'pdf' => $pdf,
-                    'audio' => $audio,
-                ];
-            }
+        $replyToId = app_resolve_reply_to_message_id_for_descriptor($descriptor, $_POST['reply_to_id'] ?? '');
+        if ($payload !== null) {
+            $storedMessage = [
+                'id' => $messageId,
+                'from' => $myEmail,
+                'version' => $payload['version'],
+                'ciphertext' => $payload['ciphertext'],
+                'iv' => $payload['iv'],
+                'keys' => $payload['keys'],
+                'time' => $timestamp,
+                'reply_to_id' => $replyToId,
+                'image' => $image,
+                'video' => $video,
+                'voice' => $voice,
+                'pdf' => $pdf,
+                'audio' => $audio,
+            ];
+        } else {
+            $storedMessage = [
+                'id' => $messageId,
+                'from' => $myEmail,
+                'version' => 'server-v1',
+                'msg' => $legacyMessage,
+                'time' => $timestamp,
+                'reply_to_id' => $replyToId,
+                'image' => $image,
+                'video' => $video,
+                'voice' => $voice,
+                'pdf' => $pdf,
+                'audio' => $audio,
+            ];
+        }
 
-            $messages[] = $storedMessage;
-
-            return $messages;
-        });
+        try {
+            $storedMessage = app_message_storage_append_message($descriptor, $storedMessage, $messageId);
+        } catch (RuntimeException $exception) {
+            http_response_code(503);
+            exit('MESSAGES');
+        }
 
         try {
             json_update_file(APP_GROUPS_FILE, [], function ($groups) use ($groupId, $timestamp) {
@@ -1926,48 +1943,46 @@ if ($action === 'send') {
 
     $timestamp = time();
     $messageId = create_message_id();
-    $storedMessage = null;
-    $filename = conversation_storage_path($chatPair[0], $chatPair[1]);
-    $existingMessages = json_read_file($filename, []);
-    $replyToId = app_resolve_reply_to_message_id($existingMessages, $_POST['reply_to_id'] ?? '');
-    json_update_file($filename, [], function ($messages) use ($myEmail, $payload, $legacyMessage, $image, $video, $pdf, $audio, $voice, $timestamp, $messageId, $replyToId, &$storedMessage) {
-        $messages = is_array($messages) ? $messages : [];
-        if ($payload !== null) {
-            $storedMessage = [
-                'id' => $messageId,
-                'from' => $myEmail,
-                'version' => $payload['version'],
-                'ciphertext' => $payload['ciphertext'],
-                'iv' => $payload['iv'],
-                'keys' => $payload['keys'],
-                'time' => $timestamp,
-                'reply_to_id' => $replyToId,
-                'image' => $image,
-                'video' => $video,
-                'voice' => $voice,
-                'pdf' => $pdf,
-                'audio' => $audio,
-            ];
-        } else {
-            $storedMessage = [
-                'id' => $messageId,
-                'from' => $myEmail,
-                'version' => 'server-v1',
-                'msg' => $legacyMessage,
-                'time' => $timestamp,
-                'reply_to_id' => $replyToId,
-                'image' => $image,
-                'video' => $video,
-                'voice' => $voice,
-                'pdf' => $pdf,
-                'audio' => $audio,
-            ];
-        }
+    $descriptor = app_message_storage_direct_descriptor($chatPair);
+    $replyToId = app_resolve_reply_to_message_id_for_descriptor($descriptor, $_POST['reply_to_id'] ?? '');
+    if ($payload !== null) {
+        $storedMessage = [
+            'id' => $messageId,
+            'from' => $myEmail,
+            'version' => $payload['version'],
+            'ciphertext' => $payload['ciphertext'],
+            'iv' => $payload['iv'],
+            'keys' => $payload['keys'],
+            'time' => $timestamp,
+            'reply_to_id' => $replyToId,
+            'image' => $image,
+            'video' => $video,
+            'voice' => $voice,
+            'pdf' => $pdf,
+            'audio' => $audio,
+        ];
+    } else {
+        $storedMessage = [
+            'id' => $messageId,
+            'from' => $myEmail,
+            'version' => 'server-v1',
+            'msg' => $legacyMessage,
+            'time' => $timestamp,
+            'reply_to_id' => $replyToId,
+            'image' => $image,
+            'video' => $video,
+            'voice' => $voice,
+            'pdf' => $pdf,
+            'audio' => $audio,
+        ];
+    }
 
-        $messages[] = $storedMessage;
-
-        return $messages;
-    });
+    try {
+        $storedMessage = app_message_storage_append_message($descriptor, $storedMessage, $messageId);
+    } catch (RuntimeException $exception) {
+        http_response_code(503);
+        exit('MESSAGES');
+    }
 
     $recentDir = APP_STORAGE_DIR . '/recent/';
     ensure_directory($recentDir);
@@ -2032,34 +2047,25 @@ if ($action === 'delete_own_message' || $action === 'delete_message_for_me') {
     }
 
     $threadKey = '';
+    $descriptor = null;
     if ($groupId !== '') {
         $group = app_group_record($groupId);
         if (!is_array($group) || !app_group_has_member($group, $myEmail)) {
             http_response_code(404);
             exit('CHAT');
         }
-        $messages = json_read_file(app_group_storage_path($groupId), []);
         $threadKey = group_thread_read_key($groupId);
+        $descriptor = app_message_storage_group_descriptor($groupId);
     } else {
         if (!app_direct_chat_is_accessible($chatPair, $users)) {
             http_response_code(404);
             exit('CHAT');
         }
-        $messages = json_read_file(conversation_storage_path($chatPair[0], $chatPair[1]), []);
         $threadKey = direct_thread_read_key($chatPair[0], $chatPair[1]);
+        $descriptor = app_message_storage_direct_descriptor($chatPair);
     }
 
-    $messageFound = false;
-    foreach ($messages as $index => $msg) {
-        if (app_message_id($msg, $index) !== $messageId) {
-            continue;
-        }
-
-        $messageFound = true;
-        break;
-    }
-
-    if (!$messageFound) {
+    if (!app_message_storage_message_exists($descriptor, $messageId)) {
         http_response_code(404);
         exit('MESSAGE');
     }
@@ -2100,14 +2106,14 @@ if ($action === 'edit_own_message') {
             exit('CHAT');
         }
         $participants = app_group_member_emails($group);
-        $filename = app_group_storage_path($groupId);
+        $descriptor = app_message_storage_group_descriptor($groupId);
     } else {
         if (!app_direct_chat_is_accessible($chatPair, $users)) {
             http_response_code(404);
             exit('CHAT');
         }
         $participants = $chatPair;
-        $filename = conversation_storage_path($chatPair[0], $chatPair[1]);
+        $descriptor = app_message_storage_direct_descriptor($chatPair);
     }
 
     $payload = app_validate_message_payload(app_json_decode_object($_POST['payload'] ?? ''), $participants);
@@ -2129,43 +2135,29 @@ if ($action === 'edit_own_message') {
     }
 
     $updated = false;
-    json_update_file($filename, [], function ($messages) use ($myEmail, $messageId, $payload, $legacyMessage, &$updated) {
-        $messages = is_array($messages) ? $messages : [];
-        foreach ($messages as $index => &$msg) {
-            if (app_message_id($msg, $index) !== $messageId) {
-                continue;
-            }
-
-            if (normalize_email($msg['from'] ?? '') !== $myEmail) {
-                return $messages;
-            }
-
-            if (app_message_has_media_attachment($msg)) {
-                return $messages;
-            }
-
-            if ($payload !== null) {
-                $msg['version'] = $payload['version'];
-                $msg['ciphertext'] = $payload['ciphertext'];
-                $msg['iv'] = $payload['iv'];
-                $msg['keys'] = $payload['keys'];
-                unset($msg['msg']);
-            } else {
-                $msg['version'] = 'server-v1';
-                $msg['msg'] = $legacyMessage;
-                unset($msg['ciphertext'], $msg['iv'], $msg['keys']);
-            }
-
-            $msg['edited_at'] = time();
-            if (normalize_message_id($msg['id'] ?? '') === '') {
-                $msg['id'] = $messageId;
-            }
-            $updated = true;
-            return $messages;
+    app_message_storage_update_message($descriptor, $messageId, function ($msg) use ($myEmail, $messageId, $payload, $legacyMessage, &$updated) {
+        if (!is_array($msg) || normalize_email($msg['from'] ?? '') !== $myEmail || app_message_has_media_attachment($msg)) {
+            return $msg;
         }
-        unset($msg);
 
-        return $messages;
+        if ($payload !== null) {
+            $msg['version'] = $payload['version'];
+            $msg['ciphertext'] = $payload['ciphertext'];
+            $msg['iv'] = $payload['iv'];
+            $msg['keys'] = $payload['keys'];
+            unset($msg['msg']);
+        } else {
+            $msg['version'] = 'server-v1';
+            $msg['msg'] = $legacyMessage;
+            unset($msg['ciphertext'], $msg['iv'], $msg['keys']);
+        }
+
+        $msg['edited_at'] = time();
+        if (normalize_message_id($msg['id'] ?? '') === '') {
+            $msg['id'] = $messageId;
+        }
+        $updated = true;
+        return $msg;
     });
 
     if (!$updated) {
@@ -2213,7 +2205,7 @@ if ($action === 'react_message') {
             exit;
         }
 
-        $filename = app_group_storage_path($groupId);
+        $descriptor = app_message_storage_group_descriptor($groupId);
         $queryParams = ['gid' => $groupId];
     } else {
         if (!app_direct_chat_is_accessible($chatPair, $users)) {
@@ -2222,7 +2214,7 @@ if ($action === 'react_message') {
             exit;
         }
 
-        $filename = conversation_storage_path($chatPair[0], $chatPair[1]);
+        $descriptor = app_message_storage_direct_descriptor($chatPair);
         $queryParams = ['cid' => $_POST['cid'] ?? ''];
         $includeDirectMeta = true;
     }
@@ -2230,24 +2222,17 @@ if ($action === 'react_message') {
     $updated = false;
     $updatedMessage = null;
     $emoji = (string) ($_POST['emoji'] ?? '');
-    json_update_file($filename, [], function ($messages) use ($myEmail, $messageId, $emoji, &$updated, &$updatedMessage) {
-        $messages = is_array($messages) ? $messages : [];
-        foreach ($messages as $index => &$msg) {
-            if (app_message_id($msg, $index) !== $messageId || !is_array($msg)) {
-                continue;
-            }
-
-            $msg = app_apply_message_reaction($msg, $myEmail, $emoji);
-            if (normalize_message_id($msg['id'] ?? '') === '') {
-                $msg['id'] = $messageId;
-            }
-            $updated = true;
-            $updatedMessage = $msg;
-            return $messages;
+    $updatedMessage = app_message_storage_update_message($descriptor, $messageId, function ($msg) use ($myEmail, $messageId, $emoji, &$updated) {
+        if (!is_array($msg)) {
+            return $msg;
         }
-        unset($msg);
 
-        return $messages;
+        $msg = app_apply_message_reaction($msg, $myEmail, $emoji);
+        if (normalize_message_id($msg['id'] ?? '') === '') {
+            $msg['id'] = $messageId;
+        }
+        $updated = true;
+        return $msg;
     });
 
     if (!$updated || !is_array($updatedMessage)) {
@@ -2894,32 +2879,29 @@ if ($action === 'mark_voice_played') {
 
     $updated = false;
     $voiceRow = null;
-    $filename = conversation_storage_path($chatPair[0], $chatPair[1]);
-    json_update_file($filename, [], function ($messages) use ($messageId, $myEmail, &$updated, &$voiceRow) {
-        $messages = is_array($messages) ? $messages : [];
-        foreach ($messages as $index => &$msg) {
-            if (app_message_id($msg, $index) !== $messageId) {
-                continue;
-            }
-
-            $voice = app_normalize_message_voice($msg['voice'] ?? null);
-            if ($voice === null || !app_message_voice_is_recipient($voice, $myEmail)) {
-                return $messages;
-            }
-
-            $updatedVoice = app_message_voice_mark_played($voice, $myEmail);
-            if ($updatedVoice === null) {
-                return $messages;
-            }
-
-            $msg['voice'] = $updatedVoice;
-            $voiceRow = $updatedVoice;
-            $updated = true;
-            return $messages;
+    $descriptor = app_message_storage_direct_descriptor($chatPair);
+    app_message_storage_update_message($descriptor, $messageId, function ($msg) use ($messageId, $myEmail, &$updated, &$voiceRow) {
+        if (!is_array($msg)) {
+            return $msg;
         }
-        unset($msg);
 
-        return $messages;
+        $voice = app_normalize_message_voice($msg['voice'] ?? null);
+        if ($voice === null || !app_message_voice_is_recipient($voice, $myEmail)) {
+            return $msg;
+        }
+
+        $updatedVoice = app_message_voice_mark_played($voice, $myEmail);
+        if ($updatedVoice === null) {
+            return $msg;
+        }
+
+        $msg['voice'] = $updatedVoice;
+        if (normalize_message_id($msg['id'] ?? '') === '') {
+            $msg['id'] = $messageId;
+        }
+        $voiceRow = $updatedVoice;
+        $updated = true;
+        return $msg;
     });
 
     if (!$updated || $voiceRow === null) {
@@ -2955,6 +2937,7 @@ if ($action === 'fetch') {
 
         $lastTime = isset($_GET['last']) ? max(0, (int) $_GET['last']) : 0;
         $messagePath = app_group_storage_path($groupId);
+        $descriptor = app_message_storage_group_descriptor($groupId);
         if ($lastTime > 0 && !app_message_poll_file_has_updates($messagePath, $lastTime)) {
             if ($includeMeta) {
                 echo json_encode([
@@ -2968,15 +2951,7 @@ if ($action === 'fetch') {
             exit;
         }
 
-        $messages = json_read_file($messagePath, []);
-
-        // On the initial page load (last=0) only deliver the most recent 150 messages.
-        // Subsequent incremental polls (last > 0) return only new messages, which are
-        // always a small delta. This prevents sending hundreds of KB of old ciphertext
-        // on every chat open — a major bandwidth saving on slow/unstable connections.
-        if ($lastTime === 0 && count($messages) > 150) {
-            $messages = array_slice($messages, -150);
-        }
+        $messages = app_message_storage_fetch_thread_messages($descriptor, $lastTime, 150);
 
         $result = [];
         $serverKey = null;
@@ -3070,6 +3045,7 @@ if ($action === 'fetch') {
 
     $lastTime = isset($_GET['last']) ? max(0, (int) $_GET['last']) : 0;
     $filename = conversation_storage_path($chatPair[0], $chatPair[1]);
+    $descriptor = app_message_storage_direct_descriptor($chatPair);
     $threadKey = direct_thread_read_key($chatPair[0], $chatPair[1]);
     $otherEmail = $myEmail === $chatPair[0] ? $chatPair[1] : $chatPair[0];
     $peerReadFile = APP_STORAGE_DIR . '/read/' . md5($otherEmail) . '.json';
@@ -3091,15 +3067,7 @@ if ($action === 'fetch') {
         exit;
     }
 
-    $messages = json_read_file($filename, []);
-
-    // On the initial page load (last=0) only deliver the most recent 150 messages.
-    // Subsequent incremental polls (last > 0) return only new messages, which are
-    // always a small delta. This prevents sending hundreds of KB of old ciphertext
-    // on every chat open — a major bandwidth saving on slow/unstable connections.
-    if ($lastTime === 0 && count($messages) > 150) {
-        $messages = array_slice($messages, -150);
-    }
+    $messages = app_message_storage_fetch_thread_messages($descriptor, $lastTime, 150);
 
     $visibility = app_chat_visibility_for_thread($myEmail, $threadKey);
     $result = [];
@@ -3162,22 +3130,7 @@ if ($action === 'fetch') {
     }
 
     if (!empty($voiceSeenMessageIds)) {
-        json_update_file($filename, [], function ($storedMessages) use ($voiceSeenMessageIds, $myEmail) {
-            $storedMessages = is_array($storedMessages) ? $storedMessages : [];
-            foreach ($storedMessages as $index => &$storedMessage) {
-                if (!in_array(app_message_id($storedMessage, $index), $voiceSeenMessageIds, true)) {
-                    continue;
-                }
-
-                $voice = app_normalize_message_voice($storedMessage['voice'] ?? null);
-                if ($voice !== null && app_message_voice_is_recipient($voice, $myEmail) && $voice['recipient_seen_at'] === 0) {
-                    $storedMessage['voice'] = app_message_voice_mark_seen($voice, $myEmail);
-                }
-            }
-            unset($storedMessage);
-
-            return $storedMessages;
-        });
+        app_message_storage_mark_voice_seen_many($descriptor, $voiceSeenMessageIds, $myEmail);
     }
 
     $readFile = APP_STORAGE_DIR . '/read/' . md5($myEmail) . '.json';

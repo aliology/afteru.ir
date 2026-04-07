@@ -259,15 +259,24 @@ if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             if ($groupError === '') {
-                $groupMessages = json_read_file(app_group_storage_path($groupId), []);
+                $descriptor = app_message_storage_group_descriptor($groupId);
+                $groupMessages = app_message_storage_mode() === 'json'
+                    ? json_read_file(app_group_storage_path($groupId), [])
+                    : app_message_storage_fetch_thread_messages($descriptor);
                 app_delete_images_from_messages($groupMessages);
                 app_delete_videos_from_messages($groupMessages);
                 app_delete_voices_from_messages($groupMessages);
+                app_delete_pdfs_from_messages($groupMessages);
+                app_delete_audios_from_messages($groupMessages);
                 app_delete_group_avatar_file($group['avatar'] ?? null);
 
-                $groupMessageFile = app_group_storage_path($groupId);
-                if (is_file($groupMessageFile)) {
-                    @unlink($groupMessageFile);
+                if (app_message_storage_mode() === 'json') {
+                    $groupMessageFile = app_group_storage_path($groupId);
+                    if (is_file($groupMessageFile)) {
+                        @unlink($groupMessageFile);
+                    }
+                } else {
+                    app_message_storage_delete_thread($descriptor);
                 }
 
                 app_redirect('home');
@@ -332,7 +341,6 @@ if ($chatType === 'group') {
     $threadTitle = $emailMap[$otherUser] ?? email_local_part($otherUser);
     $threadSubtitle = 'چت خصوصی';
     $threadReadKey = direct_thread_read_key($user1, $user2);
-    $messageFile = conversation_storage_path($myEmail, $otherUser);
     $headerAvatarUrl = app_user_profile_image_url($otherUserRecord);
     $headerAvatarInitial = app_avatar_initial($threadTitle);
 }
@@ -340,10 +348,19 @@ if ($chatType === 'group') {
 $readDir = APP_STORAGE_DIR . '/read/';
 ensure_directory($readDir);
 $readFile = $readDir . md5($myEmail) . '.json';
-$messages = json_read_file($messageFile, []);
+$threadDescriptor = $chatType === 'group'
+    ? app_message_storage_group_descriptor($groupId)
+    : app_message_storage_direct_descriptor([$myEmail, $otherUser]);
+$messages = app_message_storage_fetch_thread_messages($threadDescriptor);
 $readMap = is_file($readFile) ? json_read_file($readFile, []) : [];
 $threadLastReadBeforeOpen = max(0, (int) ($readMap[$threadReadKey] ?? 0));
-$latestThreadMessageTime = !empty($messages) ? (int) (end($messages)['time'] ?? 0) : 0;
+$latestThreadMessageTime = 0;
+foreach ($messages as $messageRow) {
+    $messageCursorTime = app_message_cursor_time($messageRow);
+    if ($messageCursorTime > $latestThreadMessageTime) {
+        $latestThreadMessageTime = $messageCursorTime;
+    }
+}
 app_update_thread_read_timestamp($myEmail, $threadReadKey, $latestThreadMessageTime);
 $autoAnswerCallSessionId = strtolower(trim((string) ($_GET['auto_answer_call'] ?? '')));
 if ($autoAnswerCallSessionId !== '' && preg_match('/^[a-f0-9]{32}$/', $autoAnswerCallSessionId) !== 1) {

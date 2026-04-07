@@ -78,6 +78,7 @@ define('APP_MEDIA_EXPIRY_MARKER_OFFSET', 315360000);
 define('APP_JSON_STORAGE_FLAGS', JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
 require_once __DIR__ . '/user-storage.php';
+require_once __DIR__ . '/message-storage.php';
 
 function app_users_file_log_path() {
     return APP_STORAGE_DIR . '/logs/users-file-events.log';
@@ -4696,7 +4697,7 @@ function app_direct_chat_has_storage($chatPair) {
         return false;
     }
 
-    return is_file(conversation_storage_path($chatPair[0], $chatPair[1]));
+    return app_message_storage_direct_has_storage($chatPair);
 }
 
 function app_direct_chat_is_accessible($chatPair, $users = null) {
@@ -5190,6 +5191,19 @@ function app_recent_direct_emails_for_user($myEmail, $users = null) {
         return [];
     }
 
+    if (app_message_storage_mode() !== 'json') {
+        try {
+            $recentEmails = app_message_storage_fetch_recent_direct_emails_for_user($myEmail, $users);
+            if (!empty($recentEmails)) {
+                return normalize_email_list($recentEmails);
+            }
+        } catch (Throwable $error) {
+            if (app_message_storage_mode() !== 'hybrid') {
+                throw $error;
+            }
+        }
+    }
+
     $users = is_array($users) ? $users : app_users();
     $recentDirectEmails = [];
     $recentFile = APP_STORAGE_DIR . '/recent/' . md5($myEmail) . '.json';
@@ -5519,7 +5533,7 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
     foreach ($recentDirectEmails as $recent) {
         $label = $directEmailMap[$recent] ?? email_local_part($recent);
         $userRecord = $directUserSummaries[$recent] ?? null;
-        $messages = json_read_file(conversation_storage_path($myEmail, $recent), []);
+        $messages = app_message_storage_fetch_thread_messages(app_message_storage_direct_descriptor([$myEmail, $recent]));
         $readKey = direct_thread_read_key($myEmail, $recent);
         $lastRead = (int) ($readMap[$readKey] ?? 0);
         $unreadCount = 0;
@@ -5581,7 +5595,7 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
             continue;
         }
 
-        $messages = json_read_file(app_group_storage_path($group['id']), []);
+        $messages = app_message_storage_fetch_thread_messages(app_message_storage_group_descriptor($group['id']));
         $readKey = group_thread_read_key($group['id']);
         $lastRead = (int) ($readMap[$readKey] ?? 0);
         $unreadCount = 0;
@@ -5934,6 +5948,25 @@ function app_delete_direct_chats_for_user($email, $users = null) {
         return;
     }
 
+    if (app_message_storage_mode() !== 'json') {
+        foreach (app_message_storage_fetch_recent_direct_emails_for_user($email, $users) as $otherEmail) {
+            $descriptor = app_message_storage_direct_descriptor([$email, $otherEmail]);
+            if (!is_array($descriptor)) {
+                continue;
+            }
+
+            $messages = app_message_storage_fetch_thread_messages($descriptor);
+            app_delete_images_from_messages($messages);
+            app_delete_videos_from_messages($messages);
+            app_delete_voices_from_messages($messages);
+            app_delete_pdfs_from_messages($messages);
+            app_delete_audios_from_messages($messages);
+            app_message_storage_delete_thread($descriptor);
+        }
+
+        return;
+    }
+
     foreach (app_user_message_paths($email, $users) as $path) {
         if (!is_file($path)) {
             continue;
@@ -5969,8 +6002,11 @@ function app_delete_or_rewrite_groups_for_user($email) {
             continue;
         }
 
+        $descriptor = app_message_storage_group_descriptor($group['id']);
         $groupPath = app_group_storage_path($group['id']);
-        $messages = json_read_file($groupPath, []);
+        $messages = app_message_storage_mode() === 'json'
+            ? json_read_file($groupPath, [])
+            : app_message_storage_fetch_thread_messages($descriptor);
         $keptMessages = [];
 
         foreach ((is_array($messages) ? $messages : []) as $messageRow) {
@@ -5999,7 +6035,11 @@ function app_delete_or_rewrite_groups_for_user($email) {
             app_delete_pdfs_from_messages($keptMessages);
             app_delete_audios_from_messages($keptMessages);
             app_delete_group_avatar_file($group['avatar'] ?? null);
-            app_delete_file_if_exists($groupPath);
+            if (app_message_storage_mode() === 'json') {
+                app_delete_file_if_exists($groupPath);
+            } else {
+                app_message_storage_delete_thread($descriptor);
+            }
             continue;
         }
 
@@ -6013,7 +6053,11 @@ function app_delete_or_rewrite_groups_for_user($email) {
         $group['created_by'] = $createdBy;
         $group['updated_at'] = $timestamp;
         $updatedGroups[] = $group;
-        json_write_file($groupPath, array_values($keptMessages));
+        if (app_message_storage_mode() === 'json') {
+            json_write_file($groupPath, array_values($keptMessages));
+        } else {
+            app_message_storage_replace_thread_messages($descriptor, array_values($keptMessages));
+        }
     }
 
     json_write_file(APP_GROUPS_FILE, array_values($updatedGroups));

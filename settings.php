@@ -20,6 +20,7 @@ $switchAccountError = '';
 $globalVideoUploadError = '';
 $videoUploadAllowlistError = '';
 $userStorageError = '';
+$messageStorageError = '';
 $successMessage = app_flash_pull('settings_notice', '');
 $noticeUpdatedText = app_format_persian_datetime(app_site_notice_updated_timestamp());
 $noticeUpdatedParts = $noticeUpdatedText !== '' ? preg_split('/\s+/', trim($noticeUpdatedText), 2) : [];
@@ -42,6 +43,8 @@ $canManageGlobalVideoUploads = $canAccessAdminPanel;
 $canManageVideoUploadAllowlist = $canAccessAdminPanel;
 $canViewUserDirectory = $canAccessAdminPanel;
 $currentUserStorageMode = app_user_storage_mode();
+$currentMessageStorageMode = app_message_storage_mode();
+$messageMigrationState = app_message_storage_migration_state();
 $globalVideoUploadsEnabled = app_global_video_upload_enabled();
 $managedVideoUploadEntries = $canManageVideoUploadAllowlist ? app_video_upload_allowed_email_entries() : [];
 $switchTargetEmail = '';
@@ -266,6 +269,63 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     }
+
+    if ($action === 'migrate_messages_to_db') {
+        $migrationCommand = (string) ($_POST['migration_command'] ?? 'continue');
+        if (!$canAccessAdminPanel) {
+            $messageStorageError = 'مهاجرت پیام‌ها فقط برای ادمین فعال است.';
+        } elseif (!app_message_storage_db_is_configured()) {
+            $messageStorageError = 'تنظیمات پایگاه داده پیام‌ها کامل نیست.';
+        } elseif (!app_message_storage_can_run_migration($myEmail, (string) ($_POST['message_storage_secret'] ?? ''))) {
+            $messageStorageError = 'اجازه اجرای مهاجرت پیام‌ها وجود ندارد.';
+        } else {
+            try {
+                $messageMigrationState = app_message_storage_migrate_json_messages_to_db_batch([
+                    'reset' => $migrationCommand === 'reset',
+                    'max_messages' => 1200,
+                    'max_seconds' => 4,
+                ]);
+                if (($messageMigrationState['status'] ?? '') === 'completed') {
+                    app_message_storage_set_mode_override('db');
+                    $currentMessageStorageMode = app_message_storage_mode();
+                    $successMessage = 'مهاجرت پیام‌ها کامل شد. '
+                        . ($messageMigrationState['messages_inserted'] ?? 0) . ' پیام به MariaDB منتقل شد'
+                        . (($messageMigrationState['messages_skipped_existing'] ?? 0) > 0 ? ' و ' . ($messageMigrationState['messages_skipped_existing'] ?? 0) . ' پیام از قبل موجود بود' : '')
+                        . '. از حالا ذخیره‌سازی پیام‌ها روی ' . app_message_storage_mode_label($currentMessageStorageMode) . ' است.';
+                } elseif (($messageMigrationState['status'] ?? '') === 'failed') {
+                    $messageStorageError = 'مهاجرت پیام‌ها کامل نشد. '
+                        . ($messageMigrationState['errors_count'] ?? 0) . ' خطا ثبت شد.'
+                        . (!empty($messageMigrationState['error_samples'][0]) ? ' اولین خطا: ' . $messageMigrationState['error_samples'][0] : '');
+                } else {
+                    $successMessage = 'یک مرحله از مهاجرت پیام‌ها انجام شد. '
+                        . ($messageMigrationState['files_processed'] ?? 0) . ' از ' . ($messageMigrationState['files_found'] ?? 0)
+                        . ' فایل پردازش شده است و '
+                        . ($messageMigrationState['messages_inserted'] ?? 0) . ' پیام تاکنون وارد MariaDB شده است.';
+                }
+            } catch (RuntimeException $error) {
+                $messageStorageError = $error->getMessage();
+            }
+        }
+    }
+
+    if ($action === 'switch_message_storage_mode') {
+        $requestedMode = app_message_storage_normalize_mode($_POST['message_storage_mode'] ?? '');
+        if (!$canAccessAdminPanel) {
+            $messageStorageError = 'تغییر حالت ذخیره‌سازی پیام‌ها فقط برای ادمین فعال است.';
+        } elseif (in_array($requestedMode, ['db', 'hybrid'], true) && !app_message_storage_db_is_configured()) {
+            $messageStorageError = 'تنظیمات پایگاه داده پیام‌ها کامل نیست.';
+        } elseif (in_array($requestedMode, ['db', 'hybrid'], true) && !app_message_storage_db_is_ready()) {
+            $messageStorageError = 'جدول پیام‌ها هنوز در MariaDB ساخته نشده است. ابتدا مهاجرت را اجرا کنید.';
+        } else {
+            try {
+                app_message_storage_set_mode_override($requestedMode);
+                $currentMessageStorageMode = app_message_storage_mode();
+                $successMessage = 'حالت ذخیره‌سازی پیام‌ها به ' . app_message_storage_mode_label($currentMessageStorageMode) . ' تغییر کرد.';
+            } catch (RuntimeException $error) {
+                $messageStorageError = $error->getMessage();
+            }
+        }
+    }
 }
 
 app_close_session_readonly();
@@ -280,6 +340,8 @@ $displayWebsiteUserCount = 0;
 $globalVideoUploadsEnabled = app_global_video_upload_enabled();
 $managedVideoUploadEntries = $canManageVideoUploadAllowlist ? app_video_upload_allowed_email_entries() : [];
 $currentUserStorageMode = app_user_storage_mode();
+$currentMessageStorageMode = app_message_storage_mode();
+$messageMigrationState = app_message_storage_migration_state();
 
 if ($canViewWebsiteStats) {
     $websiteUserCount = app_user_storage_count_users();
@@ -438,6 +500,59 @@ if ($canViewWebsiteStats) {
                         <div class="settings-message error-message"><?=htmlspecialchars($userStorageError)?></div>
                     <?php endif; ?>
                     <button type="submit">ذخیره حالت ذخیره‌سازی کاربران</button>
+                </form>
+                <form method="POST" class="settings-form" id="message-migration-form" style="max-width:28rem;">
+                    <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
+                    <input type="hidden" name="action" value="migrate_messages_to_db">
+                    <input type="hidden" name="migration_command" value="<?=htmlspecialchars(($messageMigrationState['status'] ?? '') === 'running' ? 'continue' : 'reset')?>">
+                    <div class="settings-muted">مهاجرت پیام‌ها، جدول MariaDB پیام‌ها را می‌سازد، گفتگوهای فعلی را از فایل‌ها وارد می‌کند و در صورت موفقیت کامل، برنامه را روی DB قرار می‌دهد.</div>
+                    <div class="settings-muted">هر بار روی این دکمه، فقط یک بخش کوچک از داده‌ها پردازش می‌شود تا تایم‌اوت یا 500 رخ ندهد. بعد از مهاجرت، فایل‌های قدیمی پیام فقط به‌عنوان بکاپ باقی می‌مانند و دیگر بروزرسانی نمی‌شوند.</div>
+                    <div class="settings-muted">وضعیت فعلی مهاجرت: <strong><?=htmlspecialchars((string) ($messageMigrationState['status'] ?? 'idle'))?></strong></div>
+                    <?php if (($messageMigrationState['status'] ?? '') === 'running'): ?>
+                        <div class="settings-muted">مهاجرت به‌صورت خودکار ادامه پیدا می‌کند. اگر این صفحه باز بماند، مرحله بعدی بعد از چند ثانیه خودش اجرا می‌شود.</div>
+                    <?php endif; ?>
+                    <?php if (($messageMigrationState['files_found'] ?? 0) > 0 || ($messageMigrationState['messages_found'] ?? 0) > 0): ?>
+                        <div class="settings-muted">پیشرفت فایل‌ها: <?=htmlspecialchars((string) ($messageMigrationState['files_processed'] ?? 0))?> / <?=htmlspecialchars((string) ($messageMigrationState['files_found'] ?? 0))?></div>
+                        <div class="settings-muted">پیام‌های بررسی‌شده: <?=htmlspecialchars((string) ($messageMigrationState['messages_found'] ?? 0))?></div>
+                        <div class="settings-muted">پیام‌های واردشده: <?=htmlspecialchars((string) ($messageMigrationState['messages_inserted'] ?? 0))?></div>
+                        <?php if (($messageMigrationState['messages_skipped_existing'] ?? 0) > 0): ?>
+                            <div class="settings-muted">پیام‌های از قبل موجود: <?=htmlspecialchars((string) ($messageMigrationState['messages_skipped_existing'] ?? 0))?></div>
+                        <?php endif; ?>
+                        <?php if (($messageMigrationState['invalid_rows'] ?? 0) > 0): ?>
+                            <div class="settings-muted">رکوردهای نامعتبر: <?=htmlspecialchars((string) ($messageMigrationState['invalid_rows'] ?? 0))?></div>
+                        <?php endif; ?>
+                        <?php if (($messageMigrationState['threads_skipped'] ?? 0) > 0): ?>
+                            <div class="settings-muted">گفتگوهای ردشده: <?=htmlspecialchars((string) ($messageMigrationState['threads_skipped'] ?? 0))?></div>
+                        <?php endif; ?>
+                        <?php if (($messageMigrationState['current_file'] ?? '') !== ''): ?>
+                            <div class="settings-muted">فایل در حال پردازش: <span dir="ltr"><?=htmlspecialchars((string) ($messageMigrationState['current_file'] ?? ''))?></span></div>
+                        <?php endif; ?>
+                        <?php if (!empty($messageMigrationState['warning_samples'])): ?>
+                            <div class="settings-muted">نمونه هشدار: <?=htmlspecialchars((string) $messageMigrationState['warning_samples'][0])?></div>
+                        <?php endif; ?>
+                    <?php endif; ?>
+                    <?php if ($messageStorageError !== ''): ?>
+                        <div class="settings-message error-message"><?=htmlspecialchars($messageStorageError)?></div>
+                    <?php endif; ?>
+                    <button type="submit">
+                        <?=htmlspecialchars(($messageMigrationState['status'] ?? '') === 'running' ? 'ادامه مهاجرت پیام‌ها' : 'ساخت جدول پیام‌ها + مهاجرت به MariaDB')?>
+                    </button>
+                </form>
+                <form method="POST" class="settings-form" style="max-width:28rem;">
+                    <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
+                    <input type="hidden" name="action" value="switch_message_storage_mode">
+                    <div class="settings-muted">حالت فعلی ذخیره‌سازی پیام‌ها: <strong><?=htmlspecialchars(app_message_storage_mode_label($currentMessageStorageMode))?></strong></div>
+                    <div class="settings-muted">در حالت DB، پیام‌های جدید فقط در MariaDB ذخیره می‌شوند و فایل‌های قدیمی پیام دست‌نخورده می‌مانند.</div>
+                    <label for="message-storage-mode">تغییر حالت پیام‌ها</label>
+                    <select id="message-storage-mode" name="message_storage_mode">
+                        <option value="json"<?= $currentMessageStorageMode === 'json' ? ' selected' : '' ?>>JSON</option>
+                        <option value="db"<?= $currentMessageStorageMode === 'db' ? ' selected' : '' ?>>MariaDB</option>
+                        <option value="hybrid"<?= $currentMessageStorageMode === 'hybrid' ? ' selected' : '' ?>>Hybrid</option>
+                    </select>
+                    <?php if ($messageStorageError !== ''): ?>
+                        <div class="settings-message error-message"><?=htmlspecialchars($messageStorageError)?></div>
+                    <?php endif; ?>
+                    <button type="submit">ذخیره حالت ذخیره‌سازی پیام‌ها</button>
                 </form>
             </div>
         </div>
@@ -1090,6 +1205,28 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 
     loadDirectory('', 1);
+});
+</script>
+<script nonce="<?=app_csp_nonce()?>">
+document.addEventListener('DOMContentLoaded', function() {
+    var migrationStatus = <?=json_encode((string) ($messageMigrationState['status'] ?? 'idle'))?>;
+    if (migrationStatus !== 'running') {
+        return;
+    }
+
+    var migrationForm = document.getElementById('message-migration-form');
+    if (!migrationForm) {
+        return;
+    }
+
+    window.setTimeout(function() {
+        if (typeof migrationForm.requestSubmit === 'function') {
+            migrationForm.requestSubmit();
+            return;
+        }
+
+        migrationForm.submit();
+    }, 1500);
 });
 </script>
 <script nonce="<?=app_csp_nonce()?>">
