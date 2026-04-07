@@ -21,6 +21,7 @@ $globalVideoUploadError = '';
 $videoUploadAllowlistError = '';
 $userStorageError = '';
 $messageStorageError = '';
+$messageCleanupError = '';
 $successMessage = app_flash_pull('settings_notice', '');
 $noticeUpdatedText = app_format_persian_datetime(app_site_notice_updated_timestamp());
 $noticeUpdatedParts = $noticeUpdatedText !== '' ? preg_split('/\s+/', trim($noticeUpdatedText), 2) : [];
@@ -44,7 +45,7 @@ $canManageVideoUploadAllowlist = $canAccessAdminPanel;
 $canViewUserDirectory = $canAccessAdminPanel;
 $currentUserStorageMode = app_user_storage_mode();
 $currentMessageStorageMode = app_message_storage_mode();
-$messageMigrationState = app_message_storage_migration_state();
+$messageCleanupState = app_message_storage_cleanup_state();
 $globalVideoUploadsEnabled = app_global_video_upload_enabled();
 $managedVideoUploadEntries = $canManageVideoUploadAllowlist ? app_video_upload_allowed_email_entries() : [];
 $switchTargetEmail = '';
@@ -270,40 +271,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    if ($action === 'migrate_messages_to_db') {
-        $migrationCommand = (string) ($_POST['migration_command'] ?? 'continue');
+    if ($action === 'cleanup_old_messages_db') {
+        $cleanupCommand = (string) ($_POST['cleanup_command'] ?? 'continue');
         if (!$canAccessAdminPanel) {
-            $messageStorageError = 'مهاجرت پیام‌ها فقط برای ادمین فعال است.';
+            $messageCleanupError = 'پاکسازی پیام‌ها فقط برای ادمین فعال است.';
         } elseif (!app_message_storage_db_is_configured()) {
-            $messageStorageError = 'تنظیمات پایگاه داده پیام‌ها کامل نیست.';
-        } elseif (!app_message_storage_can_run_migration($myEmail, (string) ($_POST['message_storage_secret'] ?? ''))) {
-            $messageStorageError = 'اجازه اجرای مهاجرت پیام‌ها وجود ندارد.';
+            $messageCleanupError = 'تنظیمات پایگاه داده پیام‌ها کامل نیست.';
+        } elseif (!app_message_storage_db_is_ready()) {
+            $messageCleanupError = 'جدول پیام‌ها در MariaDB آماده نیست.';
         } else {
             try {
-                $messageMigrationState = app_message_storage_migrate_json_messages_to_db_batch([
-                    'reset' => $migrationCommand === 'reset',
+                $messageCleanupState = app_message_storage_cleanup_old_messages_batch([
+                    'reset' => $cleanupCommand === 'reset',
+                    'retention_days' => 7,
                     'max_messages' => 1200,
                     'max_seconds' => 4,
                 ]);
-                if (($messageMigrationState['status'] ?? '') === 'completed') {
-                    app_message_storage_set_mode_override('db');
-                    $currentMessageStorageMode = app_message_storage_mode();
-                    $successMessage = 'مهاجرت پیام‌ها کامل شد. '
-                        . ($messageMigrationState['messages_inserted'] ?? 0) . ' پیام به MariaDB منتقل شد'
-                        . (($messageMigrationState['messages_skipped_existing'] ?? 0) > 0 ? ' و ' . ($messageMigrationState['messages_skipped_existing'] ?? 0) . ' پیام از قبل موجود بود' : '')
-                        . '. از حالا ذخیره‌سازی پیام‌ها روی ' . app_message_storage_mode_label($currentMessageStorageMode) . ' است.';
-                } elseif (($messageMigrationState['status'] ?? '') === 'failed') {
-                    $messageStorageError = 'مهاجرت پیام‌ها کامل نشد. '
-                        . ($messageMigrationState['errors_count'] ?? 0) . ' خطا ثبت شد.'
-                        . (!empty($messageMigrationState['error_samples'][0]) ? ' اولین خطا: ' . $messageMigrationState['error_samples'][0] : '');
+                if (($messageCleanupState['status'] ?? '') === 'completed') {
+                    $successMessage = 'پاکسازی پیام‌های قدیمی کامل شد. '
+                        . ($messageCleanupState['messages_deleted'] ?? 0) . ' پیام قدیمی از MariaDB حذف شد'
+                        . (($messageCleanupState['media_files_deleted'] ?? 0) > 0 ? ' و ' . ($messageCleanupState['media_files_deleted'] ?? 0) . ' فایل پیوست هم پاک شد' : '')
+                        . '. فقط ۷ روز اخیر در پایگاه داده نگه داشته می‌شود.';
+                } elseif (($messageCleanupState['status'] ?? '') === 'failed') {
+                    $messageCleanupError = 'پاکسازی پیام‌های قدیمی کامل نشد. '
+                        . ($messageCleanupState['errors_count'] ?? 0) . ' خطا ثبت شد.'
+                        . (!empty($messageCleanupState['error_samples'][0]) ? ' اولین خطا: ' . $messageCleanupState['error_samples'][0] : '');
                 } else {
-                    $successMessage = 'یک مرحله از مهاجرت پیام‌ها انجام شد. '
-                        . ($messageMigrationState['files_processed'] ?? 0) . ' از ' . ($messageMigrationState['files_found'] ?? 0)
-                        . ' فایل پردازش شده است و '
-                        . ($messageMigrationState['messages_inserted'] ?? 0) . ' پیام تاکنون وارد MariaDB شده است.';
+                    $successMessage = 'یک مرحله از پاکسازی پیام‌های قدیمی انجام شد. '
+                        . ($messageCleanupState['messages_deleted'] ?? 0) . ' پیام قدیمی تاکنون حذف شده است'
+                        . (($messageCleanupState['media_files_deleted'] ?? 0) > 0 ? ' و ' . ($messageCleanupState['media_files_deleted'] ?? 0) . ' فایل پیوست هم پاک شده است' : '')
+                        . '.';
                 }
             } catch (RuntimeException $error) {
-                $messageStorageError = $error->getMessage();
+                $messageCleanupError = $error->getMessage();
             }
         }
     }
@@ -341,7 +341,7 @@ $globalVideoUploadsEnabled = app_global_video_upload_enabled();
 $managedVideoUploadEntries = $canManageVideoUploadAllowlist ? app_video_upload_allowed_email_entries() : [];
 $currentUserStorageMode = app_user_storage_mode();
 $currentMessageStorageMode = app_message_storage_mode();
-$messageMigrationState = app_message_storage_migration_state();
+$messageCleanupState = app_message_storage_cleanup_state();
 
 if ($canViewWebsiteStats) {
     $websiteUserCount = app_user_storage_count_users();
@@ -501,41 +501,41 @@ if ($canViewWebsiteStats) {
                     <?php endif; ?>
                     <button type="submit">ذخیره حالت ذخیره‌سازی کاربران</button>
                 </form>
-                <form method="POST" class="settings-form" id="message-migration-form" style="max-width:28rem;">
+                <form method="POST" class="settings-form" id="message-cleanup-form" style="max-width:28rem;">
                     <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
-                    <input type="hidden" name="action" value="migrate_messages_to_db">
-                    <input type="hidden" name="migration_command" value="<?=htmlspecialchars(($messageMigrationState['status'] ?? '') === 'running' ? 'continue' : 'reset')?>">
-                    <div class="settings-muted">مهاجرت پیام‌ها، جدول MariaDB پیام‌ها را می‌سازد، گفتگوهای فعلی را از فایل‌ها وارد می‌کند و در صورت موفقیت کامل، برنامه را روی DB قرار می‌دهد.</div>
-                    <div class="settings-muted">هر بار روی این دکمه، فقط یک بخش کوچک از داده‌ها پردازش می‌شود تا تایم‌اوت یا 500 رخ ندهد. بعد از مهاجرت، فایل‌های قدیمی پیام فقط به‌عنوان بکاپ باقی می‌مانند و دیگر بروزرسانی نمی‌شوند.</div>
-                    <div class="settings-muted">وضعیت فعلی مهاجرت: <strong><?=htmlspecialchars((string) ($messageMigrationState['status'] ?? 'idle'))?></strong></div>
-                    <?php if (($messageMigrationState['status'] ?? '') === 'running'): ?>
-                        <div class="settings-muted">مهاجرت به‌صورت خودکار ادامه پیدا می‌کند. اگر این صفحه باز بماند، مرحله بعدی بعد از چند ثانیه خودش اجرا می‌شود.</div>
+                    <input type="hidden" name="action" value="cleanup_old_messages_db">
+                    <input type="hidden" name="cleanup_command" id="message-cleanup-command" value="<?=htmlspecialchars(($messageCleanupState['status'] ?? '') === 'running' ? 'continue' : 'reset')?>">
+                    <div class="settings-muted">این بخش پیام‌های قدیمی‌تر از ۷ روز را به‌صورت دائمی از MariaDB حذف می‌کند تا حجم پایگاه داده سبک‌تر بماند.</div>
+                    <div class="settings-muted">حذف به‌صورت مرحله‌ای انجام می‌شود تا تایم‌اوت یا خطای 500 رخ ندهد. ردیف‌های قدیمی از DB پاک می‌شوند و اگر پیوست داشته باشند، فایل‌های همان پیام‌های قدیمی هم حذف می‌شود.</div>
+                    <div class="settings-muted">وضعیت فعلی پاکسازی: <strong><?=htmlspecialchars((string) ($messageCleanupState['status'] ?? 'idle'))?></strong></div>
+                    <?php if (($messageCleanupState['cutoff_time'] ?? 0) > 0): ?>
+                        <div class="settings-muted">مرز نگه‌داری فعلی: حذف پیام‌های قبل از <?=htmlspecialchars(app_format_persian_datetime((int) ($messageCleanupState['cutoff_time'] ?? 0)))?></div>
                     <?php endif; ?>
-                    <?php if (($messageMigrationState['files_found'] ?? 0) > 0 || ($messageMigrationState['messages_found'] ?? 0) > 0): ?>
-                        <div class="settings-muted">پیشرفت فایل‌ها: <?=htmlspecialchars((string) ($messageMigrationState['files_processed'] ?? 0))?> / <?=htmlspecialchars((string) ($messageMigrationState['files_found'] ?? 0))?></div>
-                        <div class="settings-muted">پیام‌های بررسی‌شده: <?=htmlspecialchars((string) ($messageMigrationState['messages_found'] ?? 0))?></div>
-                        <div class="settings-muted">پیام‌های واردشده: <?=htmlspecialchars((string) ($messageMigrationState['messages_inserted'] ?? 0))?></div>
-                        <?php if (($messageMigrationState['messages_skipped_existing'] ?? 0) > 0): ?>
-                            <div class="settings-muted">پیام‌های از قبل موجود: <?=htmlspecialchars((string) ($messageMigrationState['messages_skipped_existing'] ?? 0))?></div>
+                    <?php if (($messageCleanupState['status'] ?? '') === 'running'): ?>
+                        <div class="settings-muted">پاکسازی به‌صورت خودکار ادامه پیدا می‌کند. اگر این صفحه باز بماند، مرحله بعدی بعد از چند ثانیه خودش اجرا می‌شود.</div>
+                    <?php endif; ?>
+                    <?php if (($messageCleanupState['messages_deleted'] ?? 0) > 0 || ($messageCleanupState['media_files_deleted'] ?? 0) > 0 || ($messageCleanupState['batches_completed'] ?? 0) > 0): ?>
+                        <div class="settings-muted">پیام‌های حذف‌شده: <?=htmlspecialchars((string) ($messageCleanupState['messages_deleted'] ?? 0))?></div>
+                        <div class="settings-muted">فایل‌های پیوست حذف‌شده: <?=htmlspecialchars((string) ($messageCleanupState['media_files_deleted'] ?? 0))?></div>
+                        <div class="settings-muted">تعداد مرحله‌های کامل‌شده: <?=htmlspecialchars((string) ($messageCleanupState['batches_completed'] ?? 0))?></div>
+                        <?php if (($messageCleanupState['last_batch_deleted'] ?? 0) > 0): ?>
+                            <div class="settings-muted">حذف‌شده در آخرین مرحله: <?=htmlspecialchars((string) ($messageCleanupState['last_batch_deleted'] ?? 0))?> پیام</div>
                         <?php endif; ?>
-                        <?php if (($messageMigrationState['invalid_rows'] ?? 0) > 0): ?>
-                            <div class="settings-muted">رکوردهای نامعتبر: <?=htmlspecialchars((string) ($messageMigrationState['invalid_rows'] ?? 0))?></div>
+                        <?php if (($messageCleanupState['started_at'] ?? 0) > 0): ?>
+                            <div class="settings-muted">شروع پاکسازی: <?=htmlspecialchars(app_format_persian_datetime((int) ($messageCleanupState['started_at'] ?? 0)))?></div>
                         <?php endif; ?>
-                        <?php if (($messageMigrationState['threads_skipped'] ?? 0) > 0): ?>
-                            <div class="settings-muted">گفتگوهای ردشده: <?=htmlspecialchars((string) ($messageMigrationState['threads_skipped'] ?? 0))?></div>
-                        <?php endif; ?>
-                        <?php if (($messageMigrationState['current_file'] ?? '') !== ''): ?>
-                            <div class="settings-muted">فایل در حال پردازش: <span dir="ltr"><?=htmlspecialchars((string) ($messageMigrationState['current_file'] ?? ''))?></span></div>
-                        <?php endif; ?>
-                        <?php if (!empty($messageMigrationState['warning_samples'])): ?>
-                            <div class="settings-muted">نمونه هشدار: <?=htmlspecialchars((string) $messageMigrationState['warning_samples'][0])?></div>
+                        <?php if (($messageCleanupState['completed_at'] ?? 0) > 0 && ($messageCleanupState['status'] ?? '') !== 'running'): ?>
+                            <div class="settings-muted">پایان آخرین اجرا: <?=htmlspecialchars(app_format_persian_datetime((int) ($messageCleanupState['completed_at'] ?? 0)))?></div>
                         <?php endif; ?>
                     <?php endif; ?>
-                    <?php if ($messageStorageError !== ''): ?>
-                        <div class="settings-message error-message"><?=htmlspecialchars($messageStorageError)?></div>
+                    <?php if (!empty($messageCleanupState['error_samples'])): ?>
+                        <div class="settings-muted">نمونه خطا: <?=htmlspecialchars((string) $messageCleanupState['error_samples'][0])?></div>
+                    <?php endif; ?>
+                    <?php if ($messageCleanupError !== ''): ?>
+                        <div class="settings-message error-message"><?=htmlspecialchars($messageCleanupError)?></div>
                     <?php endif; ?>
                     <button type="submit">
-                        <?=htmlspecialchars(($messageMigrationState['status'] ?? '') === 'running' ? 'ادامه مهاجرت پیام‌ها' : 'ساخت جدول پیام‌ها + مهاجرت به MariaDB')?>
+                        <?=htmlspecialchars(($messageCleanupState['status'] ?? '') === 'running' ? 'ادامه پاکسازی پیام‌های قدیمی' : 'پاکسازی پیام‌های قدیمی‌تر از ۷ روز')?>
                     </button>
                 </form>
                 <form method="POST" class="settings-form" style="max-width:28rem;">
@@ -1209,23 +1209,35 @@ document.addEventListener('DOMContentLoaded', function() {
 </script>
 <script nonce="<?=app_csp_nonce()?>">
 document.addEventListener('DOMContentLoaded', function() {
-    var migrationStatus = <?=json_encode((string) ($messageMigrationState['status'] ?? 'idle'))?>;
-    if (migrationStatus !== 'running') {
+    var cleanupStatus = <?=json_encode((string) ($messageCleanupState['status'] ?? 'idle'))?>;
+    var cleanupForm = document.getElementById('message-cleanup-form');
+    var cleanupCommand = document.getElementById('message-cleanup-command');
+    if (!cleanupForm || !cleanupCommand) {
         return;
     }
 
-    var migrationForm = document.getElementById('message-migration-form');
-    if (!migrationForm) {
+    cleanupForm.addEventListener('submit', function(event) {
+        if (cleanupCommand.value === 'continue') {
+            return;
+        }
+
+        var confirmed = window.confirm('این کار همه پیام‌های قدیمی‌تر از ۷ روز را از MariaDB به‌صورت دائمی حذف می‌کند و فایل‌های پیوست مرتبط با همان پیام‌ها را هم پاک می‌کند. ادامه می‌دهید؟');
+        if (!confirmed) {
+            event.preventDefault();
+        }
+    });
+
+    if (cleanupStatus !== 'running') {
         return;
     }
 
     window.setTimeout(function() {
-        if (typeof migrationForm.requestSubmit === 'function') {
-            migrationForm.requestSubmit();
+        if (typeof cleanupForm.requestSubmit === 'function') {
+            cleanupForm.requestSubmit();
             return;
         }
 
-        migrationForm.submit();
+        cleanupForm.submit();
     }, 1500);
 });
 </script>

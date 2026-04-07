@@ -271,6 +271,10 @@ function app_message_storage_migration_state_path() {
     return APP_STORAGE_DIR . '/message-storage-migration.json';
 }
 
+function app_message_storage_cleanup_state_path() {
+    return APP_STORAGE_DIR . '/message-storage-cleanup.json';
+}
+
 function app_message_storage_migration_paths() {
     $paths = glob(APP_STORAGE_DIR . '/messages/*.json') ?: [];
     sort($paths, SORT_STRING);
@@ -316,6 +320,58 @@ function app_message_storage_write_migration_state($state) {
     $state = is_array($state) ? $state : [];
     $state['updated_at'] = time();
     json_write_file(app_message_storage_migration_state_path(), $state);
+}
+
+function app_message_storage_cleanup_state() {
+    $state = json_read_file(app_message_storage_cleanup_state_path(), []);
+    if (!is_array($state)) {
+        $state = [];
+    }
+
+    $samples = function ($value) {
+        $value = is_array($value) ? array_values(array_filter($value, 'is_string')) : [];
+        return array_slice($value, 0, 10);
+    };
+
+    return [
+        'status' => in_array((string) ($state['status'] ?? ''), ['idle', 'running', 'completed', 'failed'], true)
+            ? (string) ($state['status'] ?? 'idle')
+            : 'idle',
+        'retention_days' => max(1, (int) ($state['retention_days'] ?? 7)),
+        'cutoff_time' => max(0, (int) ($state['cutoff_time'] ?? 0)),
+        'messages_deleted' => max(0, (int) ($state['messages_deleted'] ?? 0)),
+        'media_files_deleted' => max(0, (int) ($state['media_files_deleted'] ?? 0)),
+        'last_batch_deleted' => max(0, (int) ($state['last_batch_deleted'] ?? 0)),
+        'batches_completed' => max(0, (int) ($state['batches_completed'] ?? 0)),
+        'errors_count' => max(0, (int) ($state['errors_count'] ?? 0)),
+        'error_samples' => $samples($state['error_samples'] ?? []),
+        'started_at' => max(0, (int) ($state['started_at'] ?? 0)),
+        'updated_at' => max(0, (int) ($state['updated_at'] ?? 0)),
+        'completed_at' => max(0, (int) ($state['completed_at'] ?? 0)),
+    ];
+}
+
+function app_message_storage_write_cleanup_state($state) {
+    $state = is_array($state) ? $state : [];
+    $state['updated_at'] = time();
+    json_write_file(app_message_storage_cleanup_state_path(), $state);
+}
+
+function app_message_storage_reset_cleanup_state() {
+    app_message_storage_write_cleanup_state([
+        'status' => 'idle',
+        'retention_days' => 7,
+        'cutoff_time' => 0,
+        'messages_deleted' => 0,
+        'media_files_deleted' => 0,
+        'last_batch_deleted' => 0,
+        'batches_completed' => 0,
+        'errors_count' => 0,
+        'error_samples' => [],
+        'started_at' => 0,
+        'updated_at' => 0,
+        'completed_at' => 0,
+    ]);
 }
 
 function app_message_storage_reset_migration_state() {
@@ -594,6 +650,73 @@ function app_message_storage_db_message_exists($descriptor, $messageId) {
     ]);
 
     return $statement->fetchColumn() !== false;
+}
+
+function app_message_storage_db_fetch_cleanup_candidates($cutoffTime, $limit) {
+    $cutoffTime = max(1, (int) $cutoffTime);
+    $limit = max(1, min(5000, (int) $limit));
+    if ($cutoffTime <= 0) {
+        return [];
+    }
+
+    $table = app_message_storage_db_table();
+    $statement = app_message_storage_db_pdo()->prepare(
+        "SELECT id, message_id, row_json
+         FROM `{$table}`
+         WHERE sent_at < :cutoff_time
+         ORDER BY sent_at ASC, id ASC
+         LIMIT {$limit}"
+    );
+    $statement->bindValue(':cutoff_time', $cutoffTime, PDO::PARAM_INT);
+    $statement->execute();
+    return $statement->fetchAll() ?: [];
+}
+
+function app_message_storage_db_delete_rows_by_ids($rowIds) {
+    $rowIds = is_array($rowIds) ? array_values(array_unique(array_filter(array_map('intval', $rowIds), function ($rowId) {
+        return $rowId > 0;
+    }))) : [];
+    if (empty($rowIds)) {
+        return 0;
+    }
+
+    $table = app_message_storage_db_table();
+    $placeholders = implode(', ', array_fill(0, count($rowIds), '?'));
+    $statement = app_message_storage_db_pdo()->prepare(
+        "DELETE FROM `{$table}` WHERE id IN ({$placeholders})"
+    );
+    $statement->execute($rowIds);
+    return max(0, (int) $statement->rowCount());
+}
+
+function app_message_storage_delete_message_media_files($messageRow) {
+    if (!is_array($messageRow)) {
+        return 0;
+    }
+
+    $deletedFiles = 0;
+    if (app_normalize_message_image($messageRow['image'] ?? null) !== null) {
+        app_delete_message_image_file($messageRow['image'] ?? null);
+        $deletedFiles += 1;
+    }
+    if (app_normalize_message_video($messageRow['video'] ?? null) !== null) {
+        app_delete_message_video_file($messageRow['video'] ?? null);
+        $deletedFiles += 1;
+    }
+    if (app_normalize_message_voice($messageRow['voice'] ?? null) !== null) {
+        app_delete_message_voice_file($messageRow['voice'] ?? null);
+        $deletedFiles += 1;
+    }
+    if (app_normalize_message_pdf($messageRow['pdf'] ?? null) !== null) {
+        app_delete_message_pdf_file($messageRow['pdf'] ?? null);
+        $deletedFiles += 1;
+    }
+    if (app_normalize_message_audio($messageRow['audio'] ?? null) !== null) {
+        app_delete_message_audio_file($messageRow['audio'] ?? null);
+        $deletedFiles += 1;
+    }
+
+    return $deletedFiles;
 }
 
 function app_message_storage_db_fetch_messages($descriptor, $lastTime = 0, $initialLimit = 0) {
@@ -1392,4 +1515,151 @@ function app_message_storage_migrate_json_messages_to_db_batch($options = []) {
 
     app_message_storage_write_migration_state($state);
     return app_message_storage_migration_state();
+}
+
+function app_message_storage_cleanup_old_messages_batch($options = []) {
+    $options = is_array($options) ? $options : [];
+    $reset = !empty($options['reset']);
+    $retentionDays = max(1, min(3650, (int) ($options['retention_days'] ?? 7)));
+    $maxMessages = max(100, min(5000, (int) ($options['max_messages'] ?? 1200)));
+    $maxSeconds = max(1, min(15, (int) ($options['max_seconds'] ?? 4)));
+    @set_time_limit(max(120, $maxSeconds + 30));
+
+    if (!app_message_storage_db_is_ready()) {
+        throw new RuntimeException('جدول پیام‌ها در MariaDB آماده نیست.');
+    }
+
+    $state = app_message_storage_cleanup_state();
+    if (
+        $reset
+        || !in_array($state['status'], ['running', 'completed'], true)
+        || (int) ($state['retention_days'] ?? 0) !== $retentionDays
+    ) {
+        $state = [
+            'status' => 'running',
+            'retention_days' => $retentionDays,
+            'cutoff_time' => time() - ($retentionDays * 86400),
+            'messages_deleted' => 0,
+            'media_files_deleted' => 0,
+            'last_batch_deleted' => 0,
+            'batches_completed' => 0,
+            'errors_count' => 0,
+            'error_samples' => [],
+            'started_at' => time(),
+            'updated_at' => 0,
+            'completed_at' => 0,
+        ];
+    } elseif ($state['status'] === 'completed') {
+        return $state;
+    } else {
+        $state['status'] = 'running';
+        $state['completed_at'] = 0;
+    }
+
+    $lockHandle = app_acquire_maintenance_lock('message-storage-cleanup');
+    if (!is_resource($lockHandle)) {
+        throw new RuntimeException('پاکسازی پیام‌ها هم‌اکنون در یک درخواست دیگر در حال اجرا است. چند ثانیه بعد دوباره تلاش کنید.');
+    }
+
+    try {
+        try {
+            $startTime = microtime(true);
+            $deletedMessages = 0;
+
+            while ($deletedMessages < $maxMessages) {
+                if ($deletedMessages > 0 && (microtime(true) - $startTime) >= $maxSeconds) {
+                    break;
+                }
+
+                $remaining = max(1, $maxMessages - $deletedMessages);
+                $candidateRows = app_message_storage_db_fetch_cleanup_candidates((int) $state['cutoff_time'], $remaining);
+                if (empty($candidateRows)) {
+                    $state['status'] = $state['errors_count'] > 0 ? 'failed' : 'completed';
+                    $state['last_batch_deleted'] = 0;
+                    $state['completed_at'] = time();
+                    break;
+                }
+
+                $rowIdsToDelete = [];
+                $batchMediaFilesDeleted = 0;
+                foreach ($candidateRows as $row) {
+                    $rowId = max(0, (int) ($row['id'] ?? 0));
+                    if ($rowId <= 0) {
+                        continue;
+                    }
+
+                    $rowIdsToDelete[] = $rowId;
+                    $deletedMessages += 1;
+
+                    $messageRow = app_message_storage_db_row_to_message($row);
+                    try {
+                        $batchMediaFilesDeleted += app_message_storage_delete_message_media_files($messageRow);
+                    } catch (Throwable $error) {
+                        $state['errors_count'] += 1;
+                        app_message_storage_add_migration_sample(
+                            $state['error_samples'],
+                            'cleanup / row ' . $rowId . ': ' . $error->getMessage()
+                        );
+                    }
+
+                    if ($deletedMessages >= $maxMessages) {
+                        break;
+                    }
+                    if ($deletedMessages > 0 && (microtime(true) - $startTime) >= $maxSeconds) {
+                        break;
+                    }
+                }
+
+                if (empty($rowIdsToDelete)) {
+                    $state['errors_count'] += 1;
+                    app_message_storage_add_migration_sample($state['error_samples'], 'cleanup: هیچ شناسه معتبری برای حذف پیدا نشد.');
+                    $state['status'] = 'failed';
+                    $state['completed_at'] = time();
+                    break;
+                }
+
+                $deletedCount = app_message_storage_db_delete_rows_by_ids($rowIdsToDelete);
+                $state['messages_deleted'] += $deletedCount;
+                $state['media_files_deleted'] += $batchMediaFilesDeleted;
+                $state['last_batch_deleted'] = $deletedCount;
+                if ($deletedCount > 0) {
+                    $state['batches_completed'] += 1;
+                }
+
+                if ($deletedCount <= 0) {
+                    $state['errors_count'] += 1;
+                    app_message_storage_add_migration_sample($state['error_samples'], 'cleanup: حذف پیام‌های قدیمی از پایگاه داده انجام نشد.');
+                    $state['status'] = 'failed';
+                    $state['completed_at'] = time();
+                    break;
+                }
+
+                if ($deletedMessages >= $maxMessages) {
+                    break;
+                }
+                if ((microtime(true) - $startTime) >= $maxSeconds) {
+                    break;
+                }
+            }
+
+            if (($state['status'] ?? '') !== 'completed' && ($state['status'] ?? '') !== 'failed') {
+                $state['status'] = 'running';
+            }
+        } catch (Throwable $error) {
+            $state['status'] = 'failed';
+            $state['completed_at'] = time();
+            $state['errors_count'] += 1;
+            app_message_storage_add_migration_sample($state['error_samples'], 'cleanup: ' . $error->getMessage());
+            app_message_storage_write_cleanup_state($state);
+            if ($error instanceof RuntimeException) {
+                throw $error;
+            }
+            throw new RuntimeException($error->getMessage(), 0, $error);
+        }
+    } finally {
+        app_release_maintenance_lock($lockHandle);
+    }
+
+    app_message_storage_write_cleanup_state($state);
+    return app_message_storage_cleanup_state();
 }
