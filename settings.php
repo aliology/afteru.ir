@@ -4,7 +4,7 @@ require_once __DIR__ . '/bootstrap.php';
 app_bootstrap_session();
 $myEmail = require_logged_in_user_or_redirect();
 $users = app_users();
-$myUser = app_user_record($myEmail, $users);
+$myUser = app_user_record($myEmail);
 if (!is_array($myUser)) {
     destroy_session();
     app_redirect('index');
@@ -298,7 +298,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 app_close_session_readonly();
 
 $users = app_users();
-$myUser = app_user_record($myEmail, $users);
+$myUser = app_user_record($myEmail);
 $nameValue = normalize_name($myUser['name'] ?? '');
 $myDisplayLabel = $nameValue !== '' ? $nameValue : $myEmail;
 $myProfileImageUrl = app_user_profile_image_url($myUser);

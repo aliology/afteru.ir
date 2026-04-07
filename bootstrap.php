@@ -5770,7 +5770,7 @@ function app_group_public_key_map($group, $users = null) {
     $users = is_array($users) ? $users : app_users();
     $map = [];
     foreach (app_group_member_emails($group) as $memberEmail) {
-        $member = app_user_record($memberEmail, $users);
+        $member = app_user_record($memberEmail);
         $map[$memberEmail] = is_array($member) ? ($member['public_key'] ?? null) : null;
     }
     return $map;

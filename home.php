@@ -26,7 +26,7 @@ $noticeAdminChatUrl = app_url('chat', ['cid' => build_cid($myEmail, 'admin@after
 $groupStorageErrorMessage = 'فایل گروه‌ها در وضعیت امنی برای بروزرسانی نیست. لطفاً بکاپ را بررسی کنید.';
 
 $emailMap = app_email_name_map($users);
-$myUser = app_user_record($myEmail, $users);
+$myUser = app_user_record($myEmail);
 $myDisplayLabel = $emailMap[$myEmail] ?? '';
 $myProfileImageUrl = app_user_profile_image_url($myUser);
 $myProfileInitial = app_avatar_initial($myDisplayLabel);

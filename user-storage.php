@@ -415,6 +415,33 @@ function app_user_storage_row_to_user($row) {
     return $user;
 }
 
+function app_user_storage_summary_row_to_user($row) {
+    if (!is_array($row)) {
+        return null;
+    }
+
+    $email = normalize_email($row['email'] ?? '');
+    if ($email === '') {
+        return null;
+    }
+
+    $user = [
+        'email' => $email,
+    ];
+
+    $name = normalize_name($row['name'] ?? '');
+    if ($name !== '') {
+        $user['name'] = $name;
+    }
+
+    $profileImage = app_normalize_profile_image(app_user_storage_decode_json_field($row['profile_image_json'] ?? ''));
+    if ($profileImage !== null) {
+        $user['profile_image'] = $profileImage;
+    }
+
+    return $user;
+}
+
 function app_user_storage_user_to_db_payload($user) {
     if (!is_array($user)) {
         throw new RuntimeException('رکورد کاربر نامعتبر است.');
@@ -482,6 +509,25 @@ function app_user_storage_db_fetch_all_users() {
     $users = [];
     foreach ($statement->fetchAll() as $row) {
         $user = app_user_storage_row_to_user($row);
+        if (is_array($user)) {
+            $users[] = $user;
+        }
+    }
+
+    return $users;
+}
+
+function app_user_storage_db_fetch_all_user_summaries() {
+    $table = app_user_storage_db_table();
+    $statement = app_user_storage_db_pdo()->query(
+        "SELECT email, name, profile_image_json
+         FROM `{$table}`
+         ORDER BY email ASC"
+    );
+
+    $users = [];
+    foreach ($statement->fetchAll() as $row) {
+        $user = app_user_storage_summary_row_to_user($row);
         if (is_array($user)) {
             $users[] = $user;
         }
@@ -594,7 +640,7 @@ function app_user_storage_fetch_all_users() {
     }
 
     try {
-        $users = app_user_storage_db_fetch_all_users();
+        $users = app_user_storage_db_fetch_all_user_summaries();
     } catch (Throwable $error) {
         if ($mode === 'hybrid') {
             return app_user_storage_json_users();
@@ -629,31 +675,42 @@ function app_user_storage_fetch_all_users() {
 }
 
 function app_user_storage_get_user_by_email($email) {
+    static $cache = [];
+
     $email = normalize_email($email);
     if ($email === '') {
         return null;
     }
 
     $mode = app_user_storage_mode();
+    $cacheKey = $mode . ':' . $email;
+    if (array_key_exists($cacheKey, $cache)) {
+        return $cache[$cacheKey];
+    }
+
     if ($mode === 'json') {
-        return app_user_storage_json_user_by_email($email);
+        $cache[$cacheKey] = app_user_storage_json_user_by_email($email);
+        return $cache[$cacheKey];
     }
 
     try {
         $user = app_user_storage_db_get_user_by_email($email);
     } catch (Throwable $error) {
         if ($mode === 'hybrid') {
-            return app_user_storage_json_user_by_email($email);
+            $cache[$cacheKey] = app_user_storage_json_user_by_email($email);
+            return $cache[$cacheKey];
         }
 
         throw $error;
     }
 
     if (is_array($user) || $mode !== 'hybrid') {
-        return $user;
+        $cache[$cacheKey] = $user;
+        return $cache[$cacheKey];
     }
 
-    return app_user_storage_json_user_by_email($email);
+    $cache[$cacheKey] = app_user_storage_json_user_by_email($email);
+    return $cache[$cacheKey];
 }
 
 function app_user_storage_email_exists($email) {

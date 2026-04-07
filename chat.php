@@ -289,7 +289,7 @@ if ($chatType === 'group') {
         }
     }
 
-    $myUser = app_user_record($myEmail, $users);
+    $myUser = app_user_record($myEmail);
     $emailMap = array_intersect_key(app_email_name_map($users), array_flip($memberEmails));
     foreach ($memberEmails as $memberEmail) {
         $memberUser = app_user_record($memberEmail, $users);
@@ -317,8 +317,8 @@ if ($chatType === 'group') {
         die('کاربر مورد نظر یافت نشد.');
     }
 
-    $myUser = app_user_record($myEmail, $users);
-    $otherUserRecord = app_user_record($otherUser, $users);
+    $myUser = app_user_record($myEmail);
+    $otherUserRecord = app_user_record($otherUser);
     $emailMap = array_intersect_key(app_email_name_map($users), array_flip([$user1, $user2]));
     foreach ([$user1, $user2] as $participantEmail) {
         $participantLabel = $emailMap[$participantEmail] ?? email_local_part($participantEmail);
