@@ -5191,14 +5191,19 @@ function app_recent_direct_emails_for_user($myEmail, $users = null) {
         return [];
     }
 
-    if (app_message_storage_mode() !== 'json') {
+    $messageStorageMode = app_message_storage_mode();
+    if ($messageStorageMode !== 'json') {
         try {
             $recentEmails = app_message_storage_fetch_recent_direct_emails_for_user($myEmail, $users);
-            if (!empty($recentEmails)) {
+            if (
+                $messageStorageMode === 'db'
+                || ($messageStorageMode === 'hybrid' && app_message_storage_db_is_ready())
+                || !empty($recentEmails)
+            ) {
                 return normalize_email_list($recentEmails);
             }
         } catch (Throwable $error) {
-            if (app_message_storage_mode() !== 'hybrid') {
+            if ($messageStorageMode !== 'hybrid') {
                 throw $error;
             }
         }
@@ -5693,11 +5698,16 @@ function app_recent_thread_items_for_user($myEmail, $users = null, $groups = nul
 
     $items = app_build_recent_thread_items_for_user($myEmail, $users, $groups);
     if ($cachePath !== '') {
-        json_write_file($cachePath, [
-            'fetched_at' => time(),
-            'version' => $cacheVersion,
-            'items' => $items,
-        ]);
+        try {
+            json_write_file($cachePath, [
+                'fetched_at' => time(),
+                'version' => $cacheVersion,
+                'items' => $items,
+            ]);
+        } catch (RuntimeException $exception) {
+            // Recent-thread caching is best-effort. If disk space is tight,
+            // return the freshly built items instead of failing the page.
+        }
     }
 
     return $items;
