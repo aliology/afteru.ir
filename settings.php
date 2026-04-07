@@ -20,8 +20,6 @@ $switchAccountError = '';
 $globalVideoUploadError = '';
 $videoUploadAllowlistError = '';
 $userStorageError = '';
-$messageStorageError = '';
-$messageCleanupError = '';
 $successMessage = app_flash_pull('settings_notice', '');
 $noticeUpdatedText = app_format_persian_datetime(app_site_notice_updated_timestamp());
 $noticeUpdatedParts = $noticeUpdatedText !== '' ? preg_split('/\s+/', trim($noticeUpdatedText), 2) : [];
@@ -44,8 +42,6 @@ $canManageGlobalVideoUploads = $canAccessAdminPanel;
 $canManageVideoUploadAllowlist = $canAccessAdminPanel;
 $canViewUserDirectory = $canAccessAdminPanel;
 $currentUserStorageMode = app_user_storage_mode();
-$currentMessageStorageMode = app_message_storage_mode();
-$messageCleanupState = app_message_storage_cleanup_state();
 $globalVideoUploadsEnabled = app_global_video_upload_enabled();
 $managedVideoUploadEntries = $canManageVideoUploadAllowlist ? app_video_upload_allowed_email_entries() : [];
 $switchTargetEmail = '';
@@ -271,61 +267,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    if ($action === 'cleanup_old_messages_db') {
-        $cleanupCommand = (string) ($_POST['cleanup_command'] ?? 'continue');
-        if (!$canAccessAdminPanel) {
-            $messageCleanupError = 'پاکسازی پیام‌ها فقط برای ادمین فعال است.';
-        } elseif (!app_message_storage_db_is_configured()) {
-            $messageCleanupError = 'تنظیمات پایگاه داده پیام‌ها کامل نیست.';
-        } elseif (!app_message_storage_db_is_ready()) {
-            $messageCleanupError = 'جدول پیام‌ها در MariaDB آماده نیست.';
-        } else {
-            try {
-                $messageCleanupState = app_message_storage_cleanup_old_messages_batch([
-                    'reset' => $cleanupCommand === 'reset',
-                    'retention_days' => 7,
-                    'max_messages' => 1200,
-                    'max_seconds' => 4,
-                ]);
-                if (($messageCleanupState['status'] ?? '') === 'completed') {
-                    $successMessage = 'پاکسازی پیام‌های قدیمی کامل شد. '
-                        . ($messageCleanupState['messages_deleted'] ?? 0) . ' پیام قدیمی از MariaDB حذف شد'
-                        . (($messageCleanupState['media_files_deleted'] ?? 0) > 0 ? ' و ' . ($messageCleanupState['media_files_deleted'] ?? 0) . ' فایل پیوست هم پاک شد' : '')
-                        . '. فقط ۷ روز اخیر در پایگاه داده نگه داشته می‌شود.';
-                } elseif (($messageCleanupState['status'] ?? '') === 'failed') {
-                    $messageCleanupError = 'پاکسازی پیام‌های قدیمی کامل نشد. '
-                        . ($messageCleanupState['errors_count'] ?? 0) . ' خطا ثبت شد.'
-                        . (!empty($messageCleanupState['error_samples'][0]) ? ' اولین خطا: ' . $messageCleanupState['error_samples'][0] : '');
-                } else {
-                    $successMessage = 'یک مرحله از پاکسازی پیام‌های قدیمی انجام شد. '
-                        . ($messageCleanupState['messages_deleted'] ?? 0) . ' پیام قدیمی تاکنون حذف شده است'
-                        . (($messageCleanupState['media_files_deleted'] ?? 0) > 0 ? ' و ' . ($messageCleanupState['media_files_deleted'] ?? 0) . ' فایل پیوست هم پاک شده است' : '')
-                        . '.';
-                }
-            } catch (RuntimeException $error) {
-                $messageCleanupError = $error->getMessage();
-            }
-        }
-    }
-
-    if ($action === 'switch_message_storage_mode') {
-        $requestedMode = app_message_storage_normalize_mode($_POST['message_storage_mode'] ?? '');
-        if (!$canAccessAdminPanel) {
-            $messageStorageError = 'تغییر حالت ذخیره‌سازی پیام‌ها فقط برای ادمین فعال است.';
-        } elseif (in_array($requestedMode, ['db', 'hybrid'], true) && !app_message_storage_db_is_configured()) {
-            $messageStorageError = 'تنظیمات پایگاه داده پیام‌ها کامل نیست.';
-        } elseif (in_array($requestedMode, ['db', 'hybrid'], true) && !app_message_storage_db_is_ready()) {
-            $messageStorageError = 'جدول پیام‌ها هنوز در MariaDB ساخته نشده است. ابتدا مهاجرت را اجرا کنید.';
-        } else {
-            try {
-                app_message_storage_set_mode_override($requestedMode);
-                $currentMessageStorageMode = app_message_storage_mode();
-                $successMessage = 'حالت ذخیره‌سازی پیام‌ها به ' . app_message_storage_mode_label($currentMessageStorageMode) . ' تغییر کرد.';
-            } catch (RuntimeException $error) {
-                $messageStorageError = $error->getMessage();
-            }
-        }
-    }
 }
 
 app_close_session_readonly();
@@ -340,8 +281,6 @@ $displayWebsiteUserCount = 0;
 $globalVideoUploadsEnabled = app_global_video_upload_enabled();
 $managedVideoUploadEntries = $canManageVideoUploadAllowlist ? app_video_upload_allowed_email_entries() : [];
 $currentUserStorageMode = app_user_storage_mode();
-$currentMessageStorageMode = app_message_storage_mode();
-$messageCleanupState = app_message_storage_cleanup_state();
 
 if ($canViewWebsiteStats) {
     $websiteUserCount = app_user_storage_count_users();
@@ -500,59 +439,6 @@ if ($canViewWebsiteStats) {
                         <div class="settings-message error-message"><?=htmlspecialchars($userStorageError)?></div>
                     <?php endif; ?>
                     <button type="submit">ذخیره حالت ذخیره‌سازی کاربران</button>
-                </form>
-                <form method="POST" class="settings-form" id="message-cleanup-form" style="max-width:28rem;">
-                    <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
-                    <input type="hidden" name="action" value="cleanup_old_messages_db">
-                    <input type="hidden" name="cleanup_command" id="message-cleanup-command" value="<?=htmlspecialchars(($messageCleanupState['status'] ?? '') === 'running' ? 'continue' : 'reset')?>">
-                    <div class="settings-muted">این بخش پیام‌های قدیمی‌تر از ۷ روز را به‌صورت دائمی از MariaDB حذف می‌کند تا حجم پایگاه داده سبک‌تر بماند.</div>
-                    <div class="settings-muted">حذف به‌صورت مرحله‌ای انجام می‌شود تا تایم‌اوت یا خطای 500 رخ ندهد. ردیف‌های قدیمی از DB پاک می‌شوند و اگر پیوست داشته باشند، فایل‌های همان پیام‌های قدیمی هم حذف می‌شود.</div>
-                    <div class="settings-muted">وضعیت فعلی پاکسازی: <strong><?=htmlspecialchars((string) ($messageCleanupState['status'] ?? 'idle'))?></strong></div>
-                    <?php if (($messageCleanupState['cutoff_time'] ?? 0) > 0): ?>
-                        <div class="settings-muted">مرز نگه‌داری فعلی: حذف پیام‌های قبل از <?=htmlspecialchars(app_format_persian_datetime((int) ($messageCleanupState['cutoff_time'] ?? 0)))?></div>
-                    <?php endif; ?>
-                    <?php if (($messageCleanupState['status'] ?? '') === 'running'): ?>
-                        <div class="settings-muted">پاکسازی به‌صورت خودکار ادامه پیدا می‌کند. اگر این صفحه باز بماند، مرحله بعدی بعد از چند ثانیه خودش اجرا می‌شود.</div>
-                    <?php endif; ?>
-                    <?php if (($messageCleanupState['messages_deleted'] ?? 0) > 0 || ($messageCleanupState['media_files_deleted'] ?? 0) > 0 || ($messageCleanupState['batches_completed'] ?? 0) > 0): ?>
-                        <div class="settings-muted">پیام‌های حذف‌شده: <?=htmlspecialchars((string) ($messageCleanupState['messages_deleted'] ?? 0))?></div>
-                        <div class="settings-muted">فایل‌های پیوست حذف‌شده: <?=htmlspecialchars((string) ($messageCleanupState['media_files_deleted'] ?? 0))?></div>
-                        <div class="settings-muted">تعداد مرحله‌های کامل‌شده: <?=htmlspecialchars((string) ($messageCleanupState['batches_completed'] ?? 0))?></div>
-                        <?php if (($messageCleanupState['last_batch_deleted'] ?? 0) > 0): ?>
-                            <div class="settings-muted">حذف‌شده در آخرین مرحله: <?=htmlspecialchars((string) ($messageCleanupState['last_batch_deleted'] ?? 0))?> پیام</div>
-                        <?php endif; ?>
-                        <?php if (($messageCleanupState['started_at'] ?? 0) > 0): ?>
-                            <div class="settings-muted">شروع پاکسازی: <?=htmlspecialchars(app_format_persian_datetime((int) ($messageCleanupState['started_at'] ?? 0)))?></div>
-                        <?php endif; ?>
-                        <?php if (($messageCleanupState['completed_at'] ?? 0) > 0 && ($messageCleanupState['status'] ?? '') !== 'running'): ?>
-                            <div class="settings-muted">پایان آخرین اجرا: <?=htmlspecialchars(app_format_persian_datetime((int) ($messageCleanupState['completed_at'] ?? 0)))?></div>
-                        <?php endif; ?>
-                    <?php endif; ?>
-                    <?php if (!empty($messageCleanupState['error_samples'])): ?>
-                        <div class="settings-muted">نمونه خطا: <?=htmlspecialchars((string) $messageCleanupState['error_samples'][0])?></div>
-                    <?php endif; ?>
-                    <?php if ($messageCleanupError !== ''): ?>
-                        <div class="settings-message error-message"><?=htmlspecialchars($messageCleanupError)?></div>
-                    <?php endif; ?>
-                    <button type="submit">
-                        <?=htmlspecialchars(($messageCleanupState['status'] ?? '') === 'running' ? 'ادامه پاکسازی پیام‌های قدیمی' : 'پاکسازی پیام‌های قدیمی‌تر از ۷ روز')?>
-                    </button>
-                </form>
-                <form method="POST" class="settings-form" style="max-width:28rem;">
-                    <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
-                    <input type="hidden" name="action" value="switch_message_storage_mode">
-                    <div class="settings-muted">حالت فعلی ذخیره‌سازی پیام‌ها: <strong><?=htmlspecialchars(app_message_storage_mode_label($currentMessageStorageMode))?></strong></div>
-                    <div class="settings-muted">در حالت DB، پیام‌های جدید فقط در MariaDB ذخیره می‌شوند و فایل‌های قدیمی پیام دست‌نخورده می‌مانند.</div>
-                    <label for="message-storage-mode">تغییر حالت پیام‌ها</label>
-                    <select id="message-storage-mode" name="message_storage_mode">
-                        <option value="json"<?= $currentMessageStorageMode === 'json' ? ' selected' : '' ?>>JSON</option>
-                        <option value="db"<?= $currentMessageStorageMode === 'db' ? ' selected' : '' ?>>MariaDB</option>
-                        <option value="hybrid"<?= $currentMessageStorageMode === 'hybrid' ? ' selected' : '' ?>>Hybrid</option>
-                    </select>
-                    <?php if ($messageStorageError !== ''): ?>
-                        <div class="settings-message error-message"><?=htmlspecialchars($messageStorageError)?></div>
-                    <?php endif; ?>
-                    <button type="submit">ذخیره حالت ذخیره‌سازی پیام‌ها</button>
                 </form>
             </div>
         </div>
@@ -1205,40 +1091,6 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 
     loadDirectory('', 1);
-});
-</script>
-<script nonce="<?=app_csp_nonce()?>">
-document.addEventListener('DOMContentLoaded', function() {
-    var cleanupStatus = <?=json_encode((string) ($messageCleanupState['status'] ?? 'idle'))?>;
-    var cleanupForm = document.getElementById('message-cleanup-form');
-    var cleanupCommand = document.getElementById('message-cleanup-command');
-    if (!cleanupForm || !cleanupCommand) {
-        return;
-    }
-
-    cleanupForm.addEventListener('submit', function(event) {
-        if (cleanupCommand.value === 'continue') {
-            return;
-        }
-
-        var confirmed = window.confirm('این کار همه پیام‌های قدیمی‌تر از ۷ روز را از MariaDB به‌صورت دائمی حذف می‌کند و فایل‌های پیوست مرتبط با همان پیام‌ها را هم پاک می‌کند. ادامه می‌دهید؟');
-        if (!confirmed) {
-            event.preventDefault();
-        }
-    });
-
-    if (cleanupStatus !== 'running') {
-        return;
-    }
-
-    window.setTimeout(function() {
-        if (typeof cleanupForm.requestSubmit === 'function') {
-            cleanupForm.requestSubmit();
-            return;
-        }
-
-        cleanupForm.submit();
-    }, 1500);
 });
 </script>
 <script nonce="<?=app_csp_nonce()?>">

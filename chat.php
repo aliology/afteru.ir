@@ -260,9 +260,7 @@ if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if ($groupError === '') {
                 $descriptor = app_message_storage_group_descriptor($groupId);
-                $groupMessages = app_message_storage_mode() === 'json'
-                    ? json_read_file(app_group_storage_path($groupId), [])
-                    : app_message_storage_fetch_thread_messages($descriptor);
+                $groupMessages = json_read_file(app_group_storage_path($groupId), []);
                 app_delete_images_from_messages($groupMessages);
                 app_delete_videos_from_messages($groupMessages);
                 app_delete_voices_from_messages($groupMessages);
@@ -270,13 +268,9 @@ if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 app_delete_audios_from_messages($groupMessages);
                 app_delete_group_avatar_file($group['avatar'] ?? null);
 
-                if (app_message_storage_mode() === 'json') {
-                    $groupMessageFile = app_group_storage_path($groupId);
-                    if (is_file($groupMessageFile)) {
-                        @unlink($groupMessageFile);
-                    }
-                } else {
-                    app_message_storage_delete_thread($descriptor);
+                $groupMessageFile = app_group_storage_path($groupId);
+                if (is_file($groupMessageFile)) {
+                    @unlink($groupMessageFile);
                 }
 
                 app_redirect('home');
@@ -351,16 +345,9 @@ $readFile = $readDir . md5($myEmail) . '.json';
 $threadDescriptor = $chatType === 'group'
     ? app_message_storage_group_descriptor($groupId)
     : app_message_storage_direct_descriptor([$myEmail, $otherUser]);
-$messages = app_message_storage_fetch_thread_messages($threadDescriptor);
 $readMap = is_file($readFile) ? json_read_file($readFile, []) : [];
 $threadLastReadBeforeOpen = max(0, (int) ($readMap[$threadReadKey] ?? 0));
-$latestThreadMessageTime = 0;
-foreach ($messages as $messageRow) {
-    $messageCursorTime = app_message_cursor_time($messageRow);
-    if ($messageCursorTime > $latestThreadMessageTime) {
-        $latestThreadMessageTime = $messageCursorTime;
-    }
-}
+$latestThreadMessageTime = app_message_storage_thread_latest_cursor_time($threadDescriptor);
 app_update_thread_read_timestamp($myEmail, $threadReadKey, $latestThreadMessageTime);
 $autoAnswerCallSessionId = strtolower(trim((string) ($_GET['auto_answer_call'] ?? '')));
 if ($autoAnswerCallSessionId !== '' && preg_match('/^[a-f0-9]{32}$/', $autoAnswerCallSessionId) !== 1) {

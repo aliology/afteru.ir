@@ -827,15 +827,6 @@ function app_cleanup_expired_call_video_if_due() {
 function app_message_poll_file_has_updates($path, $lastTime) {
     $path = (string) $path;
     $lastTime = max(0, (int) $lastTime);
-    if (app_message_storage_mode_uses_db() && app_message_storage_is_message_path($path)) {
-        try {
-            return app_message_storage_thread_has_updates(app_message_storage_descriptor_from_path($path), $lastTime);
-        } catch (Throwable $error) {
-            if (app_message_storage_mode() !== 'hybrid') {
-                throw $error;
-            }
-        }
-    }
 
     if ($path === '' || $lastTime <= 0 || !is_file($path)) {
         return true;

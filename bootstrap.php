@@ -4977,150 +4977,150 @@ function app_groups() {
     }
 
     foreach (glob(APP_STORAGE_DIR . '/messages/group_*.json') ?: [] as $path) {
-        if (!is_file($path)) {
-            continue;
-        }
-
-        $groupId = normalize_group_id(substr(basename($path, '.json'), 6));
-        if ($groupId === '' || isset($knownGroupIds[$groupId])) {
-            continue;
-        }
-
-        $partialGroup = $partialGroups[$groupId] ?? null;
-        $backupGroup = app_group_record_from_backups($groupId);
-        if (is_array($backupGroup) && !is_array($partialGroup)) {
-            $normalizedGroups[] = $backupGroup;
-            $knownGroupIds[$groupId] = true;
-            continue;
-        }
-
-        $messages = json_read_file($path, []);
-        if (!is_array($messages) || empty($messages)) {
-            continue;
-        }
-
-        $members = [];
-        $createdBy = '';
-        $fallbackCreatedBy = '';
-        $createdAt = 0;
-        $updatedAt = 0;
-
-        foreach ($messages as $messageRow) {
-            if (!is_array($messageRow)) {
+            if (!is_file($path)) {
                 continue;
             }
 
-            foreach (app_extract_message_participants($messageRow) as $participantEmail) {
-                if (!in_array($participantEmail, $members, true)) {
-                    $members[] = $participantEmail;
+            $groupId = normalize_group_id(substr(basename($path, '.json'), 6));
+            if ($groupId === '' || isset($knownGroupIds[$groupId])) {
+                continue;
+            }
+
+            $partialGroup = $partialGroups[$groupId] ?? null;
+            $backupGroup = app_group_record_from_backups($groupId);
+            if (is_array($backupGroup) && !is_array($partialGroup)) {
+                $normalizedGroups[] = $backupGroup;
+                $knownGroupIds[$groupId] = true;
+                continue;
+            }
+
+            $messages = json_read_file($path, []);
+            if (!is_array($messages) || empty($messages)) {
+                continue;
+            }
+
+            $members = [];
+            $createdBy = '';
+            $fallbackCreatedBy = '';
+            $createdAt = 0;
+            $updatedAt = 0;
+
+            foreach ($messages as $messageRow) {
+                if (!is_array($messageRow)) {
+                    continue;
+                }
+
+                foreach (app_extract_message_participants($messageRow) as $participantEmail) {
+                    if (!in_array($participantEmail, $members, true)) {
+                        $members[] = $participantEmail;
+                    }
+                }
+
+                $messageFrom = normalize_email($messageRow['from'] ?? '');
+                $messageTime = max(0, (int) ($messageRow['time'] ?? 0));
+                if ($fallbackCreatedBy === '' && $messageFrom !== '') {
+                    $fallbackCreatedBy = $messageFrom;
+                }
+                if ($messageFrom !== '' && $messageTime > 0 && ($createdAt === 0 || $messageTime < $createdAt)) {
+                    $createdAt = $messageTime;
+                    $createdBy = $messageFrom;
+                }
+                if ($messageTime > $updatedAt) {
+                    $updatedAt = $messageTime;
                 }
             }
 
-            $messageFrom = normalize_email($messageRow['from'] ?? '');
-            $messageTime = max(0, (int) ($messageRow['time'] ?? 0));
-            if ($fallbackCreatedBy === '' && $messageFrom !== '') {
-                $fallbackCreatedBy = $messageFrom;
+            $members = normalize_email_list($members);
+            if (count($members) < 2) {
+                continue;
             }
-            if ($messageFrom !== '' && $messageTime > 0 && ($createdAt === 0 || $messageTime < $createdAt)) {
-                $createdAt = $messageTime;
-                $createdBy = $messageFrom;
+
+            if (is_array($backupGroup)) {
+                $members = normalize_email_list(array_merge($members, $backupGroup['members'] ?? []));
             }
-            if ($messageTime > $updatedAt) {
-                $updatedAt = $messageTime;
+            if (is_array($partialGroup)) {
+                $members = normalize_email_list(array_merge($members, $partialGroup['members'] ?? []));
             }
-        }
 
-        $members = normalize_email_list($members);
-        if (count($members) < 2) {
-            continue;
-        }
+            $groupName = '';
+            if (is_array($partialGroup) && ($partialGroup['name'] ?? '') !== '') {
+                $groupName = $partialGroup['name'];
+            } elseif (is_array($backupGroup) && ($backupGroup['name'] ?? '') !== '') {
+                $groupName = $backupGroup['name'];
+            } else {
+                $groupName = 'گروه بازیابی‌شده ' . substr($groupId, 0, 6);
+            }
 
-        if (is_array($backupGroup)) {
-            $members = normalize_email_list(array_merge($members, $backupGroup['members'] ?? []));
-        }
-        if (is_array($partialGroup)) {
-            $members = normalize_email_list(array_merge($members, $partialGroup['members'] ?? []));
-        }
+            $candidateCreatedBy = '';
+            if (is_array($partialGroup)) {
+                $candidateCreatedBy = normalize_email($partialGroup['created_by'] ?? '');
+            }
+            if ($candidateCreatedBy === '' && is_array($backupGroup)) {
+                $candidateCreatedBy = normalize_email($backupGroup['created_by'] ?? '');
+            }
+            if ($candidateCreatedBy !== '' && in_array($candidateCreatedBy, $members, true)) {
+                $createdBy = $candidateCreatedBy;
+            }
+            if ($createdBy === '') {
+                $createdBy = $fallbackCreatedBy;
+            }
+            if ($createdBy === '' || !in_array($createdBy, $members, true)) {
+                $createdBy = $members[0];
+            }
 
-        $groupName = '';
-        if (is_array($partialGroup) && ($partialGroup['name'] ?? '') !== '') {
-            $groupName = $partialGroup['name'];
-        } elseif (is_array($backupGroup) && ($backupGroup['name'] ?? '') !== '') {
-            $groupName = $backupGroup['name'];
-        } else {
-            $groupName = 'گروه بازیابی‌شده ' . substr($groupId, 0, 6);
-        }
+            $admins = [];
+            if (is_array($partialGroup)) {
+                $admins = array_values(array_intersect(normalize_email_list($partialGroup['admins'] ?? []), $members));
+            }
+            if (empty($admins) && is_array($backupGroup)) {
+                $admins = array_values(array_intersect(normalize_email_list($backupGroup['admins'] ?? []), $members));
+            }
+            if (empty($admins)) {
+                $admins = [$createdBy];
+            }
 
-        $candidateCreatedBy = '';
-        if (is_array($partialGroup)) {
-            $candidateCreatedBy = normalize_email($partialGroup['created_by'] ?? '');
-        }
-        if ($candidateCreatedBy === '' && is_array($backupGroup)) {
-            $candidateCreatedBy = normalize_email($backupGroup['created_by'] ?? '');
-        }
-        if ($candidateCreatedBy !== '' && in_array($candidateCreatedBy, $members, true)) {
-            $createdBy = $candidateCreatedBy;
-        }
-        if ($createdBy === '') {
-            $createdBy = $fallbackCreatedBy;
-        }
-        if ($createdBy === '' || !in_array($createdBy, $members, true)) {
-            $createdBy = $members[0];
-        }
+            $candidateCreatedAt = 0;
+            if (is_array($partialGroup)) {
+                $candidateCreatedAt = max($candidateCreatedAt, (int) ($partialGroup['created_at'] ?? 0));
+            }
+            if (is_array($backupGroup)) {
+                $candidateCreatedAt = max($candidateCreatedAt, (int) ($backupGroup['created_at'] ?? 0));
+            }
+            if ($createdAt <= 0) {
+                $createdAt = $candidateCreatedAt;
+            }
+            if ($createdAt <= 0) {
+                $createdAt = $updatedAt > 0 ? $updatedAt : time();
+            }
 
-        $admins = [];
-        if (is_array($partialGroup)) {
-            $admins = array_values(array_intersect(normalize_email_list($partialGroup['admins'] ?? []), $members));
-        }
-        if (empty($admins) && is_array($backupGroup)) {
-            $admins = array_values(array_intersect(normalize_email_list($backupGroup['admins'] ?? []), $members));
-        }
-        if (empty($admins)) {
-            $admins = [$createdBy];
-        }
+            $candidateUpdatedAt = 0;
+            if (is_array($partialGroup)) {
+                $candidateUpdatedAt = max($candidateUpdatedAt, (int) ($partialGroup['updated_at'] ?? 0));
+            }
+            if (is_array($backupGroup)) {
+                $candidateUpdatedAt = max($candidateUpdatedAt, (int) ($backupGroup['updated_at'] ?? 0));
+            }
+            $updatedAt = max($updatedAt, $candidateUpdatedAt, $createdAt);
 
-        $candidateCreatedAt = 0;
-        if (is_array($partialGroup)) {
-            $candidateCreatedAt = max($candidateCreatedAt, (int) ($partialGroup['created_at'] ?? 0));
-        }
-        if (is_array($backupGroup)) {
-            $candidateCreatedAt = max($candidateCreatedAt, (int) ($backupGroup['created_at'] ?? 0));
-        }
-        if ($createdAt <= 0) {
-            $createdAt = $candidateCreatedAt;
-        }
-        if ($createdAt <= 0) {
-            $createdAt = $updatedAt > 0 ? $updatedAt : time();
-        }
+            $avatar = null;
+            if (is_array($partialGroup) && app_normalize_group_avatar($partialGroup['avatar'] ?? null) !== null) {
+                $avatar = app_normalize_group_avatar($partialGroup['avatar'] ?? null);
+            } elseif (is_array($backupGroup) && app_normalize_group_avatar($backupGroup['avatar'] ?? null) !== null) {
+                $avatar = app_normalize_group_avatar($backupGroup['avatar'] ?? null);
+            }
 
-        $candidateUpdatedAt = 0;
-        if (is_array($partialGroup)) {
-            $candidateUpdatedAt = max($candidateUpdatedAt, (int) ($partialGroup['updated_at'] ?? 0));
+            $normalizedGroups[] = [
+                'id' => $groupId,
+                'name' => $groupName,
+                'members' => $members,
+                'admins' => $admins,
+                'created_by' => $createdBy,
+                'created_at' => $createdAt,
+                'updated_at' => $updatedAt,
+                'avatar' => $avatar,
+            ];
+            $knownGroupIds[$groupId] = true;
         }
-        if (is_array($backupGroup)) {
-            $candidateUpdatedAt = max($candidateUpdatedAt, (int) ($backupGroup['updated_at'] ?? 0));
-        }
-        $updatedAt = max($updatedAt, $candidateUpdatedAt, $createdAt);
-
-        $avatar = null;
-        if (is_array($partialGroup) && app_normalize_group_avatar($partialGroup['avatar'] ?? null) !== null) {
-            $avatar = app_normalize_group_avatar($partialGroup['avatar'] ?? null);
-        } elseif (is_array($backupGroup) && app_normalize_group_avatar($backupGroup['avatar'] ?? null) !== null) {
-            $avatar = app_normalize_group_avatar($backupGroup['avatar'] ?? null);
-        }
-
-        $normalizedGroups[] = [
-            'id' => $groupId,
-            'name' => $groupName,
-            'members' => $members,
-            'admins' => $admins,
-            'created_by' => $createdBy,
-            'created_at' => $createdAt,
-            'updated_at' => $updatedAt,
-            'avatar' => $avatar,
-        ];
-        $knownGroupIds[$groupId] = true;
-    }
 
     $requestCache = [
         'signature' => $signature,
@@ -5129,11 +5129,15 @@ function app_groups() {
 
     $cacheDir = dirname($cachePath);
     ensure_directory($cacheDir);
-    json_write_file($cachePath, [
-        'signature' => $signature,
-        'groups' => $normalizedGroups,
-        'cached_at' => time(),
-    ]);
+    try {
+        json_write_file($cachePath, [
+            'signature' => $signature,
+            'groups' => $normalizedGroups,
+            'cached_at' => time(),
+        ]);
+    } catch (RuntimeException $exception) {
+        // Group-cache persistence is best-effort.
+    }
 
     return $normalizedGroups;
 }
@@ -5189,24 +5193,6 @@ function app_recent_direct_emails_for_user($myEmail, $users = null) {
     $myEmail = normalize_email($myEmail);
     if ($myEmail === '') {
         return [];
-    }
-
-    $messageStorageMode = app_message_storage_mode();
-    if ($messageStorageMode !== 'json') {
-        try {
-            $recentEmails = app_message_storage_fetch_recent_direct_emails_for_user($myEmail, $users);
-            if (
-                $messageStorageMode === 'db'
-                || ($messageStorageMode === 'hybrid' && app_message_storage_db_is_ready())
-                || !empty($recentEmails)
-            ) {
-                return normalize_email_list($recentEmails);
-            }
-        } catch (Throwable $error) {
-            if ($messageStorageMode !== 'hybrid') {
-                throw $error;
-            }
-        }
     }
 
     $users = is_array($users) ? $users : app_users();
@@ -5958,25 +5944,6 @@ function app_delete_direct_chats_for_user($email, $users = null) {
         return;
     }
 
-    if (app_message_storage_mode() !== 'json') {
-        foreach (app_message_storage_fetch_recent_direct_emails_for_user($email, $users) as $otherEmail) {
-            $descriptor = app_message_storage_direct_descriptor([$email, $otherEmail]);
-            if (!is_array($descriptor)) {
-                continue;
-            }
-
-            $messages = app_message_storage_fetch_thread_messages($descriptor);
-            app_delete_images_from_messages($messages);
-            app_delete_videos_from_messages($messages);
-            app_delete_voices_from_messages($messages);
-            app_delete_pdfs_from_messages($messages);
-            app_delete_audios_from_messages($messages);
-            app_message_storage_delete_thread($descriptor);
-        }
-
-        return;
-    }
-
     foreach (app_user_message_paths($email, $users) as $path) {
         if (!is_file($path)) {
             continue;
@@ -6014,9 +5981,7 @@ function app_delete_or_rewrite_groups_for_user($email) {
 
         $descriptor = app_message_storage_group_descriptor($group['id']);
         $groupPath = app_group_storage_path($group['id']);
-        $messages = app_message_storage_mode() === 'json'
-            ? json_read_file($groupPath, [])
-            : app_message_storage_fetch_thread_messages($descriptor);
+        $messages = json_read_file($groupPath, []);
         $keptMessages = [];
 
         foreach ((is_array($messages) ? $messages : []) as $messageRow) {
@@ -6045,11 +6010,7 @@ function app_delete_or_rewrite_groups_for_user($email) {
             app_delete_pdfs_from_messages($keptMessages);
             app_delete_audios_from_messages($keptMessages);
             app_delete_group_avatar_file($group['avatar'] ?? null);
-            if (app_message_storage_mode() === 'json') {
-                app_delete_file_if_exists($groupPath);
-            } else {
-                app_message_storage_delete_thread($descriptor);
-            }
+            app_delete_file_if_exists($groupPath);
             continue;
         }
 
@@ -6063,11 +6024,7 @@ function app_delete_or_rewrite_groups_for_user($email) {
         $group['created_by'] = $createdBy;
         $group['updated_at'] = $timestamp;
         $updatedGroups[] = $group;
-        if (app_message_storage_mode() === 'json') {
-            json_write_file($groupPath, array_values($keptMessages));
-        } else {
-            app_message_storage_replace_thread_messages($descriptor, array_values($keptMessages));
-        }
+        json_write_file($groupPath, array_values($keptMessages));
     }
 
     json_write_file(APP_GROUPS_FILE, array_values($updatedGroups));

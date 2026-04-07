@@ -394,6 +394,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 scheduleRecentChatsRefresh(currentRecentChatsInterval(false));
             })
             .catch(function() {
+                recentChatsSection.innerHTML = '<div class="settings-muted" style="text-align:center; margin-top:18px;">بارگذاری گفتگوهای اخیر انجام نشد.</div>';
                 scheduleRecentChatsRefresh(currentRecentChatsInterval(true));
             })
             .finally(function() {
