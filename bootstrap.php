@@ -1794,6 +1794,61 @@ function app_groups_cache_path() {
     return APP_STORAGE_DIR . '/cache/groups-index.json';
 }
 
+function app_groups_cache_version_path() {
+    return APP_STORAGE_DIR . '/cache/groups-version.json';
+}
+
+function app_groups_cache_version_now() {
+    return max(1, (int) floor(microtime(true) * 1000));
+}
+
+function app_groups_cache_current_version() {
+    static $cachedVersion = null;
+    static $cachedMtime = null;
+    static $cachedSize = null;
+
+    $path = app_groups_cache_version_path();
+    if (!is_file($path)) {
+        $cachedVersion = 0;
+        $cachedMtime = null;
+        $cachedSize = null;
+        return 0;
+    }
+
+    clearstatcache(false, $path);
+    $mtime = @filemtime($path);
+    $size = @filesize($path);
+    if ($cachedVersion !== null && $cachedMtime === $mtime && $cachedSize === $size) {
+        return $cachedVersion;
+    }
+
+    $payload = json_read_file($path, []);
+    $cachedVersion = max(0, (int) ($payload['version'] ?? 0));
+    $cachedMtime = $mtime;
+    $cachedSize = $size;
+    return $cachedVersion;
+}
+
+function app_touch_groups_cache_version($version = 0) {
+    $path = app_groups_cache_version_path();
+    $nextVersion = max((int) $version, app_groups_cache_version_now());
+    $storedVersion = 0;
+
+    try {
+        json_update_file($path, [], function ($payload) use ($nextVersion, &$storedVersion) {
+            $payload = is_array($payload) ? $payload : [];
+            $currentVersion = max(0, (int) ($payload['version'] ?? 0));
+            $storedVersion = max($currentVersion, $nextVersion);
+            $payload['version'] = $storedVersion;
+            return $payload;
+        });
+    } catch (RuntimeException $exception) {
+        return app_groups_cache_current_version();
+    }
+
+    return $storedVersion;
+}
+
 function app_groups_cache_signature_for_paths($paths) {
     $paths = is_array($paths) ? $paths : [];
     $parts = [];
@@ -1818,11 +1873,9 @@ function app_groups_cache_signature() {
         $groupsFileSignature = max(0, (int) @filesize(APP_GROUPS_FILE)) . ':' . max(0, (int) @filemtime(APP_GROUPS_FILE));
     }
 
-    $messagePaths = glob(APP_STORAGE_DIR . '/messages/group_*.json') ?: [];
-
     return hash('sha256', implode('|', [
         'groups:' . $groupsFileSignature,
-        'messages:' . app_groups_cache_signature_for_paths($messagePaths),
+        'version:' . app_groups_cache_current_version(),
     ]));
 }
 
@@ -2046,6 +2099,9 @@ function json_write_file($path, $data) {
         }
 
         app_write_json_file_atomically($path, app_json_encode_for_storage($data));
+        if ($path === APP_GROUPS_FILE) {
+            app_touch_groups_cache_version();
+        }
 
         if (app_guarded_json_file_label($path) !== '') {
             app_log_guarded_json_event($path, 'write-end', [
@@ -2089,6 +2145,9 @@ function json_update_file($path, $default, callable $mutator) {
         }
 
         app_write_json_file_atomically($path, app_json_encode_for_storage($data));
+        if ($path === APP_GROUPS_FILE) {
+            app_touch_groups_cache_version();
+        }
 
         if (app_guarded_json_file_label($path) !== '') {
             app_log_guarded_json_event($path, 'update-end', [
@@ -5683,8 +5742,34 @@ function app_refresh_recent_thread_item_display_metadata($items, $users = null, 
         return [];
     }
 
-    $users = is_array($users) ? $users : app_users();
-    $groups = is_array($groups) ? $groups : app_groups();
+    $directEmails = [];
+    $hasGroupThreads = false;
+
+    foreach ($items as $item) {
+        if (!is_array($item)) {
+            continue;
+        }
+
+        $threadId = trim((string) ($item['thread_id'] ?? ''));
+        $threadType = trim((string) ($item['type'] ?? ''));
+        if ($threadType === 'direct' && strpos($threadId, 'direct:') === 0) {
+            $otherEmail = normalize_email(substr($threadId, 7));
+            if ($otherEmail !== '') {
+                $directEmails[] = $otherEmail;
+            }
+            continue;
+        }
+
+        if ($threadType === 'group' && strpos($threadId, 'group:') === 0) {
+            $hasGroupThreads = true;
+        }
+    }
+
+    $directEmails = normalize_email_list($directEmails);
+    $userSummaryMap = !empty($directEmails)
+        ? app_user_summary_records_by_emails($directEmails, is_array($users) ? $users : null)
+        : [];
+    $groups = $hasGroupThreads ? (is_array($groups) ? $groups : app_groups()) : [];
     $refreshedItems = [];
 
     foreach ($items as $item) {
@@ -5698,10 +5783,13 @@ function app_refresh_recent_thread_item_display_metadata($items, $users = null, 
         if ($threadType === 'direct' && strpos($threadId, 'direct:') === 0) {
             $otherEmail = normalize_email(substr($threadId, 7));
             if ($otherEmail !== '') {
-                $userRecord = app_user_summary_record($otherEmail, $users);
-                $displayName = app_user_display_name($otherEmail, $users);
+                $userRecord = is_array($userSummaryMap[$otherEmail] ?? null) ? $userSummaryMap[$otherEmail] : null;
+                $displayName = normalize_name(is_array($userRecord) ? ($userRecord['name'] ?? '') : '');
+                if ($displayName === '') {
+                    $displayName = email_local_part($otherEmail);
+                }
                 $item['label'] = 'چت با ' . $displayName;
-                $item['avatar_url'] = app_user_profile_image_url($userRecord, $users);
+                $item['avatar_url'] = app_user_profile_image_url($userRecord);
                 $item['avatar_initial'] = app_avatar_initial($displayName);
                 $item['notification_sender_label'] = $displayName;
             }

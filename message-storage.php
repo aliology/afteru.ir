@@ -369,9 +369,13 @@ function app_message_storage_thread_latest_cursor_time($descriptor) {
 }
 
 function app_message_storage_delete_thread($descriptor) {
+    $descriptor = is_array($descriptor) ? $descriptor : null;
     $path = app_message_storage_thread_path($descriptor);
     if ($path !== '' && is_file($path)) {
         @unlink($path);
+        if (($descriptor['thread_type'] ?? '') === 'group' && function_exists('app_touch_groups_cache_version')) {
+            app_touch_groups_cache_version();
+        }
     }
 
     return true;
@@ -401,6 +405,11 @@ function app_message_storage_append_message($descriptor, $messageRow, $fallbackI
 
         if (!is_file($path) || max(0, (int) @filesize($path)) === 0) {
             app_write_json_file_atomically($path, '[' . app_json_encode_for_storage($storedMessage) . ']');
+            clearstatcache(false, $path);
+            app_clear_json_read_cache($path);
+            if (($descriptor['thread_type'] ?? '') === 'group' && function_exists('app_touch_groups_cache_version')) {
+                app_touch_groups_cache_version();
+            }
             return $storedMessage;
         }
 
@@ -431,6 +440,9 @@ function app_message_storage_append_message($descriptor, $messageRow, $fallbackI
 
         clearstatcache(false, $path);
         app_clear_json_read_cache($path);
+        if (($descriptor['thread_type'] ?? '') === 'group' && function_exists('app_touch_groups_cache_version')) {
+            app_touch_groups_cache_version();
+        }
     } finally {
         flock($lockHandle, LOCK_UN);
         fclose($lockHandle);
@@ -531,6 +543,9 @@ function app_message_storage_update_message($descriptor, $messageId, callable $m
 
         clearstatcache(false, $path);
         app_clear_json_read_cache($path);
+        if (($descriptor['thread_type'] ?? '') === 'group' && function_exists('app_touch_groups_cache_version')) {
+            app_touch_groups_cache_version();
+        }
     } finally {
         flock($lockHandle, LOCK_UN);
         fclose($lockHandle);
@@ -546,6 +561,9 @@ function app_message_storage_replace_thread_messages($descriptor, $messages) {
     }
 
     json_write_file($path, is_array($messages) ? array_values($messages) : []);
+    if (($descriptor['thread_type'] ?? '') === 'group' && function_exists('app_touch_groups_cache_version')) {
+        app_touch_groups_cache_version();
+    }
     return true;
 }
 
