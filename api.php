@@ -132,6 +132,7 @@ app_close_session_readonly();
 app_cleanup_expired_uploads_if_due();
 app_cleanup_expired_call_audio_if_due();
 app_cleanup_expired_call_video_if_due();
+$users = app_api_users();
 
 function app_send_wants_json_response() {
     return (string) ($_POST['response_format'] ?? '') === 'json';
