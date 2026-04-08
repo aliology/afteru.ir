@@ -4270,7 +4270,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 renderReactionChoices(message);
                 replyButton.hidden = false;
                 editButton.hidden = !message.canEdit;
-                deleteButton.hidden = true;
+                deleteButton.hidden = !message.canDelete;
                 copyButton.hidden = String(message.text || '') === '';
                 replyButton.onclick = function() {
                     close();

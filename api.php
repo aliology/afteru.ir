@@ -161,11 +161,13 @@ function app_api_users() {
 
 function app_build_sent_message_response_row($messageRow, $messageId, $readerEmail, $queryParams, $includeDirectMeta = false) {
     $threadType = $includeDirectMeta ? 'direct' : 'group';
+    $canDelete = normalize_email($messageRow['from'] ?? '') === $readerEmail;
+    $canEdit = $canDelete && !app_message_has_media_attachment($messageRow);
     $payload = app_extract_message_for_reader($messageRow, $readerEmail, $threadType);
     if ($payload !== null) {
         $payload['id'] = $messageId;
-        $payload['can_delete'] = false;
-        $payload['can_edit'] = normalize_email($messageRow['from'] ?? '') === $readerEmail && !app_message_has_media_attachment($messageRow);
+        $payload['can_delete'] = $canDelete;
+        $payload['can_edit'] = $canEdit;
         if ($includeDirectMeta) {
             $payload['seen_by_peer'] = false;
         }
@@ -184,8 +186,8 @@ function app_build_sent_message_response_row($messageRow, $messageId, $readerEma
         'time' => isset($messageRow['time']) ? (int) $messageRow['time'] : 0,
         'version' => 'server-v1',
         'text' => $text,
-        'can_delete' => false,
-        'can_edit' => normalize_email($messageRow['from'] ?? '') === $readerEmail && !app_message_has_media_attachment($messageRow),
+        'can_delete' => $canDelete,
+        'can_edit' => $canEdit,
     ];
 
     if ($includeDirectMeta) {
@@ -2073,9 +2075,40 @@ if ($action === 'delete_own_message' || $action === 'delete_message_for_me') {
     $descriptor = $groupId !== ''
         ? app_message_storage_group_descriptor($groupId)
         : app_message_storage_direct_descriptor($chatPair);
-    if (!app_message_storage_message_exists($descriptor, $messageId)) {
+    $threadKey = $groupId !== ''
+        ? group_thread_read_key($groupId)
+        : direct_thread_read_key($chatPair[0], $chatPair[1]);
+    $messageRow = app_message_storage_find_message_row($descriptor, $messageId);
+    if (!is_array($messageRow)) {
         http_response_code(404);
         exit('MESSAGE');
+    }
+
+    if (normalize_email($messageRow['from'] ?? '') !== $myEmail || $threadKey === '') {
+        http_response_code(403);
+        exit('MESSAGE');
+    }
+
+    app_update_chat_visibility($myEmail, $threadKey, function ($visibility) use ($messageId) {
+        $visibility = is_array($visibility) ? $visibility : [];
+        $hiddenIds = [];
+        foreach ((array) ($visibility['hidden_ids'] ?? []) as $hiddenMessageId) {
+            $normalizedMessageId = normalize_message_id($hiddenMessageId);
+            if ($normalizedMessageId !== '' && !in_array($normalizedMessageId, $hiddenIds, true)) {
+                $hiddenIds[] = $normalizedMessageId;
+            }
+        }
+
+        if (!in_array($messageId, $hiddenIds, true)) {
+            $hiddenIds[] = $messageId;
+        }
+
+        $visibility['hidden_ids'] = $hiddenIds;
+        return $visibility;
+    });
+
+    if (function_exists('app_invalidate_recent_thread_items_cache')) {
+        app_invalidate_recent_thread_items_cache($myEmail);
     }
 
     exit('OK');
@@ -2931,6 +2964,8 @@ if ($action === 'fetch') {
         $lastTime = isset($_GET['last']) ? max(0, (int) $_GET['last']) : 0;
         $messagePath = app_group_storage_path($groupId);
         $descriptor = app_message_storage_group_descriptor($groupId);
+        $threadKey = group_thread_read_key($groupId);
+        $visibility = app_chat_visibility_for_thread($myEmail, $threadKey);
         if ($lastTime > 0 && !app_message_poll_file_has_updates($messagePath, $lastTime)) {
             if ($includeMeta) {
                 echo json_encode([
@@ -2962,11 +2997,17 @@ if ($action === 'fetch') {
             }
 
             $messageId = app_message_id($msg, $index);
+            if (!app_is_message_visible_for_thread($visibility, $messageId, $messageTime)) {
+                continue;
+            }
+
+            $canDelete = normalize_email($msg['from'] ?? '') === $myEmail;
+            $canEdit = $canDelete && !app_message_has_media_attachment($msg);
             $payload = app_extract_message_for_reader($msg, $myEmail, 'group');
             if ($payload !== null) {
                 $payload['id'] = $messageId;
-                $payload['can_delete'] = false;
-                $payload['can_edit'] = normalize_email($msg['from'] ?? '') === $myEmail && !app_message_has_media_attachment($msg);
+                $payload['can_delete'] = $canDelete;
+                $payload['can_edit'] = $canEdit;
                 $result[] = app_append_attachment_fields_to_row($payload, $msg, $messageId, ['gid' => $groupId], $myEmail);
                 continue;
             }
@@ -2991,8 +3032,8 @@ if ($action === 'fetch') {
                 'time' => $messageTime,
                 'version' => 'server-v1',
                 'text' => $text,
-                'can_delete' => false,
-                'can_edit' => normalize_email($msg['from'] ?? '') === $myEmail && !app_message_has_media_attachment($msg),
+                'can_delete' => $canDelete,
+                'can_edit' => $canEdit,
             ];
             $result[] = app_append_attachment_fields_to_row($row, $msg, $messageId, ['gid' => $groupId], $myEmail);
         }
@@ -3047,6 +3088,7 @@ if ($action === 'fetch') {
     $filename = conversation_storage_path($chatPair[0], $chatPair[1]);
     $descriptor = app_message_storage_direct_descriptor($chatPair);
     $threadKey = direct_thread_read_key($chatPair[0], $chatPair[1]);
+    $visibility = app_chat_visibility_for_thread($myEmail, $threadKey);
     $otherEmail = $myEmail === $chatPair[0] ? $chatPair[1] : $chatPair[0];
     $peerReadFile = APP_STORAGE_DIR . '/read/' . md5($otherEmail) . '.json';
     $peerReadMap = json_read_file($peerReadFile, []);
@@ -3087,6 +3129,12 @@ if ($action === 'fetch') {
         }
 
         $messageId = app_message_id($msg, $index);
+        if (!app_is_message_visible_for_thread($visibility, $messageId, $messageTime)) {
+            continue;
+        }
+
+        $canDelete = normalize_email($msg['from'] ?? '') === $myEmail;
+        $canEdit = $canDelete && !app_message_has_media_attachment($msg);
         $voice = app_normalize_message_voice($msg['voice'] ?? null);
         if ($voice !== null && app_message_voice_is_recipient($voice, $myEmail) && $voice['recipient_seen_at'] === 0) {
             $voiceSeenMessageIds[] = $messageId;
@@ -3096,9 +3144,9 @@ if ($action === 'fetch') {
         $payload = app_extract_message_for_reader($msg, $myEmail, 'direct');
         if ($payload !== null) {
             $payload['id'] = $messageId;
-            $payload['can_delete'] = false;
-            $payload['can_edit'] = normalize_email($msg['from'] ?? '') === $myEmail && !app_message_has_media_attachment($msg);
-            $payload['seen_by_peer'] = normalize_email($msg['from'] ?? '') === $myEmail && $messageTime <= $peerLastRead;
+            $payload['can_delete'] = $canDelete;
+            $payload['can_edit'] = $canEdit;
+            $payload['seen_by_peer'] = $canDelete && $messageTime <= $peerLastRead;
             $result[] = app_append_attachment_fields_to_row($payload, $msg, $messageId, ['cid' => $_GET['cid'] ?? ''], $myEmail);
             continue;
         }
@@ -3123,9 +3171,9 @@ if ($action === 'fetch') {
             'time' => $messageTime,
             'version' => 'server-v1',
             'text' => $text,
-            'can_delete' => false,
-            'can_edit' => normalize_email($msg['from'] ?? '') === $myEmail && !app_message_has_media_attachment($msg),
-            'seen_by_peer' => normalize_email($msg['from'] ?? '') === $myEmail && $messageTime <= $peerLastRead,
+            'can_delete' => $canDelete,
+            'can_edit' => $canEdit,
+            'seen_by_peer' => $canDelete && $messageTime <= $peerLastRead,
         ];
         $result[] = app_append_attachment_fields_to_row($row, $msg, $messageId, ['cid' => $_GET['cid'] ?? ''], $myEmail);
     }

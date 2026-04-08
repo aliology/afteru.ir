@@ -4825,18 +4825,80 @@ function app_chat_visibility_map($email) {
     return json_read_file(app_chat_visibility_path($email), []);
 }
 
-function app_chat_visibility_for_thread($email, $threadKey) {
+function app_normalize_chat_visibility_state($visibility) {
+    $visibility = is_array($visibility) ? $visibility : [];
+    $clearBefore = max(0, (int) ($visibility['clear_before'] ?? 0));
+    $hiddenIds = [];
+
+    foreach ((array) ($visibility['hidden_ids'] ?? []) as $messageId) {
+        $normalizedMessageId = normalize_message_id($messageId);
+        if ($normalizedMessageId !== '' && !in_array($normalizedMessageId, $hiddenIds, true)) {
+            $hiddenIds[] = $normalizedMessageId;
+        }
+    }
+
     return [
-        'clear_before' => 0,
-        'hidden_ids' => [],
+        'clear_before' => $clearBefore,
+        'hidden_ids' => $hiddenIds,
     ];
 }
 
+function app_chat_visibility_state_is_empty($visibility) {
+    $visibility = app_normalize_chat_visibility_state($visibility);
+    return $visibility['clear_before'] <= 0 && empty($visibility['hidden_ids']);
+}
+
+function app_chat_visibility_for_thread($email, $threadKey) {
+    $email = normalize_email($email);
+    $threadKey = trim((string) $threadKey);
+    if ($email === '' || $threadKey === '') {
+        return app_normalize_chat_visibility_state([]);
+    }
+
+    $visibilityMap = app_chat_visibility_map($email);
+    return app_normalize_chat_visibility_state($visibilityMap[$threadKey] ?? []);
+}
+
 function app_update_chat_visibility($email, $threadKey, callable $mutator) {
-    return [];
+    $email = normalize_email($email);
+    $threadKey = trim((string) $threadKey);
+    if ($email === '' || $threadKey === '') {
+        return app_normalize_chat_visibility_state([]);
+    }
+
+    $path = app_chat_visibility_path($email);
+    $updatedVisibility = app_normalize_chat_visibility_state([]);
+    json_update_file($path, [], function ($visibilityMap) use ($threadKey, $mutator, &$updatedVisibility) {
+        $visibilityMap = is_array($visibilityMap) ? $visibilityMap : [];
+        $currentVisibility = app_normalize_chat_visibility_state($visibilityMap[$threadKey] ?? []);
+        $nextVisibility = $mutator($currentVisibility);
+        $updatedVisibility = app_normalize_chat_visibility_state(is_array($nextVisibility) ? $nextVisibility : $currentVisibility);
+
+        if (app_chat_visibility_state_is_empty($updatedVisibility)) {
+            unset($visibilityMap[$threadKey]);
+        } else {
+            $visibilityMap[$threadKey] = $updatedVisibility;
+        }
+
+        return $visibilityMap;
+    });
+
+    return $updatedVisibility;
 }
 
 function app_is_message_visible_for_thread($visibility, $messageId, $messageTime) {
+    $visibility = app_normalize_chat_visibility_state($visibility);
+    $messageId = normalize_message_id($messageId);
+    $messageTime = max(0, (int) $messageTime);
+
+    if ($messageId !== '' && in_array($messageId, $visibility['hidden_ids'], true)) {
+        return false;
+    }
+
+    if ($visibility['clear_before'] > 0 && $messageTime > 0 && $messageTime <= $visibility['clear_before']) {
+        return false;
+    }
+
     return true;
 }
 
@@ -5601,6 +5663,7 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
         $userRecord = $directUserSummaries[$recent] ?? null;
         $messages = app_message_storage_fetch_thread_messages(app_message_storage_direct_descriptor([$myEmail, $recent]));
         $readKey = direct_thread_read_key($myEmail, $recent);
+        $visibility = app_chat_visibility_for_thread($myEmail, $readKey);
         $lastRead = (int) ($readMap[$readKey] ?? 0);
         $unreadCount = 0;
         $lastActivityTime = 0;
@@ -5614,7 +5677,12 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
                 continue;
             }
 
+            $messageId = app_message_id($message);
             $messageTime = (int) ($message['time'] ?? 0);
+            if (!app_is_message_visible_for_thread($visibility, $messageId, $messageTime)) {
+                continue;
+            }
+
             $messageCursorTime = app_message_cursor_time($message);
             if ($messageCursorTime > $lastActivityTime) {
                 $lastActivityTime = $messageCursorTime;
@@ -5663,6 +5731,7 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
 
         $messages = app_message_storage_fetch_thread_messages(app_message_storage_group_descriptor($group['id']));
         $readKey = group_thread_read_key($group['id']);
+        $visibility = app_chat_visibility_for_thread($myEmail, $readKey);
         $lastRead = (int) ($readMap[$readKey] ?? 0);
         $unreadCount = 0;
         $lastActivityTime = max(0, (int) ($group['updated_at'] ?? 0));
@@ -5677,7 +5746,12 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
                 continue;
             }
 
+            $messageId = app_message_id($message);
             $messageTime = (int) ($message['time'] ?? 0);
+            if (!app_is_message_visible_for_thread($visibility, $messageId, $messageTime)) {
+                continue;
+            }
+
             $messageCursorTime = app_message_cursor_time($message);
             $messageFrom = normalize_email($message['from'] ?? '');
             if ($messageCursorTime > $lastActivityTime) {
