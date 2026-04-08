@@ -108,36 +108,167 @@ function app_message_storage_thread_path($descriptor) {
     return APP_STORAGE_DIR . '/messages/' . $directKey . '.json';
 }
 
+function app_message_storage_stream_thread_rows_from_path($path, callable $consumer) {
+    $path = (string) $path;
+    if ($path === '' || !is_file($path)) {
+        return true;
+    }
+
+    $handle = @fopen($path, 'rb');
+    if ($handle === false) {
+        return false;
+    }
+
+    $startedArray = false;
+    $inObject = false;
+    $braceDepth = 0;
+    $inString = false;
+    $isEscaped = false;
+    $objectBuffer = '';
+
+    try {
+        while (!feof($handle)) {
+            $chunk = fread($handle, 65536);
+            if (!is_string($chunk) || $chunk === '') {
+                continue;
+            }
+
+            $chunkLength = strlen($chunk);
+            for ($index = 0; $index < $chunkLength; $index += 1) {
+                $char = $chunk[$index];
+
+                if (!$startedArray) {
+                    if ($char === '[') {
+                        $startedArray = true;
+                    }
+                    continue;
+                }
+
+                if (!$inObject) {
+                    if ($char === '{') {
+                        $inObject = true;
+                        $braceDepth = 1;
+                        $inString = false;
+                        $isEscaped = false;
+                        $objectBuffer = '{';
+                    }
+                    continue;
+                }
+
+                $objectBuffer .= $char;
+
+                if ($inString) {
+                    if ($isEscaped) {
+                        $isEscaped = false;
+                    } elseif ($char === '\\') {
+                        $isEscaped = true;
+                    } elseif ($char === '"') {
+                        $inString = false;
+                    }
+                    continue;
+                }
+
+                if ($char === '"') {
+                    $inString = true;
+                    continue;
+                }
+
+                if ($char === '{') {
+                    $braceDepth += 1;
+                    continue;
+                }
+
+                if ($char !== '}') {
+                    continue;
+                }
+
+                $braceDepth -= 1;
+                if ($braceDepth > 0) {
+                    continue;
+                }
+
+                $messageRow = json_decode($objectBuffer, true);
+                $objectBuffer = '';
+                $inObject = false;
+                if (!is_array($messageRow)) {
+                    continue;
+                }
+
+                if ($consumer($messageRow) === false) {
+                    return true;
+                }
+            }
+        }
+    } finally {
+        fclose($handle);
+    }
+
+    return true;
+}
+
+function app_message_storage_thread_rows_from_path($path) {
+    $rows = [];
+    app_message_storage_stream_thread_rows_from_path($path, function ($messageRow) use (&$rows) {
+        $rows[] = $messageRow;
+        return true;
+    });
+    return $rows;
+}
+
 function app_message_storage_json_thread_rows($descriptor) {
     $path = app_message_storage_thread_path($descriptor);
     if ($path === '') {
         return [];
     }
 
-    return json_read_file($path, []);
+    return app_message_storage_thread_rows_from_path($path);
 }
 
 function app_message_storage_fetch_thread_messages($descriptor, $lastTime = 0, $initialLimit = 0) {
-    $messages = app_message_storage_json_thread_rows($descriptor);
+    $path = app_message_storage_thread_path($descriptor);
     $lastTime = max(0, (int) $lastTime);
     $initialLimit = max(0, (int) $initialLimit);
-
-    if ($lastTime > 0) {
-        $messages = array_values(array_filter((array) $messages, function ($messageRow) use ($lastTime) {
-            return app_message_cursor_time($messageRow) > $lastTime;
-        }));
-    } elseif ($initialLimit > 0 && count($messages) > $initialLimit) {
-        $messages = array_slice($messages, -$initialLimit);
+    if ($path === '') {
+        return [];
     }
+
+    $messages = [];
+    app_message_storage_stream_thread_rows_from_path($path, function ($messageRow) use (&$messages, $lastTime, $initialLimit) {
+        if ($lastTime > 0) {
+            if (app_message_cursor_time($messageRow) > $lastTime) {
+                $messages[] = $messageRow;
+            }
+            return true;
+        }
+
+        $messages[] = $messageRow;
+        if ($initialLimit > 0 && count($messages) > $initialLimit) {
+            array_shift($messages);
+        }
+        return true;
+    });
 
     return is_array($messages) ? $messages : [];
 }
 
 function app_message_storage_find_message_row($descriptor, $messageId) {
-    return app_find_message_row_by_id(
-        app_message_storage_json_thread_rows($descriptor),
-        $messageId
-    );
+    $path = app_message_storage_thread_path($descriptor);
+    $messageId = normalize_message_id($messageId);
+    if ($path === '' || $messageId === '') {
+        return null;
+    }
+
+    $matchedRow = null;
+    app_message_storage_stream_thread_rows_from_path($path, function ($messageRow) use ($messageId, &$matchedRow) {
+        if (app_message_id($messageRow) !== $messageId) {
+            return true;
+        }
+
+        $matchedRow = $messageRow;
+        return false;
+    });
+
+    return is_array($matchedRow) ? $matchedRow : null;
 }
 
 function app_message_storage_message_exists($descriptor, $messageId) {
@@ -150,27 +281,53 @@ function app_message_storage_thread_has_updates($descriptor, $lastTime) {
         return true;
     }
 
-    foreach (app_message_storage_json_thread_rows($descriptor) as $messageRow) {
-        if (app_message_cursor_time($messageRow) > $lastTime) {
-            return true;
-        }
+    $path = app_message_storage_thread_path($descriptor);
+    if ($path === '') {
+        return false;
     }
 
-    return false;
+    $hasUpdates = false;
+    app_message_storage_stream_thread_rows_from_path($path, function ($messageRow) use ($lastTime, &$hasUpdates) {
+        if (app_message_cursor_time($messageRow) <= $lastTime) {
+            return true;
+        }
+
+        $hasUpdates = true;
+        return false;
+    });
+
+    return $hasUpdates;
 }
 
 function app_message_storage_thread_has_messages($descriptor) {
-    return !empty(app_message_storage_json_thread_rows($descriptor));
+    $path = app_message_storage_thread_path($descriptor);
+    if ($path === '' || !is_file($path)) {
+        return false;
+    }
+
+    $hasMessages = false;
+    app_message_storage_stream_thread_rows_from_path($path, function () use (&$hasMessages) {
+        $hasMessages = true;
+        return false;
+    });
+
+    return $hasMessages;
 }
 
 function app_message_storage_thread_latest_cursor_time($descriptor) {
     $latestCursorTime = 0;
-    foreach (app_message_storage_json_thread_rows($descriptor) as $messageRow) {
+    $path = app_message_storage_thread_path($descriptor);
+    if ($path === '') {
+        return 0;
+    }
+
+    app_message_storage_stream_thread_rows_from_path($path, function ($messageRow) use (&$latestCursorTime) {
         $messageCursorTime = app_message_cursor_time($messageRow);
         if ($messageCursorTime > $latestCursorTime) {
             $latestCursorTime = $messageCursorTime;
         }
-    }
+        return true;
+    });
 
     return $latestCursorTime;
 }
@@ -190,15 +347,58 @@ function app_message_storage_append_message($descriptor, $messageRow, $fallbackI
         return null;
     }
 
-    $storedMessage = null;
-    json_update_file($path, [], function ($messages) use ($messageRow, $fallbackId, &$storedMessage) {
-        $messages = is_array($messages) ? $messages : [];
-        $storedMessage = app_message_storage_normalize_row($messageRow, $fallbackId);
-        if (is_array($storedMessage)) {
-            $messages[] = $storedMessage;
+    $storedMessage = app_message_storage_normalize_row($messageRow, $fallbackId);
+    if (!is_array($storedMessage)) {
+        return null;
+    }
+
+    ensure_directory(dirname($path));
+    $lockHandle = fopen(app_json_lock_path($path), 'c+');
+    if ($lockHandle === false) {
+        throw new RuntimeException('Unable to open file lock.');
+    }
+
+    try {
+        if (!flock($lockHandle, LOCK_EX)) {
+            throw new RuntimeException('Unable to lock file.');
         }
-        return $messages;
-    });
+
+        if (!is_file($path) || max(0, (int) @filesize($path)) === 0) {
+            app_write_json_file_atomically($path, '[' . app_json_encode_for_storage($storedMessage) . ']');
+            return $storedMessage;
+        }
+
+        $threadHandle = fopen($path, 'c+b');
+        if ($threadHandle === false) {
+            throw new RuntimeException('Unable to open message file.');
+        }
+
+        try {
+            $fileSize = max(0, (int) @filesize($path));
+            $hasExistingMessages = $fileSize > 2;
+            if (fseek($threadHandle, -1, SEEK_END) !== 0) {
+                throw new RuntimeException('Unable to seek message file.');
+            }
+
+            $suffix = ($hasExistingMessages ? ',' : '') . app_json_encode_for_storage($storedMessage) . ']';
+            if (@fwrite($threadHandle, $suffix) === false) {
+                throw new RuntimeException('Unable to append message.');
+            }
+
+            fflush($threadHandle);
+            if (function_exists('fsync')) {
+                @fsync($threadHandle);
+            }
+        } finally {
+            fclose($threadHandle);
+        }
+
+        clearstatcache(false, $path);
+        app_clear_json_read_cache($path);
+    } finally {
+        flock($lockHandle, LOCK_UN);
+        fclose($lockHandle);
+    }
 
     return $storedMessage;
 }
@@ -210,28 +410,95 @@ function app_message_storage_update_message($descriptor, $messageId, callable $m
         return null;
     }
 
+    ensure_directory(dirname($path));
+    $lockHandle = fopen(app_json_lock_path($path), 'c+');
+    if ($lockHandle === false) {
+        throw new RuntimeException('Unable to open file lock.');
+    }
+
     $updatedMessage = null;
-    json_update_file($path, [], function ($messages) use ($messageId, $mutator, &$updatedMessage) {
-        $messages = is_array($messages) ? $messages : [];
-        foreach ($messages as $index => &$messageRow) {
-            if (app_message_id($messageRow, $index) !== $messageId) {
-                continue;
-            }
-
-            $nextRow = $mutator($messageRow);
-            if (is_array($nextRow)) {
-                $messageRow = $nextRow;
-            }
-            if (normalize_message_id($messageRow['id'] ?? '') === '') {
-                $messageRow['id'] = $messageId;
-            }
-            $updatedMessage = $messageRow;
-            return $messages;
+    try {
+        if (!flock($lockHandle, LOCK_EX)) {
+            throw new RuntimeException('Unable to lock file.');
         }
-        unset($messageRow);
 
-        return $messages;
-    });
+        if (!is_file($path)) {
+            return null;
+        }
+
+        $tempPath = tempnam(dirname($path), basename($path) . '.tmp.');
+        if ($tempPath === false) {
+            throw new RuntimeException('Unable to create temporary file.');
+        }
+
+        $tempHandle = fopen($tempPath, 'wb');
+        if ($tempHandle === false) {
+            @unlink($tempPath);
+            throw new RuntimeException('Unable to open temporary file.');
+        }
+
+        $writeChunk = function ($handle, $contents) {
+            $offset = 0;
+            $length = strlen($contents);
+            while ($offset < $length) {
+                $written = @fwrite($handle, substr($contents, $offset));
+                if ($written === false || $written <= 0) {
+                    throw new RuntimeException('Unable to write message file.');
+                }
+                $offset += $written;
+            }
+        };
+
+        $didUpdate = false;
+        $messageIndex = 0;
+        $firstRow = true;
+
+        try {
+            $writeChunk($tempHandle, '[');
+            app_message_storage_stream_thread_rows_from_path($path, function ($messageRow) use ($messageId, $mutator, &$updatedMessage, &$didUpdate, &$messageIndex, &$firstRow, $tempHandle, $writeChunk) {
+                if (app_message_id($messageRow, $messageIndex) === $messageId) {
+                    $nextRow = $mutator($messageRow);
+                    if (is_array($nextRow)) {
+                        $messageRow = $nextRow;
+                    }
+                    if (normalize_message_id($messageRow['id'] ?? '') === '') {
+                        $messageRow['id'] = $messageId;
+                    }
+                    $updatedMessage = $messageRow;
+                    $didUpdate = true;
+                }
+                $messageIndex += 1;
+
+                $prefix = $firstRow ? '' : ',';
+                $firstRow = false;
+                $writeChunk($tempHandle, $prefix . app_json_encode_for_storage($messageRow));
+                return true;
+            });
+            $writeChunk($tempHandle, ']');
+            fflush($tempHandle);
+            if (function_exists('fsync')) {
+                @fsync($tempHandle);
+            }
+        } finally {
+            fclose($tempHandle);
+        }
+
+        if (!$didUpdate) {
+            @unlink($tempPath);
+            return null;
+        }
+
+        if (!rename($tempPath, $path)) {
+            @unlink($tempPath);
+            throw new RuntimeException('Unable to replace message file.');
+        }
+
+        clearstatcache(false, $path);
+        app_clear_json_read_cache($path);
+    } finally {
+        flock($lockHandle, LOCK_UN);
+        fclose($lockHandle);
+    }
 
     return $updatedMessage;
 }
@@ -280,6 +547,19 @@ function app_message_storage_resolve_reply_to_message_id($descriptor, $candidate
 function app_message_storage_direct_has_storage($chatPair) {
     $descriptor = app_message_storage_direct_descriptor($chatPair);
     return is_array($descriptor) && app_message_storage_thread_has_messages($descriptor);
+}
+
+function app_message_storage_thread_participants_from_path($path) {
+    $participants = [];
+    app_message_storage_stream_thread_rows_from_path((string) $path, function ($messageRow) use (&$participants) {
+        foreach (app_extract_message_participants($messageRow) as $participantEmail) {
+            if (!in_array($participantEmail, $participants, true)) {
+                $participants[] = $participantEmail;
+            }
+        }
+        return true;
+    });
+    return $participants;
 }
 
 function app_message_storage_fetch_recent_direct_emails_for_user($myEmail, $users = null) {

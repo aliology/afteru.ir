@@ -4994,22 +4994,13 @@ function app_groups() {
                 continue;
             }
 
-            $messages = json_read_file($path, []);
-            if (!is_array($messages) || empty($messages)) {
-                continue;
-            }
-
             $members = [];
             $createdBy = '';
             $fallbackCreatedBy = '';
             $createdAt = 0;
             $updatedAt = 0;
 
-            foreach ($messages as $messageRow) {
-                if (!is_array($messageRow)) {
-                    continue;
-                }
-
+            app_message_storage_stream_thread_rows_from_path($path, function ($messageRow) use (&$members, &$createdBy, &$fallbackCreatedBy, &$createdAt, &$updatedAt) {
                 foreach (app_extract_message_participants($messageRow) as $participantEmail) {
                     if (!in_array($participantEmail, $members, true)) {
                         $members[] = $participantEmail;
@@ -5028,6 +5019,12 @@ function app_groups() {
                 if ($messageTime > $updatedAt) {
                     $updatedAt = $messageTime;
                 }
+
+                return true;
+            });
+
+            if (empty($members)) {
+                continue;
             }
 
             $members = normalize_email_list($members);
@@ -5239,18 +5236,9 @@ function app_recent_direct_emails_for_user($myEmail, $users = null) {
             continue;
         }
 
-        $messages = json_read_file($path, []);
-        if (!is_array($messages) || empty($messages)) {
+        $participants = app_message_storage_thread_participants_from_path($path);
+        if (empty($participants)) {
             continue;
-        }
-
-        $participants = [];
-        foreach ($messages as $messageRow) {
-            foreach (app_extract_message_participants($messageRow) as $participantEmail) {
-                if (!in_array($participantEmail, $participants, true)) {
-                    $participants[] = $participantEmail;
-                }
-            }
         }
 
         if (!in_array($myEmail, $participants, true)) {
