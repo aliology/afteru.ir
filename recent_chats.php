@@ -3,6 +3,22 @@ require_once __DIR__ . '/bootstrap.php';
 
 app_bootstrap_session();
 $myEmail = require_logged_in_user_or_403();
+$clientVersion = max(0, (int) ($_GET['since'] ?? 0));
+$currentVersion = function_exists('app_recent_thread_items_current_version')
+    ? app_recent_thread_items_current_version($myEmail)
+    : 0;
+if ($currentVersion <= 0 && function_exists('app_touch_recent_thread_items_version')) {
+    $currentVersion = app_touch_recent_thread_items_version($myEmail);
+}
+
+if (!headers_sent() && $currentVersion > 0) {
+    header('X-Recent-Threads-Version: ' . $currentVersion);
+}
+
+if ($clientVersion > 0 && $currentVersion > 0 && $clientVersion === $currentVersion) {
+    http_response_code(204);
+    exit;
+}
 
 app_close_session_readonly();
 

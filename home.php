@@ -355,6 +355,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const RECENT_CHATS_ERROR_MS = lowBandwidth ? 120000 : 90000;
     let recentChatsTimer = null;
     let recentChatsInFlight = false;
+    let recentChatsVersion = 0;
 
     function currentRecentChatsInterval(hasError) {
         if (hasError) {
@@ -383,14 +384,32 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         recentChatsInFlight = true;
-        fetch('<?=htmlspecialchars(app_url('recent-chats'))?>', { cache: 'no-store' })
+        const requestUrl = new URL('<?=htmlspecialchars(app_url('recent-chats'))?>', window.location.origin);
+        if (recentChatsVersion > 0) {
+            requestUrl.searchParams.set('since', String(recentChatsVersion));
+        }
+
+        fetch(requestUrl.toString(), { cache: 'no-store' })
             .then(function(res) {
+                const responseVersion = Math.max(0, Number(res.headers.get('X-Recent-Threads-Version') || 0));
+                if (responseVersion > 0) {
+                    recentChatsVersion = responseVersion;
+                }
+
+                if (res.status === 204) {
+                    scheduleRecentChatsRefresh(currentRecentChatsInterval(false));
+                    return null;
+                }
+
                 if (!res.ok) {
                     throw new Error('recent-chats');
                 }
                 return res.text();
             })
             .then(function(html) {
+                if (html === null) {
+                    return;
+                }
                 recentChatsSection.innerHTML = html;
                 scheduleRecentChatsRefresh(currentRecentChatsInterval(false));
             })

@@ -108,6 +108,93 @@ function app_message_storage_thread_path($descriptor) {
     return APP_STORAGE_DIR . '/messages/' . $directKey . '.json';
 }
 
+function app_message_storage_meta_dir() {
+    return APP_STORAGE_DIR . '/cache/message-meta';
+}
+
+function app_message_storage_meta_path($descriptor) {
+    $path = app_message_storage_thread_path($descriptor);
+    if ($path === '') {
+        return '';
+    }
+
+    ensure_directory(app_message_storage_meta_dir());
+    return app_message_storage_meta_dir() . '/' . md5($path) . '.json';
+}
+
+function app_message_storage_read_meta($descriptor) {
+    $metaPath = app_message_storage_meta_path($descriptor);
+    if ($metaPath === '' || !is_file($metaPath)) {
+        return [];
+    }
+
+    $payload = json_read_file($metaPath, []);
+    return is_array($payload) ? $payload : [];
+}
+
+function app_message_storage_write_meta($descriptor, $payload) {
+    $metaPath = app_message_storage_meta_path($descriptor);
+    if ($metaPath === '') {
+        return false;
+    }
+
+    json_write_file($metaPath, is_array($payload) ? $payload : []);
+    return true;
+}
+
+function app_message_storage_delete_meta($descriptor) {
+    $metaPath = app_message_storage_meta_path($descriptor);
+    if ($metaPath !== '' && is_file($metaPath)) {
+        @unlink($metaPath);
+    }
+}
+
+function app_message_storage_cached_latest_cursor_time($descriptor) {
+    $payload = app_message_storage_read_meta($descriptor);
+    return max(0, (int) ($payload['latest_cursor_time'] ?? 0));
+}
+
+function app_message_storage_store_latest_cursor_time($descriptor, $latestCursorTime) {
+    $latestCursorTime = max(0, (int) $latestCursorTime);
+    $path = app_message_storage_thread_path($descriptor);
+    if ($path === '') {
+        return 0;
+    }
+
+    app_message_storage_write_meta($descriptor, [
+        'latest_cursor_time' => $latestCursorTime,
+        'path' => $path,
+        'updated_at' => time(),
+    ]);
+
+    return $latestCursorTime;
+}
+
+function app_message_storage_refresh_latest_cursor_time($descriptor) {
+    $descriptor = is_array($descriptor) ? $descriptor : null;
+    if (!is_array($descriptor)) {
+        return 0;
+    }
+
+    $path = app_message_storage_thread_path($descriptor);
+    if ($path === '' || !is_file($path)) {
+        app_message_storage_delete_meta($descriptor);
+        return 0;
+    }
+
+    $latestCursorTime = 0;
+    app_message_storage_stream_thread_rows_from_path($path, function ($messageRow) use (&$latestCursorTime) {
+        $messageCursorTime = app_message_cursor_time($messageRow);
+        if ($messageCursorTime > $latestCursorTime) {
+            $latestCursorTime = $messageCursorTime;
+        }
+        return true;
+    });
+
+    app_message_storage_store_latest_cursor_time($descriptor, $latestCursorTime);
+    return $latestCursorTime;
+}
+
 function app_message_storage_stream_thread_rows_from_path($path, callable $consumer) {
     $path = (string) $path;
     if ($path === '' || !is_file($path)) {
@@ -351,21 +438,17 @@ function app_message_storage_thread_has_messages_before($descriptor, $beforeTime
 }
 
 function app_message_storage_thread_latest_cursor_time($descriptor) {
-    $latestCursorTime = 0;
-    $path = app_message_storage_thread_path($descriptor);
-    if ($path === '') {
+    $descriptor = is_array($descriptor) ? $descriptor : null;
+    if (!is_array($descriptor)) {
         return 0;
     }
 
-    app_message_storage_stream_thread_rows_from_path($path, function ($messageRow) use (&$latestCursorTime) {
-        $messageCursorTime = app_message_cursor_time($messageRow);
-        if ($messageCursorTime > $latestCursorTime) {
-            $latestCursorTime = $messageCursorTime;
-        }
-        return true;
-    });
+    $cachedLatestCursorTime = app_message_storage_cached_latest_cursor_time($descriptor);
+    if ($cachedLatestCursorTime > 0) {
+        return $cachedLatestCursorTime;
+    }
 
-    return $latestCursorTime;
+    return app_message_storage_refresh_latest_cursor_time($descriptor);
 }
 
 function app_message_storage_delete_thread($descriptor) {
@@ -373,6 +456,7 @@ function app_message_storage_delete_thread($descriptor) {
     $path = app_message_storage_thread_path($descriptor);
     if ($path !== '' && is_file($path)) {
         @unlink($path);
+        app_message_storage_delete_meta($descriptor);
         if (($descriptor['thread_type'] ?? '') === 'group' && function_exists('app_touch_groups_cache_version')) {
             app_touch_groups_cache_version();
         }
@@ -407,6 +491,7 @@ function app_message_storage_append_message($descriptor, $messageRow, $fallbackI
             app_write_json_file_atomically($path, '[' . app_json_encode_for_storage($storedMessage) . ']');
             clearstatcache(false, $path);
             app_clear_json_read_cache($path);
+            app_message_storage_store_latest_cursor_time($descriptor, app_message_cursor_time($storedMessage));
             if (($descriptor['thread_type'] ?? '') === 'group' && function_exists('app_touch_groups_cache_version')) {
                 app_touch_groups_cache_version();
             }
@@ -440,6 +525,11 @@ function app_message_storage_append_message($descriptor, $messageRow, $fallbackI
 
         clearstatcache(false, $path);
         app_clear_json_read_cache($path);
+        $nextLatestCursorTime = max(
+            app_message_storage_cached_latest_cursor_time($descriptor),
+            app_message_cursor_time($storedMessage)
+        );
+        app_message_storage_store_latest_cursor_time($descriptor, $nextLatestCursorTime);
         if (($descriptor['thread_type'] ?? '') === 'group' && function_exists('app_touch_groups_cache_version')) {
             app_touch_groups_cache_version();
         }
@@ -543,6 +633,7 @@ function app_message_storage_update_message($descriptor, $messageId, callable $m
 
         clearstatcache(false, $path);
         app_clear_json_read_cache($path);
+        app_message_storage_refresh_latest_cursor_time($descriptor);
         if (($descriptor['thread_type'] ?? '') === 'group' && function_exists('app_touch_groups_cache_version')) {
             app_touch_groups_cache_version();
         }
@@ -561,6 +652,7 @@ function app_message_storage_replace_thread_messages($descriptor, $messages) {
     }
 
     json_write_file($path, is_array($messages) ? array_values($messages) : []);
+    app_message_storage_refresh_latest_cursor_time($descriptor);
     if (($descriptor['thread_type'] ?? '') === 'group' && function_exists('app_touch_groups_cache_version')) {
         app_touch_groups_cache_version();
     }

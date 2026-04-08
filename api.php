@@ -845,6 +845,13 @@ function app_message_poll_file_has_updates($path, $lastTime) {
         return true;
     }
 
+    if (function_exists('app_message_storage_descriptor_from_path') && function_exists('app_message_storage_thread_latest_cursor_time')) {
+        $descriptor = app_message_storage_descriptor_from_path($path);
+        if (is_array($descriptor)) {
+            return app_message_storage_thread_latest_cursor_time($descriptor) > $lastTime;
+        }
+    }
+
     clearstatcache(false, $path);
     $modifiedAt = @filemtime($path);
     if ($modifiedAt === false) {
