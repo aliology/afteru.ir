@@ -96,6 +96,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             if ($groupError === '') {
+                app_invalidate_recent_thread_items_cache_for_emails($allMembers);
                 app_redirect('chat', ['gid' => $groupId]);
             }
         }

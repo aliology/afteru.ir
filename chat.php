@@ -57,6 +57,7 @@ if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 if ($groupError === '') {
+                    app_invalidate_recent_thread_items_cache_for_group($updatedGroup);
                     app_flash_set('group_notice', 'اعضای گروه بروزرسانی شدند.');
                     app_redirect('chat', ['gid' => $groupId]);
                 }
@@ -81,6 +82,7 @@ if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 if ($groupError === '') {
+                    app_invalidate_recent_thread_items_cache_for_group($updatedGroup);
                     app_flash_set('group_notice', 'نام گروه بروزرسانی شد.');
                     app_redirect('chat', ['gid' => $groupId]);
                 }
@@ -121,6 +123,7 @@ if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 if ($updated) {
                     app_delete_group_avatar_file($previousGroupAvatar);
+                    app_invalidate_recent_thread_items_cache_for_group($updatedGroup);
                     app_flash_set('group_notice', 'تصویر گروه بروزرسانی شد.');
                     app_redirect('chat', ['gid' => $groupId]);
                 }
@@ -181,6 +184,7 @@ if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 if ($groupError === '') {
+                    app_invalidate_recent_thread_items_cache_for_group($group);
                     app_flash_set('group_notice', 'اعضای گروه بروزرسانی شدند.');
                     app_redirect('chat', ['gid' => $groupId]);
                 }
@@ -235,6 +239,7 @@ if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             if ($groupError === '') {
+                app_invalidate_recent_thread_items_cache_for_group($group);
                 app_redirect('home');
             }
         }
@@ -273,6 +278,7 @@ if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     @unlink($groupMessageFile);
                 }
 
+                app_invalidate_recent_thread_items_cache_for_group($group);
                 app_redirect('home');
             }
         }

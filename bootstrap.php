@@ -5395,6 +5395,89 @@ function app_clear_recent_thread_items_cache_for_emails($emails) {
     }
 }
 
+function app_recent_thread_item_cache_audience_for_user_identity($email, $users = null, $groups = null) {
+    $email = normalize_email($email);
+    if ($email === '') {
+        return [];
+    }
+
+    $users = is_array($users) ? $users : app_users();
+    $groups = is_array($groups) ? $groups : app_groups();
+    $affectedEmails = [$email => true];
+
+    foreach ($groups as $groupRow) {
+        $group = app_normalize_group_record($groupRow);
+        if (!is_array($group) || !app_group_has_member($group, $email)) {
+            continue;
+        }
+
+        foreach (app_group_member_emails($group) as $memberEmail) {
+            $affectedEmails[$memberEmail] = true;
+        }
+    }
+
+    $recentDir = APP_STORAGE_DIR . '/recent/';
+    if (is_dir($recentDir)) {
+        $emailByHash = [];
+        foreach ($users as $userRow) {
+            $userEmail = normalize_email($userRow['email'] ?? '');
+            if ($userEmail !== '') {
+                $emailByHash[md5($userEmail)] = $userEmail;
+            }
+        }
+
+        foreach (glob($recentDir . '*.json') ?: [] as $path) {
+            $ownerEmail = $emailByHash[basename($path, '.json')] ?? '';
+            if ($ownerEmail === '') {
+                continue;
+            }
+
+            foreach (json_read_file($path, []) as $recentEmail) {
+                if (normalize_email($recentEmail) === $email) {
+                    $affectedEmails[$ownerEmail] = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    foreach (glob(APP_STORAGE_DIR . '/messages/*.json') ?: [] as $path) {
+        if (!is_file($path) || strpos(basename($path), 'group_') === 0) {
+            continue;
+        }
+
+        $participants = app_message_storage_thread_participants_from_path($path);
+        if (!in_array($email, $participants, true)) {
+            continue;
+        }
+
+        foreach ($participants as $participantEmail) {
+            $affectedEmails[$participantEmail] = true;
+        }
+    }
+
+    return normalize_email_list(array_keys($affectedEmails));
+}
+
+function app_invalidate_recent_thread_items_cache_for_user_identity($email, $users = null, $groups = null) {
+    $affectedEmails = app_recent_thread_item_cache_audience_for_user_identity($email, $users, $groups);
+    if (!empty($affectedEmails)) {
+        app_invalidate_recent_thread_items_cache_for_emails($affectedEmails);
+    }
+}
+
+function app_invalidate_recent_thread_items_cache_for_group($group, $groups = null) {
+    if (!is_array($group)) {
+        $group = app_group_record($group, $groups);
+    }
+
+    if (!is_array($group)) {
+        return;
+    }
+
+    app_invalidate_recent_thread_items_cache_for_emails(app_group_member_emails($group));
+}
+
 function app_update_thread_read_timestamp($myEmail, $threadKey, $nextReadTime) {
     $myEmail = normalize_email($myEmail);
     $threadKey = (string) $threadKey;

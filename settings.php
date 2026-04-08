@@ -104,6 +104,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     app_delete_profile_image_file($previousProfileImage);
                 }
 
+                app_invalidate_recent_thread_items_cache_for_user_identity($myEmail);
+
                 app_flash_set('settings_notice', 'پروفایل با موفقیت بروزرسانی شد.');
                 app_redirect('settings');
             }
