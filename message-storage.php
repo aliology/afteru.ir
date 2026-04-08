@@ -224,19 +224,31 @@ function app_message_storage_json_thread_rows($descriptor) {
     return app_message_storage_thread_rows_from_path($path);
 }
 
-function app_message_storage_fetch_thread_messages($descriptor, $lastTime = 0, $initialLimit = 0) {
+function app_message_storage_fetch_thread_messages($descriptor, $lastTime = 0, $initialLimit = 0, $beforeTime = 0, $historyLimit = 0) {
     $path = app_message_storage_thread_path($descriptor);
     $lastTime = max(0, (int) $lastTime);
     $initialLimit = max(0, (int) $initialLimit);
+    $beforeTime = max(0, (int) $beforeTime);
+    $historyLimit = max(0, (int) $historyLimit);
     if ($path === '') {
         return [];
     }
 
     $messages = [];
-    app_message_storage_stream_thread_rows_from_path($path, function ($messageRow) use (&$messages, $lastTime, $initialLimit) {
+    app_message_storage_stream_thread_rows_from_path($path, function ($messageRow) use (&$messages, $lastTime, $initialLimit, $beforeTime, $historyLimit) {
         if ($lastTime > 0) {
             if (app_message_cursor_time($messageRow) > $lastTime) {
                 $messages[] = $messageRow;
+            }
+            return true;
+        }
+
+        if ($beforeTime > 0) {
+            if (app_message_cursor_time($messageRow) < $beforeTime) {
+                $messages[] = $messageRow;
+                if ($historyLimit > 0 && count($messages) > $historyLimit) {
+                    array_shift($messages);
+                }
             }
             return true;
         }
@@ -312,6 +324,30 @@ function app_message_storage_thread_has_messages($descriptor) {
     });
 
     return $hasMessages;
+}
+
+function app_message_storage_thread_has_messages_before($descriptor, $beforeTime) {
+    $beforeTime = max(0, (int) $beforeTime);
+    if ($beforeTime <= 0) {
+        return false;
+    }
+
+    $path = app_message_storage_thread_path($descriptor);
+    if ($path === '' || !is_file($path)) {
+        return false;
+    }
+
+    $hasOlderMessages = false;
+    app_message_storage_stream_thread_rows_from_path($path, function ($messageRow) use ($beforeTime, &$hasOlderMessages) {
+        if (app_message_cursor_time($messageRow) >= $beforeTime) {
+            return true;
+        }
+
+        $hasOlderMessages = true;
+        return false;
+    });
+
+    return $hasOlderMessages;
 }
 
 function app_message_storage_thread_latest_cursor_time($descriptor) {

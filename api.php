@@ -138,6 +138,18 @@ function app_send_wants_json_response() {
     return (string) ($_POST['response_format'] ?? '') === 'json';
 }
 
+function app_api_message_fetch_limit($value, $defaultLimit = 150, $maxLimit = 200) {
+    $limit = max(1, (int) $value);
+    $defaultLimit = max(1, (int) $defaultLimit);
+    $maxLimit = max($defaultLimit, (int) $maxLimit);
+
+    if ($limit <= 0) {
+        return $defaultLimit;
+    }
+
+    return min($maxLimit, $limit);
+}
+
 function app_api_users() {
     static $users = null;
     if ($users === null) {
@@ -152,7 +164,7 @@ function app_build_sent_message_response_row($messageRow, $messageId, $readerEma
     $payload = app_extract_message_for_reader($messageRow, $readerEmail, $threadType);
     if ($payload !== null) {
         $payload['id'] = $messageId;
-        $payload['can_delete'] = true;
+        $payload['can_delete'] = false;
         $payload['can_edit'] = normalize_email($messageRow['from'] ?? '') === $readerEmail && !app_message_has_media_attachment($messageRow);
         if ($includeDirectMeta) {
             $payload['seen_by_peer'] = false;
@@ -172,7 +184,7 @@ function app_build_sent_message_response_row($messageRow, $messageId, $readerEma
         'time' => isset($messageRow['time']) ? (int) $messageRow['time'] : 0,
         'version' => 'server-v1',
         'text' => $text,
-        'can_delete' => true,
+        'can_delete' => false,
         'can_edit' => normalize_email($messageRow['from'] ?? '') === $readerEmail && !app_message_has_media_attachment($messageRow),
     ];
 
@@ -2038,39 +2050,26 @@ if ($action === 'delete_own_message' || $action === 'delete_message_for_me') {
         exit('REQUEST');
     }
 
-    $threadKey = '';
-    $descriptor = null;
     if ($groupId !== '') {
         $group = app_group_record($groupId);
         if (!is_array($group) || !app_group_has_member($group, $myEmail)) {
             http_response_code(404);
             exit('CHAT');
         }
-        $threadKey = group_thread_read_key($groupId);
-        $descriptor = app_message_storage_group_descriptor($groupId);
     } else {
         if (!app_direct_chat_is_accessible($chatPair, $users)) {
             http_response_code(404);
             exit('CHAT');
         }
-        $threadKey = direct_thread_read_key($chatPair[0], $chatPair[1]);
-        $descriptor = app_message_storage_direct_descriptor($chatPair);
     }
 
+    $descriptor = $groupId !== ''
+        ? app_message_storage_group_descriptor($groupId)
+        : app_message_storage_direct_descriptor($chatPair);
     if (!app_message_storage_message_exists($descriptor, $messageId)) {
         http_response_code(404);
         exit('MESSAGE');
     }
-
-    app_update_chat_visibility($myEmail, $threadKey, function ($state) use ($messageId) {
-        $hiddenIds = is_array($state['hidden_ids'] ?? null) ? $state['hidden_ids'] : [];
-        if (!in_array($messageId, $hiddenIds, true)) {
-            $hiddenIds[] = $messageId;
-        }
-
-        $state['hidden_ids'] = $hiddenIds;
-        return $state;
-    });
 
     exit('OK');
 }
@@ -2267,13 +2266,6 @@ if ($action === 'clear_chat_for_me') {
         http_response_code(404);
         exit('CHAT');
     }
-
-    $threadKey = direct_thread_read_key($chatPair[0], $chatPair[1]);
-    app_update_chat_visibility($myEmail, $threadKey, function ($state) {
-        $state['clear_before'] = time();
-        $state['hidden_ids'] = [];
-        return $state;
-    });
 
     exit('OK');
 }
@@ -2918,6 +2910,8 @@ if ($action === 'fetch') {
     }
 
     $includeMeta = (string) ($_GET['include_meta'] ?? '') === '1';
+    $beforeTime = max(0, (int) ($_GET['before'] ?? 0));
+    $historyLimit = app_api_message_fetch_limit($_GET['limit'] ?? 150, 150, 200);
     $groupId = normalize_group_id($_GET['gid'] ?? '');
     if ($groupId !== '') {
         $group = app_group_record($groupId);
@@ -2943,13 +2937,16 @@ if ($action === 'fetch') {
             exit;
         }
 
-        $messages = app_message_storage_fetch_thread_messages($descriptor, $lastTime, 150);
+        $messages = app_message_storage_fetch_thread_messages(
+            $descriptor,
+            $lastTime,
+            $beforeTime > 0 ? 0 : $historyLimit,
+            $beforeTime,
+            $historyLimit
+        );
 
         $result = [];
         $serverKey = null;
-        $threadKey = group_thread_read_key($groupId);
-        $visibility = app_chat_visibility_for_thread($myEmail, $threadKey);
-
         foreach ($messages as $index => $msg) {
             $messageTime = isset($msg['time']) ? (int) $msg['time'] : 0;
             $messageCursorTime = app_message_cursor_time($msg);
@@ -2958,14 +2955,10 @@ if ($action === 'fetch') {
             }
 
             $messageId = app_message_id($msg, $index);
-            if (!app_is_message_visible_for_thread($visibility, $messageId, $messageTime)) {
-                continue;
-            }
-
             $payload = app_extract_message_for_reader($msg, $myEmail, 'group');
             if ($payload !== null) {
                 $payload['id'] = $messageId;
-                $payload['can_delete'] = true;
+                $payload['can_delete'] = false;
                 $payload['can_edit'] = normalize_email($msg['from'] ?? '') === $myEmail && !app_message_has_media_attachment($msg);
                 $result[] = app_append_attachment_fields_to_row($payload, $msg, $messageId, ['gid' => $groupId], $myEmail);
                 continue;
@@ -2991,7 +2984,7 @@ if ($action === 'fetch') {
                 'time' => $messageTime,
                 'version' => 'server-v1',
                 'text' => $text,
-                'can_delete' => true,
+                'can_delete' => false,
                 'can_edit' => normalize_email($msg['from'] ?? '') === $myEmail && !app_message_has_media_attachment($msg),
             ];
             $result[] = app_append_attachment_fields_to_row($row, $msg, $messageId, ['gid' => $groupId], $myEmail);
@@ -3000,20 +2993,28 @@ if ($action === 'fetch') {
         $readFile = APP_STORAGE_DIR . '/read/' . md5($myEmail) . '.json';
         $readKey = group_thread_read_key($groupId);
         $latestSeenTime = $lastTime;
+        $oldestLoadedCursorTime = 0;
         foreach ($result as $row) {
             $rowCursorTime = max(0, (int) ($row['cursor_time'] ?? ($row['time'] ?? 0)));
             if ($rowCursorTime > $latestSeenTime) {
                 $latestSeenTime = $rowCursorTime;
             }
+            if ($rowCursorTime > 0 && ($oldestLoadedCursorTime === 0 || $rowCursorTime < $oldestLoadedCursorTime)) {
+                $oldestLoadedCursorTime = $rowCursorTime;
+            }
         }
         if ($readKey !== '' && $latestSeenTime > 0) {
             app_update_thread_read_timestamp($myEmail, $readKey, $latestSeenTime);
         }
+        $hasOlder = $oldestLoadedCursorTime > 0
+            ? app_message_storage_thread_has_messages_before($descriptor, $oldestLoadedCursorTime)
+            : false;
 
         if ($includeMeta) {
             echo json_encode([
                 'ok' => true,
                 'messages' => $result,
+                'has_older' => $hasOlder,
             ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             exit;
         }
@@ -3059,9 +3060,14 @@ if ($action === 'fetch') {
         exit;
     }
 
-    $messages = app_message_storage_fetch_thread_messages($descriptor, $lastTime, 150);
+    $messages = app_message_storage_fetch_thread_messages(
+        $descriptor,
+        $lastTime,
+        $beforeTime > 0 ? 0 : $historyLimit,
+        $beforeTime,
+        $historyLimit
+    );
 
-    $visibility = app_chat_visibility_for_thread($myEmail, $threadKey);
     $result = [];
     $serverKey = null;
     $voiceSeenMessageIds = [];
@@ -3074,10 +3080,6 @@ if ($action === 'fetch') {
         }
 
         $messageId = app_message_id($msg, $index);
-        if (!app_is_message_visible_for_thread($visibility, $messageId, $messageTime)) {
-            continue;
-        }
-
         $voice = app_normalize_message_voice($msg['voice'] ?? null);
         if ($voice !== null && app_message_voice_is_recipient($voice, $myEmail) && $voice['recipient_seen_at'] === 0) {
             $voiceSeenMessageIds[] = $messageId;
@@ -3087,7 +3089,7 @@ if ($action === 'fetch') {
         $payload = app_extract_message_for_reader($msg, $myEmail, 'direct');
         if ($payload !== null) {
             $payload['id'] = $messageId;
-            $payload['can_delete'] = true;
+            $payload['can_delete'] = false;
             $payload['can_edit'] = normalize_email($msg['from'] ?? '') === $myEmail && !app_message_has_media_attachment($msg);
             $payload['seen_by_peer'] = normalize_email($msg['from'] ?? '') === $myEmail && $messageTime <= $peerLastRead;
             $result[] = app_append_attachment_fields_to_row($payload, $msg, $messageId, ['cid' => $_GET['cid'] ?? ''], $myEmail);
@@ -3114,7 +3116,7 @@ if ($action === 'fetch') {
             'time' => $messageTime,
             'version' => 'server-v1',
             'text' => $text,
-            'can_delete' => true,
+            'can_delete' => false,
             'can_edit' => normalize_email($msg['from'] ?? '') === $myEmail && !app_message_has_media_attachment($msg),
             'seen_by_peer' => normalize_email($msg['from'] ?? '') === $myEmail && $messageTime <= $peerLastRead,
         ];
@@ -3128,15 +3130,22 @@ if ($action === 'fetch') {
     $readFile = APP_STORAGE_DIR . '/read/' . md5($myEmail) . '.json';
     $cidValue = $threadKey;
     $latestSeenTime = $lastTime;
+    $oldestLoadedCursorTime = 0;
     foreach ($result as $row) {
         $rowCursorTime = max(0, (int) ($row['cursor_time'] ?? ($row['time'] ?? 0)));
         if ($rowCursorTime > $latestSeenTime) {
             $latestSeenTime = $rowCursorTime;
         }
+        if ($rowCursorTime > 0 && ($oldestLoadedCursorTime === 0 || $rowCursorTime < $oldestLoadedCursorTime)) {
+            $oldestLoadedCursorTime = $rowCursorTime;
+        }
     }
     if ($latestSeenTime > 0) {
         app_update_thread_read_timestamp($myEmail, $cidValue, $latestSeenTime);
     }
+    $hasOlder = $oldestLoadedCursorTime > 0
+        ? app_message_storage_thread_has_messages_before($descriptor, $oldestLoadedCursorTime)
+        : false;
 
     if ($includeMeta) {
         echo json_encode([
@@ -3144,6 +3153,7 @@ if ($action === 'fetch') {
             'messages' => $result,
             'peer_last_read' => $peerLastRead,
             'current_call' => app_call_public_payload(app_read_call_state($chatPair)),
+            'has_older' => $hasOlder,
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         exit;
     }

@@ -117,6 +117,9 @@ document.addEventListener('DOMContentLoaded', function() {
 
     let chatWindowFocused = true;
     let lastMsgTime = 0;
+    let oldestLoadedCursorTime = 0;
+    let hasOlderHistory = false;
+    let isLoadingOlderHistory = false;
     let keepAutoScroll = true;
     let chatReady = false;
     const isGroupChat = window.CHAT_TYPE === 'group';
@@ -308,7 +311,7 @@ document.addEventListener('DOMContentLoaded', function() {
         { emoji: '☀️', label: 'آفتاب' }
     ];
 
-    function buildFetchUrl(lastTime) {
+    function buildFetchUrl(lastTime, beforeTime, limit) {
         const params = new URLSearchParams({
             action: 'fetch',
             include_meta: '1',
@@ -321,6 +324,12 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         if (lastTime > 0) {
             params.set('last', String(lastTime));
+        }
+        if (beforeTime > 0) {
+            params.set('before', String(beforeTime));
+        }
+        if (limit > 0) {
+            params.set('limit', String(limit));
         }
         return 'api?' + params.toString();
     }
@@ -353,6 +362,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         return {
             messages: Array.isArray(payload.messages) ? payload.messages : [],
+            hasOlder: !!payload.has_older,
             peerLastRead: Object.prototype.hasOwnProperty.call(payload, 'peer_last_read')
                 ? Math.max(0, Number(payload.peer_last_read || 0))
                 : null,
@@ -4260,7 +4270,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 renderReactionChoices(message);
                 replyButton.hidden = false;
                 editButton.hidden = !message.canEdit;
-                deleteButton.hidden = !message.canDelete;
+                deleteButton.hidden = true;
                 copyButton.hidden = String(message.text || '') === '';
                 replyButton.onclick = function() {
                     close();
@@ -5113,11 +5123,15 @@ document.addEventListener('DOMContentLoaded', function() {
     chatBox.addEventListener('scroll', function() {
         keepAutoScroll = isAtBottom();
         updateFloatingDate();
+        if (chatBox.scrollTop <= 40) {
+            void loadOlderMessages();
+        }
     });
 
-    function appendMessages(msgs, forceScroll) {
+    function appendMessages(msgs, forceScroll, prepend) {
         let added = false;
         let firstUnreadNode = null;
+        const fragment = document.createDocumentFragment();
         for (const m of msgs) {
             if (typeof m.time === 'undefined') {
                 continue;
@@ -5295,7 +5309,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
                 appendMessageRowContent(wrapper, bubble, m.from, mine);
 
-                chatBox.appendChild(wrapper);
+                fragment.appendChild(wrapper);
                 if (messageId !== '') {
                     renderedMessageIds.add(messageId);
                     rememberMessageForReply(m);
@@ -5304,7 +5318,17 @@ document.addEventListener('DOMContentLoaded', function() {
                     firstUnreadNode = wrapper;
                 }
                 lastMsgTime = Math.max(lastMsgTime, messageCursorTime);
+                if (messageCursorTime > 0 && (oldestLoadedCursorTime === 0 || messageCursorTime < oldestLoadedCursorTime)) {
+                    oldestLoadedCursorTime = messageCursorTime;
+                }
                 added = true;
+            }
+        }
+        if (added) {
+            if (prepend && chatBox.firstChild) {
+                chatBox.insertBefore(fragment, chatBox.firstChild);
+            } else {
+                chatBox.appendChild(fragment);
             }
         }
         refreshReplyReferenceNodes();
@@ -5370,22 +5394,52 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     async function loadAllMessages(forceScroll) {
-        const response = await fetch(buildFetchUrl(0), {
+        const response = await fetch(buildFetchUrl(0, 0, 150), {
             cache: 'no-store'
         });
         const payload = normalizeFetchPayload(await response.json());
         const messages = await decryptRows(payload.messages);
         chatBox.innerHTML = '';
         lastMsgTime = 0;
+        oldestLoadedCursorTime = 0;
+        hasOlderHistory = !!payload.hasOlder;
         renderedMessageIds = new Set();
         messageLookup = new Map();
-        appendMessages(messages, forceScroll);
+        appendMessages(messages, forceScroll, false);
         await applyFetchMeta(payload);
         clearCurrentThreadTabAttention();
     }
 
+    async function loadOlderMessages() {
+        if (isLoadingOlderHistory || !hasOlderHistory || oldestLoadedCursorTime <= 0) {
+            return;
+        }
+
+        isLoadingOlderHistory = true;
+        const previousScrollHeight = chatBox.scrollHeight;
+        const previousScrollTop = chatBox.scrollTop;
+        try {
+            const response = await fetch(buildFetchUrl(0, oldestLoadedCursorTime, 100), {
+                cache: 'no-store'
+            });
+            const payload = normalizeFetchPayload(await response.json());
+            const messages = await decryptRows(payload.messages);
+            if (messages.length === 0) {
+                hasOlderHistory = false;
+                return;
+            }
+
+            appendMessages(messages, false, true);
+            hasOlderHistory = !!payload.hasOlder;
+            await applyFetchMeta(payload);
+            chatBox.scrollTop = chatBox.scrollHeight - previousScrollHeight + previousScrollTop;
+        } finally {
+            isLoadingOlderHistory = false;
+        }
+    }
+
     async function pollNewMessages() {
-        const response = await fetch(buildFetchUrl(lastMsgTime), {
+        const response = await fetch(buildFetchUrl(lastMsgTime, 0, 0), {
             cache: 'no-store'
         });
         const payload = normalizeFetchPayload(await response.json());
@@ -5409,7 +5463,7 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
 
-        appendMessages(messages, false);
+        appendMessages(messages, false, false);
         await applyFetchMeta(payload);
         clearCurrentThreadTabAttention();
 
@@ -7056,26 +7110,10 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     if (clearChatButton) {
+        clearChatButton.hidden = true;
         clearChatButton.addEventListener('click', async function() {
             closeChatMenu();
-            const confirmed = await confirmDialog.ask('همه پیام‌های این گفتگو فقط برای شما پاک شوند؟', 'پاک کردن گفتگو', 'انصراف');
-            if (!confirmed) {
-                return;
-            }
-
-            try {
-                clearChatButton.disabled = true;
-                setReplyState(null);
-                await clearChatForMe();
-                chatBox.innerHTML = '';
-                lastMsgTime = 0;
-                keepAutoScroll = true;
-                await loadAllMessages(true);
-            } catch (error) {
-                window.ChatCrypto.setStatus(error.message || 'پاک کردن گفتگو انجام نشد.', true);
-            } finally {
-                clearChatButton.disabled = false;
-            }
+            window.ChatCrypto.setStatus('پاک کردن گفتگو غیرفعال شده است تا هیچ پیامی پنهان یا حذف نشود.', false);
         });
     }
 

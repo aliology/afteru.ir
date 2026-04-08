@@ -4767,73 +4767,18 @@ function app_chat_visibility_map($email) {
 }
 
 function app_chat_visibility_for_thread($email, $threadKey) {
-    $threadKey = trim((string) $threadKey);
-    if ($threadKey === '') {
-        return ['clear_before' => 0, 'hidden_ids' => []];
-    }
-
-    $map = app_chat_visibility_map($email);
-    $state = $map[$threadKey] ?? [];
-    $clearBefore = max(0, (int) ($state['clear_before'] ?? 0));
-    $hiddenIds = [];
-
-    foreach (($state['hidden_ids'] ?? []) as $messageId) {
-        $normalized = normalize_message_id($messageId);
-        if ($normalized !== '' && !in_array($normalized, $hiddenIds, true)) {
-            $hiddenIds[] = $normalized;
-        }
-    }
-
     return [
-        'clear_before' => $clearBefore,
-        'hidden_ids' => $hiddenIds,
+        'clear_before' => 0,
+        'hidden_ids' => [],
     ];
 }
 
 function app_update_chat_visibility($email, $threadKey, callable $mutator) {
-    $threadKey = trim((string) $threadKey);
-    if ($threadKey === '') {
-        return [];
-    }
-
-    ensure_directory(APP_CHAT_VISIBILITY_DIR);
-    $path = app_chat_visibility_path($email);
-
-    return json_update_file($path, [], function ($map) use ($threadKey, $mutator) {
-        $map = is_array($map) ? $map : [];
-        $current = $map[$threadKey] ?? ['clear_before' => 0, 'hidden_ids' => []];
-        $updated = $mutator($current);
-        $updated = is_array($updated) ? $updated : $current;
-
-        $hiddenIds = [];
-        foreach (($updated['hidden_ids'] ?? []) as $messageId) {
-            $normalized = normalize_message_id($messageId);
-            if ($normalized !== '' && !in_array($normalized, $hiddenIds, true)) {
-                $hiddenIds[] = $normalized;
-            }
-        }
-
-        $map[$threadKey] = [
-            'clear_before' => max(0, (int) ($updated['clear_before'] ?? 0)),
-            'hidden_ids' => array_values($hiddenIds),
-        ];
-
-        return $map;
-    });
+    return [];
 }
 
 function app_is_message_visible_for_thread($visibility, $messageId, $messageTime) {
-    $clearBefore = max(0, (int) ($visibility['clear_before'] ?? 0));
-    if ((int) $messageTime <= $clearBefore) {
-        return false;
-    }
-
-    $messageId = normalize_message_id($messageId);
-    if ($messageId === '') {
-        return true;
-    }
-
-    return !in_array($messageId, $visibility['hidden_ids'] ?? [], true);
+    return true;
 }
 
 function normalize_group_id($value) {
