@@ -5678,11 +5678,57 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
     return $threadItems;
 }
 
+function app_refresh_recent_thread_item_display_metadata($items, $users = null, $groups = null) {
+    if (!is_array($items)) {
+        return [];
+    }
+
+    $users = is_array($users) ? $users : app_users();
+    $groups = is_array($groups) ? $groups : app_groups();
+    $refreshedItems = [];
+
+    foreach ($items as $item) {
+        if (!is_array($item)) {
+            continue;
+        }
+
+        $threadId = trim((string) ($item['thread_id'] ?? ''));
+        $threadType = trim((string) ($item['type'] ?? ''));
+
+        if ($threadType === 'direct' && strpos($threadId, 'direct:') === 0) {
+            $otherEmail = normalize_email(substr($threadId, 7));
+            if ($otherEmail !== '') {
+                $userRecord = app_user_summary_record($otherEmail, $users);
+                $displayName = app_user_display_name($otherEmail, $users);
+                $item['label'] = 'چت با ' . $displayName;
+                $item['avatar_url'] = app_user_profile_image_url($userRecord, $users);
+                $item['avatar_initial'] = app_avatar_initial($displayName);
+                $item['notification_sender_label'] = $displayName;
+            }
+        } elseif ($threadType === 'group' && strpos($threadId, 'group:') === 0) {
+            $groupId = normalize_group_id(substr($threadId, 6));
+            $group = app_group_record($groupId, $groups);
+            if (is_array($group)) {
+                $item['label'] = $group['name'];
+                $item['avatar_url'] = app_group_avatar_url($group, $groups);
+                $item['avatar_initial'] = app_avatar_initial($group['name'], 'گ');
+            }
+        }
+
+        $refreshedItems[] = $item;
+    }
+
+    return $refreshedItems;
+}
+
 function app_recent_thread_items_for_user($myEmail, $users = null, $groups = null) {
     $myEmail = normalize_email($myEmail);
     if ($myEmail === '') {
         return [];
     }
+
+    $users = is_array($users) ? $users : null;
+    $groups = is_array($groups) ? $groups : null;
 
     $cachePath = app_recent_thread_items_cache_path($myEmail);
     $cacheVersion = app_recent_thread_items_current_version($myEmail);
@@ -5694,7 +5740,7 @@ function app_recent_thread_items_for_user($myEmail, $users = null, $groups = nul
         $cachedVersion = max(0, (int) ($cachedPayload['version'] ?? 0));
         $cachedItems = $cachedPayload['items'] ?? null;
         if (is_array($cachedItems) && $cachedVersion === $cacheVersion) {
-            return $cachedItems;
+            return app_refresh_recent_thread_item_display_metadata($cachedItems, $users, $groups);
         }
     }
 
