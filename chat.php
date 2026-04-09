@@ -718,7 +718,7 @@ app_close_session_readonly();
                     <?php if ($canUploadVideo): ?>
                         | حداکثر ویدیو: <?=htmlspecialchars(app_format_upload_limit_label(app_effective_video_upload_max_bytes($myEmail)))?>
                     <?php endif; ?>
-                    | حداکثر MP3: <?=htmlspecialchars(app_format_upload_limit_label(APP_AUDIO_UPLOAD_MAX_BYTES))?>
+                    | حداکثر فایل صوتی: <?=htmlspecialchars(app_format_upload_limit_label(APP_AUDIO_UPLOAD_MAX_BYTES))?>
                     | حداکثر PDF: <?=htmlspecialchars(app_format_upload_limit_label(APP_PDF_UPLOAD_MAX_BYTES))?>
                     | فایل شما پس از <?=htmlspecialchars((string) app_effective_media_retention_hours($myEmail))?> ساعت از سرور حذف می‌شود.
                 </span>
@@ -735,14 +735,14 @@ app_close_session_readonly();
             <div class="chat-sticker-grid" id="chat-sticker-grid"></div>
         </div>
         <div id="chat-bar">
-            <input type="file" id="image-input" accept="<?=htmlspecialchars($canUploadVideo ? 'image/*,video/*,audio/mpeg,audio/mp3,.mp3,application/pdf,.pdf' : 'image/*,audio/mpeg,audio/mp3,.mp3,application/pdf,.pdf')?>" hidden>
+            <input type="file" id="image-input" accept="<?=htmlspecialchars($canUploadVideo ? 'image/*,video/*,audio/mpeg,audio/mp3,audio/mp4,audio/x-m4a,.mp3,.m4a,application/pdf,.pdf' : 'image/*,audio/mpeg,audio/mp3,audio/mp4,audio/x-m4a,.mp3,.m4a,application/pdf,.pdf')?>" hidden>
             <button type="button" id="chat-sticker-button" class="chat-attach-button chat-sticker-button" title="افزودن ایموجی" aria-label="افزودن ایموجی">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20Zm-3.25-12a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5Zm6.5 0a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5ZM8.8 14.8a1 1 0 1 0-1.6 1.2A6.16 6.16 0 0 0 12 18.3c1.92 0 3.71-.87 4.8-2.3a1 1 0 1 0-1.6-1.2A4.14 4.14 0 0 1 12 16.3a4.14 4.14 0 0 1-3.2-1.5Z"/>
                 </svg>
             </button>
             <textarea id="msg" placeholder="پیام خود را بنویسید..." rows="1"></textarea>
-            <button type="button" id="attach-image-button" class="chat-attach-button" title="<?=htmlspecialchars($canUploadVideo ? 'افزودن تصویر، ویدیو، MP3 یا PDF' : 'افزودن تصویر، MP3 یا PDF')?>" aria-label="<?=htmlspecialchars($canUploadVideo ? 'افزودن تصویر، ویدیو، MP3 یا PDF' : 'افزودن تصویر، MP3 یا PDF')?>">
+            <button type="button" id="attach-image-button" class="chat-attach-button" title="<?=htmlspecialchars($canUploadVideo ? 'افزودن تصویر، ویدیو، فایل صوتی یا PDF' : 'افزودن تصویر، فایل صوتی یا PDF')?>" aria-label="<?=htmlspecialchars($canUploadVideo ? 'افزودن تصویر، ویدیو، فایل صوتی یا PDF' : 'افزودن تصویر، فایل صوتی یا PDF')?>">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M16.5 6.5v8.75a4.25 4.25 0 1 1-8.5 0v-9.5a2.75 2.75 0 1 1 5.5 0v8.5a1.25 1.25 0 1 1-2.5 0V7.5h1.5v6.75a.25.25 0 1 0 .5 0v-8.5a1.25 1.25 0 1 0-2.5 0v9.5a2.75 2.75 0 1 0 5.5 0V6.5h1.5z"/>
                 </svg>

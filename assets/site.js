@@ -998,7 +998,23 @@ document.addEventListener('DOMContentLoaded', function() {
         return preview;
     }
 
+    function isCurrentPageForThread(thread) {
+        if (!thread || !thread.url || document.hidden) {
+            return false;
+        }
+
+        try {
+            return new URL(String(thread.url || ''), window.location.origin).href === window.location.href;
+        } catch (error) {
+            return false;
+        }
+    }
+
     function showThreadNotification(thread) {
+        if (isCurrentPageForThread(thread)) {
+            return Promise.resolve(false);
+        }
+
         return window.SiteNotifications.showNotification(buildNotificationTitle(thread), {
             body: buildNotificationBody(thread),
             icon: 'icon.png',

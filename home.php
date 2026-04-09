@@ -143,11 +143,6 @@ app_close_session_readonly();
                 <span class="app-avatar app-avatar-placeholder" aria-hidden="true"><?=htmlspecialchars($myProfileInitial)?></span>
             </a>
         <?php endif; ?>
-        <?php if ($myDisplayLabel !== ''): ?>
-        <span class="top-bar-account-label">
-        <span class="top-bar-account-name"><?=htmlspecialchars($myDisplayLabel)?></span>
-        </span>
-        <?php endif; ?>
     </div>
     <?=app_render_site_notice($noticeUpdatedDate, $latestAppUpdateDate, $noticeAdminAvatarUrl, $noticeAdminChatUrl)?>
 </div>

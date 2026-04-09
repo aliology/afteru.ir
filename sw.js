@@ -117,6 +117,10 @@ async function _showQueuedPushEvents() {
             continue;
         }
 
+        if (await _shouldSuppressVisibleThreadNotification(String(item.url || '/'))) {
+            continue;
+        }
+
         await self.registration.showNotification(String(item.title || 'اعلان جدید'), _pushNotificationOptions(item));
     }
 }
@@ -151,6 +155,10 @@ async function _showPayloadPushEvents(payload) {
         const eventId = String(item.id || '').trim();
         if (eventId !== '') {
             deliveredIds.push(eventId);
+        }
+
+        if (await _shouldSuppressVisibleThreadNotification(String(item.url || '/'))) {
+            continue;
         }
 
         await self.registration.showNotification(String(item.title || 'اعلان جدید'), _pushNotificationOptions(item));
@@ -203,6 +211,30 @@ async function _parsePushPayload(pushData) {
     }
 
     return null;
+}
+
+async function _shouldSuppressVisibleThreadNotification(targetUrl) {
+    const absoluteTargetUrl = new URL(String(targetUrl || '/'), self.location.origin).href;
+    const clientList = await self.clients.matchAll({
+        type: 'window',
+        includeUncontrolled: true,
+    });
+
+    for (const client of clientList) {
+        if (!client) {
+            continue;
+        }
+
+        if (String(client.visibilityState || '') !== 'visible' || !client.focused) {
+            continue;
+        }
+
+        if (String(client.url || '') === absoluteTargetUrl) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 self.addEventListener('push', function(event) {
@@ -302,12 +334,18 @@ async function _bgPollOnce() {
             : (sender ? 'پیام جدید از ' + sender : 'پیام جدید');
         const body = (n.type === 'group' && sender) ? sender + ': ' + preview : preview;
 
-        self.registration.showNotification(title, {
+        _shouldSuppressVisibleThreadNotification(n.url).then(function(shouldSuppress) {
+            if (shouldSuppress) {
+                return;
+            }
+
+            self.registration.showNotification(title, {
             body: body,
             icon: '/icon.png',
             tag: id,
             data: { url: n.url },
         });
+        }).catch(function() {});
     });
 }
 

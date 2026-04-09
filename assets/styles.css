@@ -3917,6 +3917,16 @@ body.chat-page::before {
     opacity: 0.6;
 }
 
+.chat-page .chat-pdf-download-badge {
+    flex: 0 0 auto;
+    padding: 6px 10px;
+    border-radius: 999px;
+    background: rgba(15, 31, 51, 0.1);
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #0f172a;
+}
+
 .chat-page .chat-pdf-expired {
     padding: 12px 14px;
     border-radius: 14px;

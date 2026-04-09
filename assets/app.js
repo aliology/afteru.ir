@@ -2019,7 +2019,22 @@ document.addEventListener('DOMContentLoaded', function() {
         const fileName = String(file.name || '').toLowerCase();
         return mimeType === 'audio/mpeg'
             || mimeType === 'audio/mp3'
-            || /\.mp3$/i.test(fileName);
+            || mimeType === 'audio/mp4'
+            || mimeType === 'audio/x-m4a'
+            || /\.mp3$/i.test(fileName)
+            || /\.m4a$/i.test(fileName);
+    }
+
+    function audioAttachmentTypeLabel(fileName, mimeType) {
+        const normalizedMimeType = String(mimeType || '').toLowerCase();
+        const normalizedFileName = String(fileName || '').toLowerCase();
+        if (normalizedMimeType.indexOf('m4a') !== -1 || normalizedMimeType.indexOf('mp4') !== -1 || /\.m4a$/i.test(normalizedFileName)) {
+            return 'M4A';
+        }
+        if (normalizedMimeType.indexOf('mpeg') !== -1 || normalizedMimeType.indexOf('mp3') !== -1 || /\.mp3$/i.test(normalizedFileName)) {
+            return 'MP3';
+        }
+        return 'AUDIO';
     }
 
     function formatUploadLimit(bytes) {
@@ -2047,7 +2062,7 @@ document.addEventListener('DOMContentLoaded', function() {
             parts.push('حداکثر ویدیو: ' + uploadLimitLabel(window.CHAT_VIDEO_MAX_LABEL || '', window.CHAT_VIDEO_MAX_BYTES || 0));
         }
 
-        parts.push('حداکثر MP3: ' + uploadLimitLabel(window.CHAT_AUDIO_MAX_LABEL || '', window.CHAT_AUDIO_MAX_BYTES || 0));
+        parts.push('حداکثر فایل صوتی: ' + uploadLimitLabel(window.CHAT_AUDIO_MAX_LABEL || '', window.CHAT_AUDIO_MAX_BYTES || 0));
         parts.push('حداکثر PDF: ' + uploadLimitLabel(window.CHAT_PDF_MAX_LABEL || '', window.CHAT_PDF_MAX_BYTES || 0));
         parts.push('فایل شما پس از ' + String(window.CHAT_MEDIA_RETENTION_HOURS || 24) + ' ساعت از سرور حذف می‌شود.');
         return parts.join(' | ');
@@ -2889,7 +2904,7 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         }
         if (attachmentName) {
-            attachmentName.textContent = file.name || (selectedVideoFile ? 'ویدیوی انتخاب‌شده' : selectedAudioFile ? 'MP3 انتخاب‌شده' : selectedPdfFile ? 'PDF انتخاب‌شده' : 'تصویر انتخاب‌شده');
+            attachmentName.textContent = file.name || (selectedVideoFile ? 'ویدیوی انتخاب‌شده' : selectedAudioFile ? 'فایل صوتی انتخاب‌شده' : selectedPdfFile ? 'PDF انتخاب‌شده' : 'تصویر انتخاب‌شده');
         }
         if (attachmentNote) {
             attachmentNote.textContent = attachmentLimitNoteText();
@@ -2901,7 +2916,7 @@ document.addEventListener('DOMContentLoaded', function() {
             selectedVideoFile
                 ? 'ویدیو برای ارسال آماده شد. بعد از دیدن پیش‌نمایش، دکمه ارسال را بزنید و تا پایان ارسال صبر کنید.'
                 : selectedAudioFile
-                    ? 'فایل MP3 برای ارسال آماده شد. دکمه ارسال را بزنید.'
+                    ? 'فایل صوتی برای ارسال آماده شد. دکمه ارسال را بزنید.'
                 : selectedPdfFile
                     ? 'فایل PDF برای ارسال آماده شد. دکمه ارسال را بزنید.'
                     : 'تصویر برای ارسال آماده شد. بعد از دیدن پیش‌نمایش، دکمه ارسال را بزنید و تا پایان ارسال صبر کنید.',
@@ -3469,17 +3484,19 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     async function clearChatForMe() {
+        const body = new URLSearchParams({
+            action: 'clear_chat_for_me',
+            csrf_token: window.CSRF_TOKEN || ''
+        });
         if (isGroupChat) {
-            return;
+            body.set('gid', window.GROUP_ID || '');
+        } else {
+            body.set('cid', window.CHAT_CID || '');
         }
 
         const response = await fetch('api', {
             method: 'POST',
-            body: new URLSearchParams({
-                action: 'clear_chat_for_me',
-                csrf_token: window.CSRF_TOKEN || '',
-                cid: window.CHAT_CID || ''
-            })
+            body: body
         });
 
         await throwIfNotOk(response, 'پاک کردن گفتگو انجام نشد.');
@@ -3656,7 +3673,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
             const icon = document.createElement('span');
             icon.className = 'chat-pdf-icon';
-            icon.textContent = isAudio ? 'MP3' : 'PDF';
+            icon.textContent = isAudio ? audioAttachmentTypeLabel(file && file.name, file && file.type) : 'PDF';
             fileCard.appendChild(icon);
 
             const info = document.createElement('span');
@@ -3664,7 +3681,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
             const name = document.createElement('span');
             name.className = 'chat-pdf-name';
-            name.textContent = String(file && file.name || (isAudio ? 'فایل MP3' : 'فایل PDF'));
+            name.textContent = String(file && file.name || (isAudio ? 'فایل صوتی' : 'فایل PDF'));
             info.appendChild(name);
 
             const meta = document.createElement('span');
@@ -4984,19 +5001,19 @@ document.addEventListener('DOMContentLoaded', function() {
         card.className = 'chat-pdf-card';
         card.href = message.audioDownloadUrl || message.audioUrl;
         card.setAttribute('download', message.audioDownloadName || '');
-        card.setAttribute('aria-label', 'دانلود فایل صوتی: ' + (message.audioDownloadName || 'فایل MP3'));
+        card.setAttribute('aria-label', 'دانلود فایل صوتی: ' + (message.audioDownloadName || 'فایل صوتی'));
 
         const icon = document.createElement('span');
         icon.className = 'chat-pdf-icon';
         icon.setAttribute('aria-hidden', 'true');
-        icon.textContent = 'MP3';
+        icon.textContent = audioAttachmentTypeLabel(message.audioDownloadName, message.audioMime);
 
         const info = document.createElement('span');
         info.className = 'chat-pdf-info';
 
         const name = document.createElement('span');
         name.className = 'chat-pdf-name';
-        name.textContent = message.audioDownloadName || 'فایل MP3';
+        name.textContent = message.audioDownloadName || 'فایل صوتی';
 
         const meta = document.createElement('span');
         meta.className = 'chat-pdf-meta';
@@ -5010,8 +5027,13 @@ document.addEventListener('DOMContentLoaded', function() {
             info.appendChild(meta);
         }
 
+        const downloadHint = document.createElement('span');
+        downloadHint.className = 'chat-pdf-download-badge';
+        downloadHint.textContent = 'دانلود';
+
         card.appendChild(icon);
         card.appendChild(info);
+        card.appendChild(downloadHint);
         card.addEventListener('click', function(event) {
             event.preventDefault();
             triggerAttachmentDownload(card.href, message.audioDownloadName || '', message.audioMime || 'audio/mpeg');
@@ -5397,6 +5419,9 @@ document.addEventListener('DOMContentLoaded', function() {
         const response = await fetch(buildFetchUrl(0, 0, 150), {
             cache: 'no-store'
         });
+        if (!response.ok) {
+            throw new Error('بارگذاری پیام‌ها انجام نشد.');
+        }
         const payload = normalizeFetchPayload(await response.json());
         const messages = await decryptRows(payload.messages);
         chatBox.innerHTML = '';
@@ -5422,6 +5447,9 @@ document.addEventListener('DOMContentLoaded', function() {
             const response = await fetch(buildFetchUrl(0, oldestLoadedCursorTime, 100), {
                 cache: 'no-store'
             });
+            if (!response.ok) {
+                throw new Error('بارگذاری پیام‌های قبلی انجام نشد.');
+            }
             const payload = normalizeFetchPayload(await response.json());
             const messages = await decryptRows(payload.messages);
             if (messages.length === 0) {
@@ -5442,6 +5470,9 @@ document.addEventListener('DOMContentLoaded', function() {
         const response = await fetch(buildFetchUrl(lastMsgTime, 0, 0), {
             cache: 'no-store'
         });
+        if (!response.ok) {
+            throw new Error('به‌روزرسانی پیام‌ها انجام نشد.');
+        }
         const payload = normalizeFetchPayload(await response.json());
         const messages = await decryptRows(payload.messages);
 
@@ -5450,7 +5481,7 @@ document.addEventListener('DOMContentLoaded', function() {
         let notifySender = '';
 
         messages.forEach(function(message) {
-            if (message.from !== window.MY_EMAIL && !chatWindowFocused) {
+            if (message.from !== window.MY_EMAIL && (document.hidden || !chatWindowFocused || (typeof document.hasFocus === 'function' && !document.hasFocus()))) {
                 notify = true;
                 notifyMsg = message.text
                     || (message.imageUrl || message.imageExpired ? 'تصویر' : '')
@@ -5470,7 +5501,8 @@ document.addEventListener('DOMContentLoaded', function() {
         if (notify) {
             playNotificationChime();
             triggerNotificationVibration();
-            if (window.SiteNotifications && window.SiteNotifications.permission() === 'granted') {
+            if ((document.hidden || !chatWindowFocused || (typeof document.hasFocus === 'function' && !document.hasFocus()))
+                && window.SiteNotifications && window.SiteNotifications.permission() === 'granted') {
                 window.SiteNotifications.showNotification('پیام جدید', {
                     body: notifySender + ': ' + notifyMsg,
                     icon: 'icon.png',
@@ -5506,7 +5538,8 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
 
-        if (String(statusNode.textContent || '').trim() === 'به‌روزرسانی پیام‌ها انجام نشد.') {
+        const currentStatus = String(statusNode.textContent || '').trim();
+        if (currentStatus === 'به‌روزرسانی پیام‌ها انجام نشد.' || currentStatus === 'بارگذاری پیام‌ها انجام نشد.') {
             window.ChatCrypto.setStatus('رمزنگاری گفتگو فعال است.', false);
         }
     }
@@ -5523,8 +5556,13 @@ document.addEventListener('DOMContentLoaded', function() {
             clearTransientChatPollError();
             scheduleChatPoll(currentChatPollInterval(false));
         } catch (error) {
-            window.ChatCrypto.setStatus('به‌روزرسانی پیام‌ها انجام نشد.', true);
-            scheduleChatPoll(currentChatPollInterval(true));
+            try {
+                await refreshVisibleChatState(false);
+                scheduleChatPoll(currentChatPollInterval(false));
+            } catch (refreshError) {
+                window.ChatCrypto.setStatus('به‌روزرسانی پیام‌ها انجام نشد.', true);
+                scheduleChatPoll(currentChatPollInterval(true));
+            }
         } finally {
             chatPollInFlight = false;
         }
@@ -5545,6 +5583,18 @@ document.addEventListener('DOMContentLoaded', function() {
         const payload = await response.json();
         updateSeenReceipts(payload.peer_last_read || 0);
         await syncCallState(payload.current_call || null);
+    }
+
+    async function refreshVisibleChatState(forceScroll) {
+        if (document.hidden || !chatReady) {
+            return;
+        }
+
+        await loadAllMessages(!!forceScroll);
+        if (!isGroupChat) {
+            await refreshReadState();
+        }
+        clearTransientChatPollError();
     }
 
     async function startVoiceCall() {
@@ -6273,12 +6323,12 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         if (!looksLikeAudioAttachmentFile(file)) {
-            return 'فایل انتخاب‌شده MP3 معتبر نیست.';
+            return 'فایل صوتی انتخاب‌شده معتبر نیست.';
         }
 
         const maxBytes = Math.max(0, Number(window.CHAT_AUDIO_MAX_BYTES || 0));
         if (maxBytes > 0 && Number(file.size || 0) > maxBytes) {
-            return 'حجم فایل MP3 بیشتر از حد مجاز است. حداکثر ' + uploadLimitLabel(window.CHAT_AUDIO_MAX_LABEL || '', maxBytes) + '.';
+            return 'حجم فایل صوتی بیشتر از حد مجاز است. حداکثر ' + uploadLimitLabel(window.CHAT_AUDIO_MAX_LABEL || '', maxBytes) + '.';
         }
 
         return '';
@@ -6748,6 +6798,7 @@ document.addEventListener('DOMContentLoaded', function() {
     document.addEventListener('visibilitychange', function() {
         if (!document.hidden) {
             scheduleChatPoll(400);
+            void refreshVisibleChatState(false);
             sendToServiceWorker({ type: 'notification-poll-stop' });
         } else {
             // Page hidden — stop chat poll (prevents marking messages as read on server,
@@ -6762,6 +6813,12 @@ document.addEventListener('DOMContentLoaded', function() {
                 } catch (e) {}
                 sendToServiceWorker({ type: 'notification-poll-start', apiUrl: window.API_URL, snapshot: swSnapshot });
             }
+        }
+    });
+
+    window.addEventListener('pageshow', function() {
+        if (!document.hidden) {
+            void refreshVisibleChatState(false);
         }
     });
 
@@ -6866,13 +6923,13 @@ document.addEventListener('DOMContentLoaded', function() {
 
             if (attachmentFileToSend) {
                 isUploadingImage = true;
-                setComposerEnabled(true, isPdfAttachment ? 'در حال ارسال PDF...' : isAudioAttachment ? 'در حال ارسال MP3...' : isVideoAttachment ? 'در حال ارسال ویدیو...' : 'در حال ارسال تصویر...');
+                setComposerEnabled(true, isPdfAttachment ? 'در حال ارسال PDF...' : isAudioAttachment ? 'در حال ارسال فایل صوتی...' : isVideoAttachment ? 'در حال ارسال ویدیو...' : 'در حال ارسال تصویر...');
                 const pendingMessage = createPendingUploadMessage(attachmentFileToSend, messageText);
                 showPageToast(
                     isPdfAttachment
                         ? 'در حال آپلود و ارسال PDF. لطفا تا پایان ارسال صبر کنید.'
                         : isAudioAttachment
-                            ? 'در حال آپلود و ارسال فایل MP3. لطفا تا پایان ارسال صبر کنید.'
+                            ? 'در حال آپلود و ارسال فایل صوتی. لطفا تا پایان ارسال صبر کنید.'
                         : isVideoAttachment
                             ? 'در حال آپلود و ارسال ویدیو. لطفا تا پایان ارسال صبر کنید.'
                             : 'در حال آپلود و ارسال تصویر. لطفا تا پایان ارسال صبر کنید.',
@@ -6881,8 +6938,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
                 const response = await sendWithUploadProgress(body, function(progressValue) {
                     pendingMessage.setProgress(progressValue);
-                }, isPdfAttachment ? 'ارسال PDF انجام نشد.' : isAudioAttachment ? 'ارسال MP3 انجام نشد.' : isVideoAttachment ? 'ارسال ویدیو انجام نشد.' : 'ارسال تصویر انجام نشد.',
-                   isPdfAttachment ? 'ارسال PDF لغو شد.' : isAudioAttachment ? 'ارسال MP3 لغو شد.' : isVideoAttachment ? 'ارسال ویدیو لغو شد.' : 'ارسال تصویر لغو شد.',
+                }, isPdfAttachment ? 'ارسال PDF انجام نشد.' : isAudioAttachment ? 'ارسال فایل صوتی انجام نشد.' : isVideoAttachment ? 'ارسال ویدیو انجام نشد.' : 'ارسال تصویر انجام نشد.',
+                   isPdfAttachment ? 'ارسال PDF لغو شد.' : isAudioAttachment ? 'ارسال فایل صوتی لغو شد.' : isVideoAttachment ? 'ارسال ویدیو لغو شد.' : 'ارسال تصویر لغو شد.',
                    attachmentUploadTimeoutMs(attachmentFileToSend));
                 const payload = await parseJsonResponseOrThrow(response, 'ارسال پیام انجام نشد.');
                 if (payload && payload.message) {
@@ -7110,10 +7167,23 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     if (clearChatButton) {
-        clearChatButton.hidden = true;
+        clearChatButton.hidden = false;
         clearChatButton.addEventListener('click', async function() {
             closeChatMenu();
-            window.ChatCrypto.setStatus('پاک کردن گفتگو غیرفعال شده است تا هیچ پیامی پنهان یا حذف نشود.', false);
+            const confirmed = await confirmDialog.ask('همه پیام‌های فعلی فقط از دید شما پاک شوند؟', 'پاک کردن گفتگو', 'انصراف');
+            if (!confirmed) {
+                return;
+            }
+
+            try {
+                await clearChatForMe();
+                setEditingState(null);
+                setReplyState(null);
+                await loadAllMessages(true);
+                window.ChatCrypto.setStatus('گفتگو فقط برای شما پاک شد.', false);
+            } catch (error) {
+                window.ChatCrypto.setStatus(error.message || 'پاک کردن گفتگو انجام نشد.', true);
+            }
         });
     }
 

@@ -63,7 +63,7 @@ define('APP_IMAGE_WEBP_QUALITY', 72);
 define('APP_IMAGE_PNG_COMPRESSION', 9);
 define('APP_VOICE_UPLOAD_MAX_BYTES', 2097152);
 define('APP_VOICE_DELETE_AFTER_PLAY_SECONDS', 21600);
-define('APP_VOICE_TTL_SECONDS', 43200);
+define('APP_VOICE_TTL_SECONDS', 86400);
 define('APP_VOICE_MAX_DURATION_SECONDS', 90);
 define('APP_VOICE_RECORDING_BITS_PER_SECOND', 24000);
 define('APP_VOICE_AUDIO_BITRATE', '64k');
@@ -2962,6 +2962,10 @@ function app_allowed_audio_upload_types() {
     return [
         'audio/mpeg' => 'mp3',
         'audio/mp3' => 'mp3',
+        'audio/mp4' => 'm4a',
+        'audio/x-m4a' => 'm4a',
+        'video/mp4' => 'm4a',
+        'audio/aac' => 'm4a',
     ];
 }
 
@@ -4582,7 +4586,7 @@ function app_message_audio_path($audio) {
         return '';
     }
 
-    return APP_AUDIO_DIR . '/' . $audio['token'] . '.mp3';
+    return APP_AUDIO_DIR . '/' . $audio['token'] . '.' . $audio['ext'];
 }
 
 function app_message_audio_download_name($audio) {
@@ -4592,15 +4596,16 @@ function app_message_audio_download_name($audio) {
     }
 
     $name = trim($audio['name'] ?? '');
+    $expectedExtension = '.' . $audio['ext'];
     if ($name !== '' && preg_match('/^[\w\s\-\.()]+$/u', $name) === 1 && mb_strlen($name) <= 100) {
         $safe = preg_replace('/[^\w\s\-\.()]/u', '', $name);
-        if (!preg_match('/\.mp3$/i', $safe)) {
-            $safe .= '.mp3';
+        if (!preg_match('/' . preg_quote($expectedExtension, '/') . '$/i', $safe)) {
+            $safe .= $expectedExtension;
         }
         return $safe;
     }
 
-    return substr($audio['token'], 0, 8) . '.mp3';
+    return substr($audio['token'], 0, 8) . $expectedExtension;
 }
 
 function app_message_audio_is_visible_to($audio, $readerEmail) {
@@ -4654,24 +4659,24 @@ function app_store_uploaded_audio($file, $readers, $uploaderEmail = '') {
     }
 
     if ($error !== UPLOAD_ERR_OK) {
-        throw new RuntimeException('آپلود فایل MP3 انجام نشد.');
+        throw new RuntimeException('آپلود فایل صوتی انجام نشد.');
     }
 
     $maxBytes = APP_AUDIO_UPLOAD_MAX_BYTES;
     $size = max(0, (int) ($file['size'] ?? 0));
     if ($size <= 0 || $size > $maxBytes) {
-        throw new RuntimeException('حجم فایل MP3 بیشتر از حد مجاز است. حداکثر ' . app_format_upload_limit_label($maxBytes) . '.');
+        throw new RuntimeException('حجم فایل صوتی بیشتر از حد مجاز است. حداکثر ' . app_format_upload_limit_label($maxBytes) . '.');
     }
 
     $tmpName = (string) ($file['tmp_name'] ?? '');
     if ($tmpName === '' || !is_uploaded_file($tmpName)) {
-        throw new RuntimeException('فایل MP3 معتبر نیست.');
+        throw new RuntimeException('فایل صوتی معتبر نیست.');
     }
 
     $allowedTypes = app_allowed_audio_upload_types();
     $mime = app_resolve_uploaded_mime($file, $allowedTypes);
     if ($mime === '') {
-        throw new RuntimeException('فرمت فایل پشتیبانی نمی‌شود. فقط فایل MP3 مجاز است.');
+        throw new RuntimeException('فرمت فایل پشتیبانی نمی‌شود. فقط فایل‌های MP3 و M4A مجاز هستند.');
     }
 
     $originalName = trim(basename((string) ($file['name'] ?? '')));
@@ -4680,10 +4685,11 @@ function app_store_uploaded_audio($file, $readers, $uploaderEmail = '') {
     try {
         ensure_directory(APP_AUDIO_DIR);
         $token = bin2hex(random_bytes(16));
-        $path = APP_AUDIO_DIR . '/' . $token . '.mp3';
+        $ext = $allowedTypes[$mime];
+        $path = APP_AUDIO_DIR . '/' . $token . '.' . $ext;
 
         if (!move_uploaded_file($tmpName, $path)) {
-            throw new RuntimeException('ذخیره فایل MP3 انجام نشد.');
+            throw new RuntimeException('ذخیره فایل صوتی انجام نشد.');
         }
 
         @chmod($path, 0600);
@@ -4691,7 +4697,7 @@ function app_store_uploaded_audio($file, $readers, $uploaderEmail = '') {
         $storedSize = @filesize($path);
         if ($storedSize === false || $storedSize <= 0 || $storedSize > $maxBytes) {
             @unlink($path);
-            throw new RuntimeException('ذخیره فایل MP3 انجام نشد.');
+            throw new RuntimeException('ذخیره فایل صوتی انجام نشد.');
         }
 
         $uploadedAt = time();
@@ -4701,7 +4707,7 @@ function app_store_uploaded_audio($file, $readers, $uploaderEmail = '') {
         return [
             'token' => $token,
             'mime' => $mime,
-            'ext' => 'mp3',
+            'ext' => $ext,
             'size' => (int) $storedSize,
             'name' => $originalName,
             'uploaded_at' => $uploadedAt,
