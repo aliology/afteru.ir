@@ -324,13 +324,13 @@ body.login-page {
 @media (max-width: 600px) {
     .login-box {
         max-width: 97vw;
-        /*margin: 18px 2vw 8px 2vw;*/
+        margin: 10px auto 24px auto;
         padding: 12px 3vw 10px 3vw;
     }
 
     .auth-form-stage,
     .auth-form-card {
-        min-height: 352px;
+        min-height: 17.5rem;
     }
 }
 

@@ -120,7 +120,6 @@ app_close_session_readonly();
         <?php if ($showAppDownload): ?>
             <a href="<?=htmlspecialchars(app_download_url())?>" class="app-download-button login-download-button" download>دانلود اپلیکیشن اندروید</a>
         <?php endif; ?>
-        <h2>ورود / ثبت‌نام</h2>
         <div class="auth-mode-toggle" role="tablist" aria-label="انتخاب فرم احراز هویت" data-auth-mode="<?=htmlspecialchars($authMode)?>">
             <button type="button" class="auth-mode-button<?= $authMode === 'login' ? ' is-active' : '' ?>" data-auth-mode-target="login" aria-pressed="<?= $authMode === 'login' ? 'true' : 'false' ?>">ورود</button>
             <button type="button" class="auth-mode-button<?= $authMode === 'register' ? ' is-active' : '' ?>" data-auth-mode-target="register" aria-pressed="<?= $authMode === 'register' ? 'true' : 'false' ?>">ثبت‌نام</button>
@@ -133,7 +132,6 @@ app_close_session_readonly();
             <div class="auth-form-stage">
                 <div class="auth-form-card">
                     <section class="auth-form-face auth-form-face-login" data-auth-panel="login" aria-hidden="<?= $authMode === 'login' ? 'false' : 'true' ?>">
-                        <p class="auth-form-title">ورود به حساب</p>
                         <input type="email" name="email" placeholder="ایمیل" autocomplete="email" required data-auth-group="login" data-auth-required="1" data-auth-sync="email" data-auth-autofocus="1" value="<?=htmlspecialchars($email)?>"<?= $authMode === 'login' ? '' : ' disabled' ?>>
                         <input type="password" name="password" placeholder="رمز عبور" autocomplete="current-password" required data-auth-group="login" data-auth-required="1" data-auth-sync="password" value=""<?= $authMode === 'login' ? '' : ' disabled' ?>>
                         <label class="login-stay-toggle auth-stay-toggle" for="stay-logged-in-login">
@@ -146,7 +144,6 @@ app_close_session_readonly();
                         <button type="submit" class="auth-submit-button" data-auth-group="login"<?= $authMode === 'login' ? '' : ' disabled' ?>>ورود</button>
                     </section>
                     <section class="auth-form-face auth-form-face-register" data-auth-panel="register" aria-hidden="<?= $authMode === 'register' ? 'false' : 'true' ?>">
-                        <p class="auth-form-title">ساخت حساب جدید</p>
                         <input type="email" name="email" placeholder="ایمیل" autocomplete="email" required data-auth-group="register" data-auth-required="1" data-auth-sync="email" data-auth-autofocus="1" value="<?=htmlspecialchars($email)?>"<?= $authMode === 'register' ? '' : ' disabled' ?>>
                         <input type="password" name="password" placeholder="رمز عبور" autocomplete="new-password" required data-auth-group="register" data-auth-required="1" data-auth-sync="password" value=""<?= $authMode === 'register' ? '' : ' disabled' ?>>
                         <input type="text" name="name" placeholder="نام (اختیاری، برای نمایش بهتر در چت)" autocomplete="name" data-auth-group="register" data-auth-sync="name" value="<?=htmlspecialchars($name)?>"<?= $authMode === 'register' ? '' : ' disabled' ?>>
