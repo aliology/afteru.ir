@@ -973,9 +973,9 @@
         const authForm = document.getElementById('auth-form');
         if (authForm) {
             authForm.addEventListener('submit', () => {
-                const emailField = authForm.querySelector('input[name="email"]');
-                const passwordField = authForm.querySelector('input[name="password"]');
-                const submitButton = authForm.querySelector('button[type="submit"]');
+                const emailField = authForm.querySelector('input[name="email"]:not(:disabled)');
+                const passwordField = authForm.querySelector('input[name="password"]:not(:disabled)');
+                const submitButton = authForm.querySelector('button[type="submit"]:not(:disabled)');
                 savePendingPassword(emailField ? emailField.value : '', passwordField ? passwordField.value : '');
                 if (submitButton) {
                     submitButton.disabled = true;

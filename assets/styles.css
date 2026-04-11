@@ -63,6 +63,99 @@ body.login-page {
     color: #fff;
 }
 
+.login-page .auth-login-box {
+    max-width: 440px;
+}
+
+.auth-mode-toggle {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 14px;
+    padding: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.auth-mode-button {
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.82);
+    font-family: inherit;
+    font-size: 0.95rem;
+    font-weight: 700;
+    padding: 10px 14px;
+    cursor: pointer;
+    transition: transform 0.22s ease, background-color 0.22s ease, color 0.22s ease, box-shadow 0.22s ease;
+}
+
+.auth-mode-button.is-active {
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.12));
+    color: #fff;
+    box-shadow: 0 10px 22px rgba(15, 23, 42, 0.22);
+}
+
+.auth-form-shell {
+    margin-bottom: 12px;
+}
+
+.auth-form-stage {
+    position: relative;
+    min-height: 340px;
+    perspective: 1600px;
+}
+
+.auth-form-card {
+    position: relative;
+    width: 100%;
+    min-height: 340px;
+    transform-style: preserve-3d;
+    transition: transform 0.72s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.auth-form-shell[data-auth-mode="register"] .auth-form-card {
+    transform: rotateY(180deg);
+}
+
+.auth-form-face {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+}
+
+.auth-form-face-register {
+    transform: rotateY(180deg);
+}
+
+.auth-form-title {
+    margin: 0 0 6px;
+    text-align: center;
+    font-size: 1rem;
+    font-weight: 800;
+    color: #fff;
+}
+
+.auth-form-note {
+    margin: 0 0 14px;
+    text-align: center;
+    line-height: 1.75;
+    font-size: 0.86rem;
+    color: rgba(255, 255, 255, 0.86);
+}
+
+.auth-stay-toggle {
+    margin-top: 2px;
+}
+
+.auth-submit-button-register {
+    background: linear-gradient(90deg, #22c55e, #16a34a, #4ade80) !important;
+}
+
 .login-page .login-box input {
     width: 100%;
     padding: 0.75rem;
@@ -202,6 +295,11 @@ body.login-page {
         max-width: 97vw;
         /*margin: 18px 2vw 8px 2vw;*/
         padding: 12px 3vw 10px 3vw;
+    }
+
+    .auth-form-stage,
+    .auth-form-card {
+        min-height: 352px;
     }
 }
 
