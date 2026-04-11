@@ -580,7 +580,7 @@ function app_cleanup_expired_call_audio_if_due() {
     $stamp = json_read_file($stampPath, ['last_run' => 0]);
     $lastRun = max(0, (int) ($stamp['last_run'] ?? 0));
     $now = time();
-    if (($now - $lastRun) < APP_UPLOAD_CLEANUP_INTERVAL) {
+    if (($now - $lastRun) < APP_CALL_MEDIA_CLEANUP_INTERVAL) {
         return;
     }
 
@@ -593,7 +593,7 @@ function app_cleanup_expired_call_audio_if_due() {
         $stamp = json_read_file($stampPath, ['last_run' => 0]);
         $lastRun = max(0, (int) ($stamp['last_run'] ?? 0));
         $now = time();
-        if (($now - $lastRun) < APP_UPLOAD_CLEANUP_INTERVAL) {
+        if (($now - $lastRun) < APP_CALL_MEDIA_CLEANUP_INTERVAL) {
             return;
         }
 
@@ -804,7 +804,7 @@ function app_cleanup_expired_call_video_if_due() {
     $stamp = json_read_file($stampPath, ['last_run' => 0]);
     $lastRun = max(0, (int) ($stamp['last_run'] ?? 0));
     $now = time();
-    if (($now - $lastRun) < APP_UPLOAD_CLEANUP_INTERVAL) {
+    if (($now - $lastRun) < APP_CALL_MEDIA_CLEANUP_INTERVAL) {
         return;
     }
 
@@ -817,7 +817,7 @@ function app_cleanup_expired_call_video_if_due() {
         $stamp = json_read_file($stampPath, ['last_run' => 0]);
         $lastRun = max(0, (int) ($stamp['last_run'] ?? 0));
         $now = time();
-        if (($now - $lastRun) < APP_UPLOAD_CLEANUP_INTERVAL) {
+        if (($now - $lastRun) < APP_CALL_MEDIA_CLEANUP_INTERVAL) {
             return;
         }
 

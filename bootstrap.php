@@ -41,7 +41,13 @@ define('APP_ELEVATED_MEDIA_UPLOAD_MULTIPLIER', 5);
 define('APP_PROFILE_IMAGE_MAX_BYTES', 3145728);
 define('APP_IMAGE_TTL_SECONDS', 43200);
 define('APP_VIDEO_TTL_SECONDS', 43200);
-define('APP_UPLOAD_CLEANUP_INTERVAL', 300);
+// Upload cleanup runs opportunistically during API traffic, not via a dedicated
+// cron. Stretching this interval reduces repeated directory scans under load at
+// the cost of allowing expired media to remain on disk longer.
+define('APP_MEDIA_UPLOAD_CLEANUP_INTERVAL', 21600); // 6 hours
+// Call-media cleanup uses a shorter interval so temporary voice/video call
+// files do not linger too long after they expire.
+define('APP_CALL_MEDIA_CLEANUP_INTERVAL', 300); // 5 minutes
 //define('APP_IMAGE_MAX_DIMENSION', 1920);
 define('APP_IMAGE_MAX_DIMENSION', 1600);
 //define('APP_VIDEO_MAX_DIMENSION', 1280);
@@ -3181,7 +3187,7 @@ function app_cleanup_expired_uploads_if_due() {
     $stamp = json_read_file($stampPath, ['last_run' => 0]);
     $lastRun = max(0, (int) ($stamp['last_run'] ?? 0));
     $now = time();
-    if (($now - $lastRun) < APP_UPLOAD_CLEANUP_INTERVAL) {
+    if (($now - $lastRun) < APP_MEDIA_UPLOAD_CLEANUP_INTERVAL) {
         return;
     }
 
@@ -3194,7 +3200,7 @@ function app_cleanup_expired_uploads_if_due() {
         $stamp = json_read_file($stampPath, ['last_run' => 0]);
         $lastRun = max(0, (int) ($stamp['last_run'] ?? 0));
         $now = time();
-        if (($now - $lastRun) < APP_UPLOAD_CLEANUP_INTERVAL) {
+        if (($now - $lastRun) < APP_MEDIA_UPLOAD_CLEANUP_INTERVAL) {
             return;
         }
 
