@@ -121,7 +121,7 @@ app_close_session_readonly();
             <a href="<?=htmlspecialchars(app_download_url())?>" class="app-download-button login-download-button" download>دانلود اپلیکیشن اندروید</a>
         <?php endif; ?>
         <h2>ورود / ثبت‌نام</h2>
-        <div class="auth-mode-toggle" role="tablist" aria-label="انتخاب فرم احراز هویت">
+        <div class="auth-mode-toggle" role="tablist" aria-label="انتخاب فرم احراز هویت" data-auth-mode="<?=htmlspecialchars($authMode)?>">
             <button type="button" class="auth-mode-button<?= $authMode === 'login' ? ' is-active' : '' ?>" data-auth-mode-target="login" aria-pressed="<?= $authMode === 'login' ? 'true' : 'false' ?>">ورود</button>
             <button type="button" class="auth-mode-button<?= $authMode === 'register' ? ' is-active' : '' ?>" data-auth-mode-target="register" aria-pressed="<?= $authMode === 'register' ? 'true' : 'false' ?>">ثبت‌نام</button>
         </div>
@@ -183,10 +183,11 @@ app_close_session_readonly();
         document.addEventListener('DOMContentLoaded', function() {
             var authForm = document.getElementById('auth-form');
             var modeInput = document.getElementById('auth-mode-input');
+            var authModeToggle = document.querySelector('.auth-mode-toggle');
             var toggleButtons = Array.prototype.slice.call(document.querySelectorAll('[data-auth-mode-target]'));
             var syncFields = Array.prototype.slice.call(document.querySelectorAll('[data-auth-sync]'));
 
-            if (!authForm || !modeInput || toggleButtons.length === 0) {
+            if (!authForm || !modeInput || !authModeToggle || toggleButtons.length === 0) {
                 return;
             }
 
@@ -213,6 +214,7 @@ app_close_session_readonly();
                 mode = mode === 'register' ? 'register' : 'login';
                 authForm.setAttribute('data-auth-mode', mode);
                 modeInput.value = mode;
+                authModeToggle.setAttribute('data-auth-mode', mode);
 
                 toggleButtons.forEach(function(button) {
                     var isActive = button.getAttribute('data-auth-mode-target') === mode;

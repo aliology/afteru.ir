@@ -68,6 +68,7 @@ body.login-page {
 }
 
 .auth-mode-toggle {
+    position: relative;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
@@ -76,25 +77,55 @@ body.login-page {
     border-radius: 999px;
     background: rgba(255, 255, 255, 0.08);
     border: 1px solid rgba(255, 255, 255, 0.16);
+    overflow: hidden;
+}
+
+.auth-mode-toggle::before {
+    content: "";
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    bottom: 6px;
+    width: calc(50% - 4px);
+    border-radius: 999px;
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.12));
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    box-shadow: 0 10px 24px rgba(15, 23, 42, 0.2);
+    backdrop-filter: blur(12px);
+    transform: translateX(0);
+    transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+    pointer-events: none;
+}
+
+.auth-mode-toggle[data-auth-mode="register"]::before {
+    transform: translateX(calc(-100% - 8px));
 }
 
 .auth-mode-button {
+    position: relative;
+    z-index: 1;
+    width: auto !important;
+    margin: 0 !important;
     border: none;
     border-radius: 999px;
-    background: transparent;
-    color: rgba(255, 255, 255, 0.82);
+    background: transparent !important;
+    color: rgba(255, 255, 255, 0.72);
     font-family: inherit;
     font-size: 0.95rem;
-    font-weight: 700;
+    font-weight: 600;
     padding: 10px 14px;
     cursor: pointer;
-    transition: transform 0.22s ease, background-color 0.22s ease, color 0.22s ease, box-shadow 0.22s ease;
+    box-shadow: none !important;
+    transition: color 0.22s ease, font-weight 0.22s ease, transform 0.22s ease, opacity 0.22s ease;
 }
 
 .auth-mode-button.is-active {
-    background: linear-gradient(135deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.12));
     color: #fff;
-    box-shadow: 0 10px 22px rgba(15, 23, 42, 0.22);
+    font-weight: 800;
+}
+
+.auth-mode-button:not(.is-active):hover {
+    color: rgba(255, 255, 255, 0.92);
 }
 
 .auth-form-shell {
