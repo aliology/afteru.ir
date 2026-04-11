@@ -768,6 +768,8 @@ body.home-page #particles-js {
 .site-notice-action-row {
     display: flex;
     justify-content: center;
+    flex-wrap: wrap;
+    gap: 10px;
 }
 
 .site-notice-admin-button {
@@ -782,6 +784,17 @@ body.home-page #particles-js {
     background: rgba(214, 186, 130, 0.16);
     border-color: rgba(214, 186, 130, 0.34);
     color: #fff8e8;
+}
+
+.site-notice-telegram-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 42px;
+    padding: 0 16px;
+    background: rgba(102, 192, 255, 0.16);
+    border-color: rgba(102, 192, 255, 0.34);
+    color: #eef9ff;
 }
 
 .site-notice-admin-avatar {
@@ -801,6 +814,29 @@ body.home-page #particles-js {
     height: 100%;
     display: block;
     object-fit: cover;
+}
+
+.site-notice-telegram-icon {
+    width: 20px;
+    height: 20px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+}
+
+.site-notice-telegram-icon svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.site-notice-action-note {
+    margin: 10px 0 0;
+    font-size: 0.84rem;
+    line-height: 1.7;
+    text-align: center;
+    color: rgba(255, 245, 230, 0.92);
 }
 
 .site-notice-list {
