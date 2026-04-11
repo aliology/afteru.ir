@@ -5385,6 +5385,12 @@ body.chat-page::before {
 .settings-admin-inline-row button {
     flex: 0 0 auto;
     white-space: nowrap;
+    height: 46px;
+    padding-top: 0;
+    padding-bottom: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
 }
 
 .settings-admin-storage-form {
