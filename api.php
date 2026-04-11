@@ -3407,6 +3407,42 @@ if ($action === 'admin_user_directory') {
     exit;
 }
 
+if ($action === 'admin_video_upload_allowlist') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        http_response_code(405);
+        echo json_encode(['ok' => false, 'entries' => []], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    if (!app_can_access_settings_admin_panel($myEmail)) {
+        http_response_code(403);
+        echo json_encode(['ok' => false, 'error' => 'DENIED', 'entries' => []], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    $directory = app_admin_managed_email_entries_page(
+        $myEmail,
+        app_video_upload_allowed_email_entries(),
+        (string) ($_GET['q'] ?? ''),
+        max(1, (int) ($_GET['page'] ?? 1)),
+        5
+    );
+
+    echo json_encode([
+        'ok' => true,
+        'entries' => $directory['entries'] ?? [],
+        'pagination' => $directory['pagination'] ?? [
+            'page' => 1,
+            'per_page' => 5,
+            'total' => 0,
+            'total_pages' => 1,
+            'query' => '',
+        ],
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
 if ($action === 'search') {
     app_send_json_headers();
     if ($_SERVER['REQUEST_METHOD'] !== 'GET') {

@@ -41,9 +41,9 @@ $canUseAccountSwitcher = $canAccessAdminPanel;
 $canManageGlobalVideoUploads = $canAccessAdminPanel;
 $canManageVideoUploadAllowlist = $canAccessAdminPanel;
 $canViewUserDirectory = $canAccessAdminPanel;
+$showIosInstallHelper = app_is_ios_request();
 $currentUserStorageMode = app_user_storage_mode();
 $globalVideoUploadsEnabled = app_global_video_upload_enabled();
-$managedVideoUploadEntries = $canManageVideoUploadAllowlist ? app_video_upload_allowed_email_entries() : [];
 $switchTargetEmail = '';
 
 if ($canUseAccountSwitcher) {
@@ -281,7 +281,6 @@ $myProfileInitial = app_avatar_initial($myDisplayLabel);
 $websiteUserCount = 0;
 $displayWebsiteUserCount = 0;
 $globalVideoUploadsEnabled = app_global_video_upload_enabled();
-$managedVideoUploadEntries = $canManageVideoUploadAllowlist ? app_video_upload_allowed_email_entries() : [];
 $currentUserStorageMode = app_user_storage_mode();
 
 if ($canViewWebsiteStats) {
@@ -339,7 +338,6 @@ if ($canViewWebsiteStats) {
             <label for="profile-picture">عکس پروفایل</label>
             <input id="profile-picture" type="file" name="profile_picture" accept="image/jpeg,image/png,image/webp,image/gif">
             <div class="settings-muted">با آپلود عکس جدید، عکس قبلی از سرور حذف و با فایل جدید جایگزین می‌شود.</div>
-            <div class="settings-muted">اگر این فیلد را خالی بگذارید، به جای نام، ایمیل نمایش داده می‌شود.</div>
             <?php if ($profileError !== ''): ?>
                 <div class="settings-message error-message"><?=htmlspecialchars($profileError)?></div>
             <?php endif; ?>
@@ -371,12 +369,20 @@ if ($canViewWebsiteStats) {
 
     <div class="settings-card">
         <h2>اعلان مرورگر</h2>
-        <div class="settings-muted">برای دریافت اعلان مرورگر، اول مجوز اعلان را فعال کنید. این روش فقط وقتی قابل‌اعتماد است که سایت در مرورگر باز بماند؛ برای اعلان در حالت کاملاً بسته باید Push واقعی پیاده شود.</div>
+        <div class="settings-muted">برای دریافت اعلان مرورگر، اول مجوز اعلان را فعال کنید. روی مرورگرها و دستگاه‌های پشتیبانی‌شده، اعلان‌ها از طریق Push واقعی هم کار می‌کنند؛ اگر اعلان‌ها به‌موقع یا در حالت بسته نمی‌رسند، معمولاً مشکل از مجوز مرورگر، HTTPS یا محدودیت همان دستگاه/مرورگر است.</div>
         <div class="settings-form">
             <div class="settings-message" id="browser-notification-status">در حال بررسی وضعیت اعلان مرورگر...</div>
             <button type="button" id="browser-notification-enable">فعال‌سازی اعلان مرورگر</button>
             <button type="button" id="browser-notification-test">ارسال اعلان آزمایشی</button>
         </div>
+        <?php if ($showIosInstallHelper): ?>
+            <div class="settings-ios-install" id="ios-install-helper">
+                <button type="button" id="ios-install-button" class="settings-ios-install-button">راهنمای افزودن Afteru به صفحه اصلی</button>
+                <div class="settings-muted settings-ios-install-note" id="ios-install-note" hidden>
+                    در iPhone و iPad امکان افزودن خودکار سایت به صفحه اصلی وجود ندارد. برای نصب، همین آدرس را در Safari باز کنید، روی Share بزنید و سپس Add to Home Screen را انتخاب کنید. بعد از نصب، اعلان‌ها در iOS قابل‌اعتمادتر می‌شوند.
+                </div>
+            </div>
+        <?php endif; ?>
         <div id="notification-prefs" hidden style="margin-top:0.75rem; display:flex; flex-direction:column; gap:0.6rem;">
             <label style="display:flex; align-items:center; gap:0.55rem; cursor:pointer;">
                 <input type="checkbox" id="notif-sound-enabled">
@@ -426,17 +432,17 @@ if ($canViewWebsiteStats) {
                         <button type="submit">ورود سریع به <?=htmlspecialchars($switchTargetEmail)?></button>
                     </form>
                 <?php endif; ?>
-                <form method="POST" class="settings-form" style="max-width:28rem;">
+                <form method="POST" class="settings-form settings-admin-storage-form" style="max-width:28rem;">
                     <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
                     <input type="hidden" name="action" value="switch_user_storage_mode">
-                    <div class="settings-muted">حالت فعلی ذخیره‌سازی کاربران: <strong><?=htmlspecialchars(app_user_storage_mode_label($currentUserStorageMode))?></strong></div>
-                    <div class="settings-muted">مهاجرت کاربران قبلاً انجام شده است. از این بخش فقط برای جابه‌جایی بین MariaDB، Hybrid و JSON استفاده کنید.</div>
-                    <label for="user-storage-mode">تغییر حالت</label>
-                    <select id="user-storage-mode" name="user_storage_mode">
-                        <option value="json"<?= $currentUserStorageMode === 'json' ? ' selected' : '' ?>>JSON</option>
-                        <option value="db"<?= $currentUserStorageMode === 'db' ? ' selected' : '' ?>>MariaDB</option>
-                        <option value="hybrid"<?= $currentUserStorageMode === 'hybrid' ? ' selected' : '' ?>>Hybrid</option>
-                    </select>
+                    <div class="settings-muted settings-admin-storage-status">حالت فعلی ذخیره‌سازی کاربران: <strong><?=htmlspecialchars(app_user_storage_mode_label($currentUserStorageMode))?></strong></div>
+                    <div class="settings-admin-storage-select-wrap">
+                        <select id="user-storage-mode" name="user_storage_mode" class="settings-admin-storage-select">
+                            <option value="json"<?= $currentUserStorageMode === 'json' ? ' selected' : '' ?>>JSON</option>
+                            <option value="db"<?= $currentUserStorageMode === 'db' ? ' selected' : '' ?>>MariaDB</option>
+                            <option value="hybrid"<?= $currentUserStorageMode === 'hybrid' ? ' selected' : '' ?>>Hybrid</option>
+                        </select>
+                    </div>
                     <?php if ($userStorageError !== ''): ?>
                         <div class="settings-message error-message"><?=htmlspecialchars($userStorageError)?></div>
                     <?php endif; ?>
@@ -461,46 +467,23 @@ if ($canViewWebsiteStats) {
                     <div class="settings-message error-message"><?=htmlspecialchars($videoUploadAllowlistError)?></div>
                 <?php endif; ?>
             </form>
+            <form method="POST" id="video-upload-note-form" class="settings-admin-inline-form" hidden>
+                <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
+                <input type="hidden" name="action" value="update_video_upload_email_note">
+                <input type="hidden" name="video_upload_email" id="video-upload-note-email" value="">
+                <input type="hidden" name="video_upload_note" id="video-upload-note-value" value="">
+            </form>
+            <form method="POST" id="video-upload-delete-form" class="settings-admin-inline-form" hidden>
+                <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
+                <input type="hidden" name="action" value="remove_video_upload_email">
+                <input type="hidden" name="video_upload_email" id="video-upload-delete-email" value="">
+            </form>
             <div class="settings-admin-email-list">
-                <?php if (!empty($managedVideoUploadEntries)): ?>
-                    <form method="POST" id="video-upload-note-form" class="settings-admin-inline-form" hidden>
-                        <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
-                        <input type="hidden" name="action" value="update_video_upload_email_note">
-                        <input type="hidden" name="video_upload_email" id="video-upload-note-email" value="">
-                        <input type="hidden" name="video_upload_note" id="video-upload-note-value" value="">
-                    </form>
-                    <?php foreach ($managedVideoUploadEntries as $allowedEntry): ?>
-                        <?php $allowedEmail = (string) ($allowedEntry['email'] ?? ''); ?>
-                        <?php $allowedNote = (string) ($allowedEntry['note'] ?? ''); ?>
-                        <div class="settings-admin-email-item">
-                            <div class="settings-admin-email-actions">
-                                <button
-                                    type="button"
-                                    class="settings-admin-icon-button settings-admin-note-button<?= $allowedNote !== '' ? '' : ' is-empty' ?>"
-                                    data-email="<?=htmlspecialchars($allowedEmail)?>"
-                                    data-note="<?=htmlspecialchars($allowedNote)?>"
-                                    aria-label="مدیریت یادداشت"
-                                    title="مدیریت یادداشت"
-                                >!</button>
-                                <form method="POST" class="settings-admin-inline-form settings-admin-delete-form">
-                                    <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
-                                    <input type="hidden" name="action" value="remove_video_upload_email">
-                                    <input type="hidden" name="video_upload_email" value="<?=htmlspecialchars($allowedEmail)?>">
-                                    <button
-                                        type="submit"
-                                        class="settings-admin-icon-button settings-admin-remove-button"
-                                        aria-label="حذف"
-                                        title="حذف"
-                                    >-</button>
-                                </form>
-                            </div>
-                            <span class="settings-admin-email-value"><?=htmlspecialchars($allowedEmail)?></span>
-                        </div>
-                    <?php endforeach; ?>
-                <?php else: ?>
-                    <div class="settings-admin-user-empty">در حال حاضر ایمیلی در این فهرست وجود ندارد.</div>
-                <?php endif; ?>
+                <div id="video-upload-allowlist">
+                    <div class="settings-admin-user-empty">در حال بارگذاری...</div>
+                </div>
             </div>
+            <div class="settings-admin-user-pagination settings-admin-email-pagination" id="video-upload-allowlist-pagination"></div>
         </div>
     <?php endif; ?>
 
@@ -625,39 +608,217 @@ document.addEventListener('DOMContentLoaded', function() {
     var noteForm = document.getElementById('video-upload-note-form');
     var noteEmailInput = document.getElementById('video-upload-note-email');
     var noteValueInput = document.getElementById('video-upload-note-value');
+    var deleteForm = document.getElementById('video-upload-delete-form');
+    var deleteEmailInput = document.getElementById('video-upload-delete-email');
+    var allowlistNode = document.getElementById('video-upload-allowlist');
+    var paginationNode = document.getElementById('video-upload-allowlist-pagination');
 
-    Array.prototype.forEach.call(document.querySelectorAll('.settings-admin-delete-form'), function(form) {
-        form.addEventListener('submit', function(event) {
+    function clearAllowlist() {
+        if (!allowlistNode) {
+            return;
+        }
+
+        while (allowlistNode.firstChild) {
+            allowlistNode.removeChild(allowlistNode.firstChild);
+        }
+    }
+
+    function addAllowlistEmptyRow(message) {
+        if (!allowlistNode) {
+            return;
+        }
+
+        clearAllowlist();
+        var emptyNode = document.createElement('div');
+        emptyNode.className = 'settings-admin-user-empty';
+        emptyNode.textContent = message;
+        allowlistNode.appendChild(emptyNode);
+    }
+
+    function paginationPages(currentPage, totalPages) {
+        var start = Math.max(1, currentPage - 2);
+        var end = Math.min(totalPages, start + 4);
+        start = Math.max(1, end - 4);
+        var pages = [];
+        for (var page = start; page <= end; page += 1) {
+            pages.push(page);
+        }
+        return pages;
+    }
+
+    function createAllowlistPageButton(label, page, disabled, active) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'settings-admin-page-button';
+        button.textContent = label;
+        button.disabled = !!disabled;
+
+        if (active) {
+            button.classList.add('is-active');
+        } else if (!disabled) {
+            button.addEventListener('click', function() {
+                loadAllowlist(page);
+            });
+        }
+
+        return button;
+    }
+
+    function renderAllowlistPagination(pagination) {
+        if (!paginationNode) {
+            return;
+        }
+
+        paginationNode.innerHTML = '';
+        var currentPage = Math.max(1, Number(pagination.page || 1));
+        var totalPages = Math.max(1, Number(pagination.total_pages || 1));
+
+        if (totalPages <= 1) {
+            return;
+        }
+
+        paginationNode.appendChild(createAllowlistPageButton('قبلی', currentPage - 1, currentPage <= 1, false));
+        paginationPages(currentPage, totalPages).forEach(function(page) {
+            paginationNode.appendChild(createAllowlistPageButton(String(page), page, false, page === currentPage));
+        });
+        paginationNode.appendChild(createAllowlistPageButton('بعدی', currentPage + 1, currentPage >= totalPages, false));
+    }
+
+    function renderAllowlist(entries) {
+        if (!allowlistNode) {
+            return;
+        }
+
+        clearAllowlist();
+        if (!Array.isArray(entries) || entries.length === 0) {
+            addAllowlistEmptyRow('در حال حاضر ایمیلی در این فهرست وجود ندارد.');
+            return;
+        }
+
+        entries.forEach(function(entry) {
+            var item = document.createElement('div');
+            item.className = 'settings-admin-email-item';
+
+            var actions = document.createElement('div');
+            actions.className = 'settings-admin-email-actions';
+
+            var noteButton = document.createElement('button');
+            noteButton.type = 'button';
+            noteButton.className = 'settings-admin-icon-button settings-admin-note-button' + (entry.note ? '' : ' is-empty');
+            noteButton.setAttribute('data-email', String(entry.email || ''));
+            noteButton.setAttribute('data-note', String(entry.note || ''));
+            noteButton.setAttribute('aria-label', 'مدیریت یادداشت');
+            noteButton.setAttribute('title', 'مدیریت یادداشت');
+            noteButton.textContent = '!';
+            actions.appendChild(noteButton);
+
+            var deleteButton = document.createElement('button');
+            deleteButton.type = 'button';
+            deleteButton.className = 'settings-admin-icon-button settings-admin-remove-button';
+            deleteButton.setAttribute('data-email', String(entry.email || ''));
+            deleteButton.setAttribute('aria-label', 'حذف');
+            deleteButton.setAttribute('title', 'حذف');
+            deleteButton.textContent = '-';
+            actions.appendChild(deleteButton);
+
+            var value = document.createElement('span');
+            value.className = 'settings-admin-email-value';
+            value.textContent = String(entry.email || '');
+            if (entry.note) {
+                value.title = String(entry.note);
+            }
+
+            item.appendChild(actions);
+            item.appendChild(value);
+            allowlistNode.appendChild(item);
+        });
+    }
+
+    function loadAllowlist(page) {
+        if (!allowlistNode || !paginationNode || !window.API_URL) {
+            return;
+        }
+
+        paginationNode.innerHTML = '';
+        addAllowlistEmptyRow('در حال بارگذاری...');
+
+        var url = new URL(window.API_URL, window.location.origin);
+        url.searchParams.set('action', 'admin_video_upload_allowlist');
+        url.searchParams.set('page', String(Math.max(1, Number(page || 1))));
+
+        fetch(url.toString(), {
+            credentials: 'same-origin'
+        }).then(function(response) {
+            if (!response.ok) {
+                throw new Error('HTTP_' + response.status);
+            }
+
+            return response.json();
+        }).then(function(payload) {
+            if (!payload || payload.ok !== true) {
+                throw new Error('PAYLOAD');
+            }
+
+            renderAllowlist(payload.entries || []);
+            renderAllowlistPagination(payload.pagination || {});
+        }).catch(function() {
+            addAllowlistEmptyRow('بارگذاری فهرست استثنا انجام نشد.');
+            if (paginationNode) {
+                paginationNode.innerHTML = '';
+            }
+        });
+    }
+
+    if (allowlistNode) {
+        allowlistNode.addEventListener('click', function(event) {
+            var target = event.target;
+            var noteButton = target && typeof target.closest === 'function' ? target.closest('.settings-admin-note-button') : null;
+            if (noteButton) {
+                if (!noteForm || !noteEmailInput || !noteValueInput) {
+                    return;
+                }
+
+                var email = String(noteButton.getAttribute('data-email') || '').trim();
+                var note = String(noteButton.getAttribute('data-note') || '').trim();
+                var nextNote = window.prompt('یادداشت این ایمیل را وارد یا ویرایش کنید:', note);
+                if (nextNote === null) {
+                    return;
+                }
+
+                noteEmailInput.value = email;
+                noteValueInput.value = nextNote;
+                noteForm.submit();
+                return;
+            }
+
+            var deleteButton = target && typeof target.closest === 'function' ? target.closest('.settings-admin-remove-button') : null;
+            if (!deleteButton) {
+                return;
+            }
+
+            if (!deleteForm || !deleteEmailInput) {
+                return;
+            }
+
             if (!window.confirm('آیا حذف این ایمیل از لیست استثنا را تأیید می‌کنید؟')) {
-                event.preventDefault();
-            }
-        });
-    });
-
-    Array.prototype.forEach.call(document.querySelectorAll('.settings-admin-note-button'), function(button) {
-        button.addEventListener('click', function() {
-            if (!noteForm || !noteEmailInput || !noteValueInput) {
                 return;
             }
 
-            var email = String(button.getAttribute('data-email') || '').trim();
-            var note = String(button.getAttribute('data-note') || '').trim();
-            var nextNote = window.prompt('یادداشت این ایمیل را وارد یا ویرایش کنید:', note);
-            if (nextNote === null) {
-                return;
-            }
-
-            noteEmailInput.value = email;
-            noteValueInput.value = nextNote;
-            noteForm.submit();
+            deleteEmailInput.value = String(deleteButton.getAttribute('data-email') || '').trim();
+            deleteForm.submit();
         });
-    });
+
+        loadAllowlist(1);
+    }
 });
 
 document.addEventListener('DOMContentLoaded', function() {
     var statusNode = document.getElementById('browser-notification-status');
     var enableButton = document.getElementById('browser-notification-enable');
     var testButton = document.getElementById('browser-notification-test');
+    var iosInstallHelper = document.getElementById('ios-install-helper');
+    var iosInstallButton = document.getElementById('ios-install-button');
+    var iosInstallNote = document.getElementById('ios-install-note');
 
     if (!statusNode || !enableButton || !testButton) {
         return;
@@ -690,6 +851,17 @@ document.addEventListener('DOMContentLoaded', function() {
     function isStandaloneMode() {
         return window.navigator.standalone === true ||
             window.matchMedia('(display-mode: standalone)').matches;
+    }
+
+    function refreshIosInstallHelper() {
+        if (!iosInstallHelper) {
+            return;
+        }
+
+        iosInstallHelper.hidden = !isIOSDevice() || isStandaloneMode();
+        if (iosInstallHelper.hidden && iosInstallNote) {
+            iosInstallNote.hidden = true;
+        }
     }
 
     function refreshNotificationUi() {
@@ -861,6 +1033,16 @@ document.addEventListener('DOMContentLoaded', function() {
         setStatus('اعلان آزمایشی ارسال شد.', true);
     });
 
+    if (iosInstallButton) {
+        iosInstallButton.addEventListener('click', function() {
+            if (iosInstallNote) {
+                iosInstallNote.hidden = false;
+            }
+            setStatus('iOS اجازه افزودن خودکار به صفحه اصلی را نمی‌دهد. برای نصب، سایت را در Safari باز کنید، روی Share بزنید و Add to Home Screen را انتخاب کنید.', false);
+        });
+    }
+
+    refreshIosInstallHelper();
     refreshNotificationUi();
 
     // ── Notification sound & vibration preferences ──

@@ -9,7 +9,7 @@ $groupError = '';
 $searchValue = '';
 $searchError = app_flash_pull('home_search_error', '');
 $isEmbeddedApp = app_is_embedded_app_request();
-$showAppDownload = !$isEmbeddedApp;
+$showAppDownload = !$isEmbeddedApp && !app_is_ios_request();
 $noticeUpdatedText = app_format_persian_datetime(app_site_notice_updated_timestamp());
 $noticeUpdatedParts = $noticeUpdatedText !== '' ? preg_split('/\s+/', trim($noticeUpdatedText), 2) : [];
 $noticeUpdatedDate = $noticeUpdatedParts[0] ?? '';

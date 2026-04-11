@@ -9,7 +9,7 @@ $name = '';
 $email = '';
 $stayLoggedIn = false;
 $authMode = 'login';
-$showAppDownload = !app_is_embedded_app_request();
+$showAppDownload = !app_is_embedded_app_request() && !app_is_ios_request();
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!app_verify_login_request($_POST['csrf_token'] ?? '')) {
         $_SESSION['csrf_token'] = bin2hex(random_bytes(32));

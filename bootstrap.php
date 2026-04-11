@@ -804,9 +804,11 @@ function app_render_site_notice($updatedDate = '', $latestAppUpdateDate = '', $a
                 <?php endif; ?>
             </p>
 
-            <div class="site-notice-update">
-                <a href="<?=htmlspecialchars(app_download_url())?>" class="site-notice-download-button" download>دانلود آخرین نسخه</a>
-            </div>
+            <?php if (!app_is_ios_request()): ?>
+                <div class="site-notice-update">
+                    <a href="<?=htmlspecialchars(app_download_url())?>" class="site-notice-download-button" download>دانلود آخرین نسخه</a>
+                </div>
+            <?php endif; ?>
 
             <ul class="site-notice-list">
                 <li>آپدیت مهم: برای حفظ امنیت و حریم خصوصی شما، تمامی پیام‌ها (شامل متن، تصویر، ویدیو، فایل‌های PDF و پیام‌های صوتی) و هر نوع فایل ارسالی، در ۳ مرحله رمزنگاری می‌شوند تا اطلاعات شما کاملاً محافظت شود. همچنین یک سیستم هوشمند محافظتی در نظر گرفته شده است: اگر سیستم هرگونه دسترسی غیرمجاز یا رفتار مشکوک را تشخیص دهد، به‌صورت خودکار پروفایل و تمام اطلاعات مرتبط با آن را حذف می‌کند. به زبان ساده، این یعنی اگر کسی بخواهد به حساب شما دسترسی غیرمجاز پیدا کند، سیستم قبل از هرگونه سوءاستفاده، اطلاعات را پاک می‌کند تا از شما محافظت شود.</li>
@@ -907,6 +909,28 @@ function app_flash_pull($key, $default = '') {
 
 function app_user_agent() {
     return (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
+}
+
+function app_is_ios_request() {
+    $userAgent = app_user_agent();
+    if ($userAgent === '') {
+        return false;
+    }
+
+    if (preg_match('/\b(iPhone|iPad|iPod)\b/i', $userAgent) === 1) {
+        return true;
+    }
+
+    return stripos($userAgent, 'Macintosh') !== false && stripos($userAgent, 'Mobile/') !== false;
+}
+
+function app_is_android_request() {
+    $userAgent = app_user_agent();
+    if ($userAgent === '') {
+        return false;
+    }
+
+    return stripos($userAgent, 'Android') !== false;
 }
 
 function app_video_upload_allowed_emails_file() {
@@ -1177,6 +1201,52 @@ function app_admin_user_directory_page($viewerEmail, $users, $search = '', $page
 
     return [
         'users' => array_slice($rows, $offset, $perPage),
+        'pagination' => [
+            'page' => $page,
+            'per_page' => $perPage,
+            'total' => $total,
+            'total_pages' => $totalPages,
+            'query' => $search,
+        ],
+    ];
+}
+
+function app_admin_managed_email_entries_page($viewerEmail, $entries, $search = '', $page = 1, $perPage = 5) {
+    if (!app_can_access_settings_admin_panel($viewerEmail)) {
+        return null;
+    }
+
+    $search = strtolower(trim((string) $search));
+    $page = max(1, (int) $page);
+    $perPage = max(1, min(100, (int) $perPage));
+    $rows = [];
+
+    foreach (app_normalize_managed_email_entries($entries) as $entry) {
+        $email = normalize_email($entry['email'] ?? '');
+        if ($email === '') {
+            continue;
+        }
+
+        $note = app_normalize_admin_note($entry['note'] ?? '');
+        $emailSearch = strtolower($email);
+        $noteSearch = strtolower($note);
+        if ($search !== '' && strpos($emailSearch, $search) === false && strpos($noteSearch, $search) === false) {
+            continue;
+        }
+
+        $rows[] = [
+            'email' => $email,
+            'note' => $note,
+        ];
+    }
+
+    $total = count($rows);
+    $totalPages = max(1, (int) ceil($total / $perPage));
+    $page = min($page, $totalPages);
+    $offset = ($page - 1) * $perPage;
+
+    return [
+        'entries' => array_slice($rows, $offset, $perPage),
         'pagination' => [
             'page' => $page,
             'per_page' => $perPage,
