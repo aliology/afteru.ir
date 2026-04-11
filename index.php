@@ -10,7 +10,10 @@ $email = '';
 $stayLoggedIn = false;
 $showAppDownload = !app_is_embedded_app_request();
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    verify_csrf_or_abort($_POST['csrf_token'] ?? '');
+    if (!app_verify_login_request($_POST['csrf_token'] ?? '')) {
+        http_response_code(403);
+        exit('CSRF');
+    }
 
     $rawEmail = strtolower(trim((string) ($_POST['email'] ?? '')));
     $email = normalize_email($_POST['email'] ?? '');

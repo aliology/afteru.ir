@@ -13,6 +13,7 @@ define('APP_LOGIN_ATTEMPT_WINDOW', 900);
 define('APP_PASSWORD_MIN_LENGTH', 6);
 define('APP_SESSION_LIFETIME', 2592000);
 define('APP_REMEMBER_LOGIN_LIFETIME', 7776000);
+define('APP_LOGIN_BRIDGE_LIFETIME', 600);
 define('APP_REMEMBER_LOGIN_COOKIE', 'afteru_remember');
 define('APP_SESSION_SAVE_PATH', APP_STORAGE_DIR . '/sessions');
 define('APP_REMEMBER_TOKENS_FILE', APP_STORAGE_DIR . '/remember-tokens.json');
@@ -513,10 +514,11 @@ function app_refresh_session_cookie() {
     ]);
 }
 
-function app_persistent_login_cookie_params() {
+function app_persistent_login_cookie_params($lifetime = null) {
     $params = session_get_cookie_params();
+    $lifetime = $lifetime === null ? APP_REMEMBER_LOGIN_LIFETIME : max(60, (int) $lifetime);
     return [
-        'expires' => time() + APP_REMEMBER_LOGIN_LIFETIME,
+        'expires' => time() + $lifetime,
         'path' => $params['path'] ?? '/',
         'domain' => $params['domain'] ?? '',
         'secure' => !empty($params['secure']),
@@ -580,17 +582,19 @@ function app_forget_persistent_login($cookieValue = null) {
     app_clear_cookie(APP_REMEMBER_LOGIN_COOKIE, app_persistent_login_cookie_params());
 }
 
-function app_issue_persistent_login($email) {
+function app_issue_persistent_login($email, $lifetime = null, $kind = 'remember') {
     $email = normalize_email($email);
     if ($email === '') {
         return false;
     }
 
+    $lifetime = $lifetime === null ? APP_REMEMBER_LOGIN_LIFETIME : max(60, (int) $lifetime);
+    $kind = strtolower(trim((string) $kind)) === 'bridge' ? 'bridge' : 'remember';
     $selector = bin2hex(random_bytes(12));
     $validator = bin2hex(random_bytes(32));
-    $expiresAt = time() + APP_REMEMBER_LOGIN_LIFETIME;
+    $expiresAt = time() + $lifetime;
 
-    json_update_file(APP_REMEMBER_TOKENS_FILE, [], function ($tokens) use ($selector, $validator, $email, $expiresAt) {
+    json_update_file(APP_REMEMBER_TOKENS_FILE, [], function ($tokens) use ($selector, $validator, $email, $expiresAt, $kind) {
         $tokens = is_array($tokens) ? $tokens : [];
         $now = time();
 
@@ -607,13 +611,14 @@ function app_issue_persistent_login($email) {
             'validator_hash' => hash('sha256', $validator),
             'expires_at' => $expiresAt,
             'created_at' => $now,
+            'kind' => $kind,
         ];
 
         return $tokens;
     });
 
     $cookieValue = $selector . ':' . $validator;
-    setcookie(APP_REMEMBER_LOGIN_COOKIE, $cookieValue, app_persistent_login_cookie_params());
+    setcookie(APP_REMEMBER_LOGIN_COOKIE, $cookieValue, app_persistent_login_cookie_params($lifetime));
     $_COOKIE[APP_REMEMBER_LOGIN_COOKIE] = $cookieValue;
     return true;
 }
@@ -635,6 +640,7 @@ function app_restore_persistent_login() {
     $email = normalize_email($tokenRow['email'] ?? '');
     $storedHash = strtolower(trim((string) ($tokenRow['validator_hash'] ?? '')));
     $expiresAt = max(0, (int) ($tokenRow['expires_at'] ?? 0));
+    $kind = strtolower(trim((string) ($tokenRow['kind'] ?? 'remember'))) === 'bridge' ? 'bridge' : 'remember';
 
     if (
         !is_array($tokenRow)
@@ -651,7 +657,7 @@ function app_restore_persistent_login() {
     session_regenerate_id(true);
     $_SESSION['user'] = $email;
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-    app_issue_persistent_login($email);
+    app_issue_persistent_login($email, max(60, $expiresAt - time()), $kind);
     return $email;
 }
 
@@ -671,9 +677,9 @@ function app_complete_login($email, $rememberLogin = false, $route = 'home', $pa
     app_refresh_session_cookie();
 
     if ($rememberLogin) {
-        app_issue_persistent_login($email);
+        app_issue_persistent_login($email, APP_REMEMBER_LOGIN_LIFETIME, 'remember');
     } else {
-        app_forget_persistent_login();
+        app_issue_persistent_login($email, APP_LOGIN_BRIDGE_LIFETIME, 'bridge');
     }
 
     session_write_close();
@@ -6435,9 +6441,47 @@ function csrf_token() {
     return $_SESSION['csrf_token'];
 }
 
-function verify_csrf_or_abort($token) {
+function app_verify_csrf_token($token) {
     $known = $_SESSION['csrf_token'] ?? '';
-    if ($known === '' || !is_string($known) || !hash_equals($known, (string) $token)) {
+    return $known !== '' && is_string($known) && hash_equals($known, (string) $token);
+}
+
+function app_request_matches_current_origin() {
+    $currentHost = strtolower(trim((string) parse_url((app_is_https() ? 'https://' : 'http://') . ((string) ($_SERVER['HTTP_HOST'] ?? '')), PHP_URL_HOST)));
+    if ($currentHost === '') {
+        return false;
+    }
+
+    foreach (['HTTP_ORIGIN', 'HTTP_REFERER'] as $serverKey) {
+        $value = trim((string) ($_SERVER[$serverKey] ?? ''));
+        if ($value === '') {
+            continue;
+        }
+
+        $requestHost = strtolower(trim((string) parse_url($value, PHP_URL_HOST)));
+        if ($requestHost !== '' && hash_equals($currentHost, $requestHost)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+function app_verify_login_request($token) {
+    if (app_verify_csrf_token($token)) {
+        return true;
+    }
+
+    if (app_request_matches_current_origin()) {
+        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+        return true;
+    }
+
+    return false;
+}
+
+function verify_csrf_or_abort($token) {
+    if (!app_verify_csrf_token($token)) {
         $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 
         if (
