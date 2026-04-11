@@ -189,6 +189,41 @@
         return jwk;
     }
 
+    function normalizePublicJwkForFingerprint(publicJwk) {
+        const normalized = validatePublicJwkShape(publicJwk);
+        if (!normalized) {
+            return null;
+        }
+
+        return {
+            kty: 'RSA',
+            e: String(normalized.e),
+            n: String(normalized.n)
+        };
+    }
+
+    async function getPublicKeyFingerprintRaw(publicJwk) {
+        const normalized = normalizePublicJwkForFingerprint(publicJwk);
+        if (!normalized) {
+            throw new Error('کلید عمومی برای ساخت اثر انگشت معتبر نیست.');
+        }
+
+        const digest = await window.crypto.subtle.digest(
+            'SHA-256',
+            textEncoder.encode(JSON.stringify(normalized))
+        );
+
+        return bytesToHex(new Uint8Array(digest));
+    }
+
+    async function getPublicKeyFingerprint(publicJwk) {
+        const hex = await getPublicKeyFingerprintRaw(publicJwk);
+        return hex
+            .toUpperCase()
+            .match(/.{1,4}/g)
+            .join(' ');
+    }
+
     function validatePrivateJwkShape(jwk) {
         if (!validatePublicJwkShape(jwk)) {
             return null;
@@ -512,6 +547,14 @@
         return window.btoa(binary);
     }
 
+    function bytesToHex(bytes) {
+        let hex = '';
+        for (let index = 0; index < bytes.length; index += 1) {
+            hex += bytes[index].toString(16).padStart(2, '0');
+        }
+        return hex;
+    }
+
     function base64ToBytes(value) {
         const binary = window.atob(String(value || ''));
         const bytes = new Uint8Array(binary.length);
@@ -650,7 +693,7 @@
         const pair = await window.crypto.subtle.generateKey(
             {
                 name: 'RSA-OAEP',
-                modulusLength: 2048,
+                modulusLength: 3072,
                 publicExponent: new Uint8Array([1, 0, 1]),
                 hash: 'SHA-256'
             },
@@ -1003,6 +1046,8 @@
         encryptMessageFor: encryptMessageFor,
         encryptMessageForMany: encryptMessageForMany,
         ensureCurrentUserReady: ensureCurrentUserReady,
+        getPublicKeyFingerprint: getPublicKeyFingerprint,
+        getPublicKeyFingerprintRaw: getPublicKeyFingerprintRaw,
         hasPeerPublicKey: function(otherPublicJwk) {
             return !!validatePublicJwkShape(otherPublicJwk);
         },

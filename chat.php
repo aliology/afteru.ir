@@ -580,6 +580,15 @@ app_close_session_readonly();
             </details>
     <?php endif; ?>
     <div class="chat-page-toast" id="chat-page-toast" hidden></div>
+    <?php if ($chatType === 'direct'): ?>
+        <div class="chat-security-banner" id="chat-security-banner" hidden>
+            <div class="chat-security-banner-body">
+                <strong>هشدار امنیتی:</strong>
+                <span id="chat-security-banner-text">کلید رمزنگاری این مخاطب تغییر کرده است.</span>
+            </div>
+            <button type="button" class="chat-security-banner-action" id="chat-security-banner-action">متوجه شدم</button>
+        </div>
+    <?php endif; ?>
     <div class="chat-image-modal" id="chat-image-modal" hidden>
         <div class="chat-image-modal-backdrop" id="chat-image-modal-backdrop"></div>
         <div class="chat-image-modal-dialog" role="dialog" aria-modal="true" aria-label="نمایش تصویر">
@@ -821,6 +830,68 @@ window.CHAT_HEADER_TITLE = <?=json_encode($threadTitle, JSON_UNESCAPED_UNICODE |
 <script src="assets/site.js?v=<?=filemtime(__DIR__.'/assets/site.js')?>"></script>
 <script src="assets/crypto.js?v=<?=filemtime(__DIR__.'/assets/crypto.js')?>"></script>
 <script src="assets/app.js?v=<?=filemtime(__DIR__.'/assets/app.js')?>"></script>
+<?php if ($chatType === 'direct'): ?>
+<script nonce="<?=app_csp_nonce()?>">
+document.addEventListener('DOMContentLoaded', function() {
+    var bannerNode = document.getElementById('chat-security-banner');
+    var bannerTextNode = document.getElementById('chat-security-banner-text');
+    var bannerAction = document.getElementById('chat-security-banner-action');
+    var peerEmail = String(window.OTHER_EMAIL || '').trim().toLowerCase();
+    var peerPublicKey = window.OTHER_PUBLIC_KEY || null;
+
+    if (!bannerNode || !bannerTextNode || !bannerAction || !peerEmail || !peerPublicKey) {
+        return;
+    }
+
+    if (!window.ChatCrypto || typeof window.ChatCrypto.getPublicKeyFingerprint !== 'function' || typeof window.ChatCrypto.getPublicKeyFingerprintRaw !== 'function') {
+        return;
+    }
+
+    var trustStorageKey = 'chat_trusted_key_fingerprint:' + peerEmail;
+
+    function readTrustedFingerprint() {
+        try {
+            return window.localStorage.getItem(trustStorageKey);
+        } catch (error) {
+            return null;
+        }
+    }
+
+    function writeTrustedFingerprint(value) {
+        try {
+            window.localStorage.setItem(trustStorageKey, value);
+        } catch (error) {
+        }
+    }
+
+    Promise.all([
+        window.ChatCrypto.getPublicKeyFingerprintRaw(peerPublicKey),
+        window.ChatCrypto.getPublicKeyFingerprint(peerPublicKey)
+    ]).then(function(results) {
+        var rawFingerprint = results[0];
+        var displayFingerprint = results[1];
+        var trustedFingerprint = readTrustedFingerprint();
+
+        if (!trustedFingerprint) {
+            writeTrustedFingerprint(rawFingerprint);
+            return;
+        }
+
+        if (trustedFingerprint === rawFingerprint) {
+            return;
+        }
+
+        bannerTextNode.textContent = 'کلید رمزنگاری این مخاطب نسبت به آخرین باری که دیده بودید تغییر کرده است. قبل از ارسال اطلاعات حساس، هویت او را از یک راه مطمئن بررسی کنید. اثر انگشت جدید: ' + displayFingerprint;
+        bannerNode.hidden = false;
+        bannerAction.onclick = function() {
+            writeTrustedFingerprint(rawFingerprint);
+            bannerNode.hidden = true;
+        };
+    }).catch(function() {
+    });
+});
+</script>
+<?php endif; ?>
 <?php if ($chatType === 'group'): ?>
 <script nonce="<?=app_csp_nonce()?>">
 document.addEventListener('DOMContentLoaded', function() {

@@ -2591,6 +2591,45 @@ body.chat-page::before {
     line-height: 1.7;
 }
 
+.chat-page .chat-security-banner {
+    position: fixed;
+    top: 216px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 139;
+    width: min(680px, calc(100vw - 24px));
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 16px;
+    border-radius: 16px;
+    background: rgba(255, 248, 220, 0.98);
+    color: #713f12;
+    border: 2px solid rgba(217, 119, 6, 0.92);
+    box-shadow: 0 14px 28px rgba(0, 0, 0, 0.18);
+    line-height: 1.8;
+}
+
+.chat-page .chat-security-banner[hidden] {
+    display: none !important;
+}
+
+.chat-page .chat-security-banner-body {
+    flex: 1 1 auto;
+}
+
+.chat-page .chat-security-banner-action {
+    flex: 0 0 auto;
+    border: none;
+    border-radius: 999px;
+    padding: 9px 14px;
+    background: #b45309;
+    color: #fff;
+    font-weight: 700;
+    cursor: pointer;
+}
+
 .chat-page .chat-date-float {
     position: fixed;
     /* top-bar (4.5rem) + site-notice-summary (~54px) + 6px gap */
@@ -5644,6 +5683,17 @@ body.chat-page::before {
 
     .settings-page > .settings-card:first-of-type {
         margin-top: 1rem;
+    }
+
+    .chat-page .chat-security-banner {
+        top: 196px;
+        width: calc(100vw - 12px);
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .chat-page .chat-security-banner-action {
+        width: 100%;
     }
 
     .settings-admin-user-table {
