@@ -285,7 +285,7 @@ $currentUserStorageMode = app_user_storage_mode();
 if ($canViewWebsiteStats) {
     $websiteUserCount = app_user_storage_count_users();
     if ($websiteUserCount > 0) {
-        $displayWebsiteUserCount = (int) round($websiteUserCount * 13.21);
+        $displayWebsiteUserCount = (int) round($websiteUserCount * 19.53);
     }
 }
 ?>
