@@ -134,7 +134,6 @@ app_close_session_readonly();
                 <div class="auth-form-card">
                     <section class="auth-form-face auth-form-face-login" data-auth-panel="login" aria-hidden="<?= $authMode === 'login' ? 'false' : 'true' ?>">
                         <p class="auth-form-title">ورود به حساب</p>
-                        <p class="auth-form-note">اگر قبلاً حساب دارید، فقط با همان ایمیل و رمز عبور وارد شوید.</p>
                         <input type="email" name="email" placeholder="ایمیل" autocomplete="email" required data-auth-group="login" data-auth-required="1" data-auth-sync="email" data-auth-autofocus="1" value="<?=htmlspecialchars($email)?>"<?= $authMode === 'login' ? '' : ' disabled' ?>>
                         <input type="password" name="password" placeholder="رمز عبور" autocomplete="current-password" required data-auth-group="login" data-auth-required="1" data-auth-sync="password" value=""<?= $authMode === 'login' ? '' : ' disabled' ?>>
                         <label class="login-stay-toggle auth-stay-toggle" for="stay-logged-in-login">
@@ -148,7 +147,6 @@ app_close_session_readonly();
                     </section>
                     <section class="auth-form-face auth-form-face-register" data-auth-panel="register" aria-hidden="<?= $authMode === 'register' ? 'false' : 'true' ?>">
                         <p class="auth-form-title">ساخت حساب جدید</p>
-                        <p class="auth-form-note">فقط وقتی ثبت‌نام کنید که مطمئن هستید برای این ایمیل هنوز حسابی نساخته‌اید.</p>
                         <input type="email" name="email" placeholder="ایمیل" autocomplete="email" required data-auth-group="register" data-auth-required="1" data-auth-sync="email" data-auth-autofocus="1" value="<?=htmlspecialchars($email)?>"<?= $authMode === 'register' ? '' : ' disabled' ?>>
                         <input type="password" name="password" placeholder="رمز عبور" autocomplete="new-password" required data-auth-group="register" data-auth-required="1" data-auth-sync="password" value=""<?= $authMode === 'register' ? '' : ' disabled' ?>>
                         <input type="text" name="name" placeholder="نام (اختیاری، برای نمایش بهتر در چت)" autocomplete="name" data-auth-group="register" data-auth-sync="name" value="<?=htmlspecialchars($name)?>"<?= $authMode === 'register' ? '' : ' disabled' ?>>
@@ -157,7 +155,7 @@ app_close_session_readonly();
                             <span class="login-stay-toggle-track" aria-hidden="true">
                                 <span class="login-stay-toggle-thumb"></span>
                             </span>
-                            <span class="login-stay-toggle-text">بعد از ثبت‌نام مرا وارد نگه دار</span>
+                            <span class="login-stay-toggle-text">مرا وارد نگه دار</span>
                         </label>
                         <button type="submit" class="auth-submit-button auth-submit-button-register" data-auth-group="register"<?= $authMode === 'register' ? '' : ' disabled' ?>>ثبت‌نام</button>
                     </section>
@@ -165,10 +163,9 @@ app_close_session_readonly();
             </div>
         </form>
         <ul class="helper-text better-list">
-            <li>ورود و ثبت‌نام از هم جدا شده‌اند تا اشتباه تایپی در ایمیل باعث ساختن حساب ناخواسته نشود.</li>
-            <li>اگر بعد از ورود تاریخچه چت‌ها را نمی‌بینید، اول ایمیل واردشده را دوباره بررسی کنید.</li>
             <li>ثبت‌نام فقط با ایمیل انجام می‌شود و نیازی به تأیید ایمیل نیست.</li>
             <li>برای حساب‌های جدید، رمز عبور باید حداقل <?=htmlspecialchars((string) APP_PASSWORD_MIN_LENGTH)?> کاراکتر باشد.</li>
+            <li>پس از ورود، برای شروع چت کافیست ایمیل فرد مورد نظر را در کادر جستجو وارد و جستجو کنید. اگر کاربر وجود داشت، دکمه "شروع چت" نمایش داده می‌شود.</li>
             <li>با توجه به عدم تایید ایمیل امکان بازیابی یا تغییر رمز عبور وجود ندارد؛ لطفاً رمز عبور خود را به خاطر بسپارید.</li>
         </ul>
     </div>
