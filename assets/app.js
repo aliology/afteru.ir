@@ -1885,16 +1885,18 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function groupMessageTone(email) {
         const palette = [
-            { background: 'rgba(224, 235, 249, 0.96)', border: 'rgba(128, 153, 190, 0.44)', label: '#4f6687' },
-            { background: 'rgba(227, 240, 233, 0.96)', border: 'rgba(126, 161, 143, 0.44)', label: '#4f6957' },
-            { background: 'rgba(244, 236, 226, 0.96)', border: 'rgba(185, 154, 122, 0.44)', label: '#77604d' },
-            { background: 'rgba(233, 240, 228, 0.96)', border: 'rgba(149, 171, 127, 0.44)', label: '#5f6f52' },
-            { background: 'rgba(227, 238, 241, 0.96)', border: 'rgba(120, 161, 168, 0.44)', label: '#4f6d73' },
-            { background: 'rgba(239, 236, 230, 0.96)', border: 'rgba(166, 156, 139, 0.44)', label: '#6d6459' },
-            { background: 'rgba(231, 234, 245, 0.96)', border: 'rgba(136, 148, 183, 0.44)', label: '#586280' },
-            { background: 'rgba(241, 240, 231, 0.96)', border: 'rgba(176, 168, 136, 0.44)', label: '#70674d' },
-            { background: 'rgba(228, 239, 236, 0.96)', border: 'rgba(122, 164, 153, 0.44)', label: '#4f6b64' },
-            { background: 'rgba(235, 238, 232, 0.96)', border: 'rgba(156, 166, 141, 0.44)', label: '#626c55' }
+            { background: 'rgba(220, 234, 255, 0.98)', border: 'rgba(37, 99, 235, 0.5)', label: '#1d4ed8' },
+            { background: 'rgba(221, 245, 233, 0.98)', border: 'rgba(22, 163, 74, 0.48)', label: '#15803d' },
+            { background: 'rgba(255, 234, 221, 0.98)', border: 'rgba(234, 88, 12, 0.5)', label: '#c2410c' },
+            { background: 'rgba(241, 232, 255, 0.98)', border: 'rgba(147, 51, 234, 0.5)', label: '#7e22ce' },
+            { background: 'rgba(255, 244, 214, 0.98)', border: 'rgba(202, 138, 4, 0.5)', label: '#a16207' },
+            { background: 'rgba(255, 228, 236, 0.98)', border: 'rgba(225, 29, 72, 0.5)', label: '#be123c' },
+            { background: 'rgba(221, 247, 244, 0.98)', border: 'rgba(13, 148, 136, 0.5)', label: '#0f766e' },
+            { background: 'rgba(255, 238, 229, 0.98)', border: 'rgba(249, 115, 22, 0.5)', label: '#c2410c' },
+            { background: 'rgba(232, 242, 220, 0.98)', border: 'rgba(101, 163, 13, 0.5)', label: '#4d7c0f' },
+            { background: 'rgba(224, 243, 255, 0.98)', border: 'rgba(2, 132, 199, 0.5)', label: '#0369a1' },
+            { background: 'rgba(234, 236, 255, 0.98)', border: 'rgba(79, 70, 229, 0.5)', label: '#4338ca' },
+            { background: 'rgba(250, 233, 220, 0.98)', border: 'rgba(180, 83, 9, 0.5)', label: '#92400e' }
         ];
         const normalizedEmail = String(email || '').trim().toLowerCase();
         if (normalizedEmail === '') {
@@ -1930,6 +1932,32 @@ document.addEventListener('DOMContentLoaded', function() {
         bubble.style.setProperty('--group-message-label-color', tone.label);
         bubble.style.backgroundColor = tone.background;
         bubble.style.borderColor = tone.border;
+    }
+
+    function applyVisualMediaBubbleState(bubble, hasVisualMedia, mediaOnly) {
+        if (!bubble) {
+            return;
+        }
+
+        bubble.classList.toggle('has-visual-media', !!hasVisualMedia);
+        bubble.classList.toggle('is-media-only', !!mediaOnly);
+
+        if (hasVisualMedia) {
+            bubble.style.removeProperty('background-color');
+            bubble.style.removeProperty('border-color');
+            return;
+        }
+
+        if (isGroupChat && !bubble.closest('.chat-message.mine')) {
+            const toneBackground = bubble.style.getPropertyValue('--group-bubble-bg');
+            const toneBorder = bubble.style.getPropertyValue('--group-bubble-border');
+            if (toneBackground) {
+                bubble.style.backgroundColor = toneBackground;
+            }
+            if (toneBorder) {
+                bubble.style.borderColor = toneBorder;
+            }
+        }
     }
 
     function appendMessageRowContent(wrapper, bubble, senderEmail, mine) {
@@ -2421,17 +2449,11 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
-    function triggerBrowserDownload(downloadUrl, downloadName) {
-        const resolvedUrl = resolveAbsoluteUrl(downloadUrl);
-        if (!resolvedUrl) {
-            return false;
-        }
-
+    function createAttachmentDownloadLink(url, downloadName) {
         const link = document.createElement('a');
-        link.href = resolvedUrl;
+        link.href = url;
         link.setAttribute('download', downloadName || '');
         link.rel = 'noopener noreferrer';
-        link.target = '_blank';
         document.body.appendChild(link);
         link.click();
         window.setTimeout(function() {
@@ -2439,7 +2461,50 @@ document.addEventListener('DOMContentLoaded', function() {
                 link.parentNode.removeChild(link);
             }
         }, 150);
-        return true;
+    }
+
+    async function triggerBrowserDownload(downloadUrl, downloadName, mimeType) {
+        const resolvedUrl = resolveAbsoluteUrl(downloadUrl);
+        if (!resolvedUrl) {
+            return false;
+        }
+
+        try {
+            const response = await window.fetch(resolvedUrl, {
+                credentials: 'same-origin'
+            });
+            if (!response.ok) {
+                throw new Error('HTTP_' + response.status);
+            }
+
+            const blob = await response.blob();
+            const safeName = String(downloadName || '').trim() || 'download';
+            if (typeof File === 'function' && navigator.canShare && typeof navigator.canShare === 'function' && navigator.share) {
+                try {
+                    const file = new File([blob], safeName, {
+                        type: blob.type || mimeType || 'application/octet-stream'
+                    });
+                    if (navigator.canShare({ files: [file] })) {
+                        await navigator.share({
+                            files: [file],
+                            title: safeName
+                        });
+                        return true;
+                    }
+                } catch (error) {
+                }
+            }
+
+            const objectUrl = URL.createObjectURL(blob);
+            createAttachmentDownloadLink(objectUrl, safeName);
+            window.setTimeout(function() {
+                URL.revokeObjectURL(objectUrl);
+            }, 4000);
+            return true;
+        } catch (error) {
+            createAttachmentDownloadLink(resolvedUrl, downloadName || '');
+            return false;
+        }
     }
 
     function triggerNativeAttachmentDownload(downloadUrl, downloadName, mimeType) {
@@ -2460,7 +2525,12 @@ document.addEventListener('DOMContentLoaded', function() {
             return true;
         }
 
-        return triggerBrowserDownload(downloadUrl, downloadName);
+        triggerBrowserDownload(downloadUrl, downloadName, mimeType).catch(function() {
+            if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === 'function') {
+                window.ChatCrypto.setStatus('دانلود فایل انجام نشد.', true);
+            }
+        });
+        return true;
     }
 
     function triggerImageDownload(downloadUrl, downloadName) {
@@ -3643,6 +3713,8 @@ document.addEventListener('DOMContentLoaded', function() {
         const isVideo = looksLikeVideoFile(file);
         const isAudio = looksLikeAudioAttachmentFile(file);
         const isPdf = looksLikePdfFile(file);
+        const hasVisualMedia = !isAudio && !isPdf;
+        const isMediaOnly = hasVisualMedia && !text;
         const needsPreviewUrl = isVideo || (!isAudio && !isPdf);
         const previewUrl = needsPreviewUrl ? URL.createObjectURL(file) : '';
         const wrapper = document.createElement('div');
@@ -3654,6 +3726,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         const bubble = document.createElement('div');
         bubble.className = 'chat-bubble';
+        applyVisualMediaBubbleState(bubble, hasVisualMedia, isMediaOnly);
 
         const mediaFrame = document.createElement('div');
         mediaFrame.className = 'chat-message-upload-frame';
@@ -4997,16 +5070,16 @@ document.addEventListener('DOMContentLoaded', function() {
             return expiredNode;
         }
 
-        const card = document.createElement('a');
-        card.className = 'chat-pdf-card';
-        card.href = message.audioDownloadUrl || message.audioUrl;
-        card.setAttribute('download', message.audioDownloadName || '');
-        card.setAttribute('aria-label', 'دانلود فایل صوتی: ' + (message.audioDownloadName || 'فایل صوتی'));
+        const card = document.createElement('div');
+        card.className = 'chat-audio-card';
 
         const icon = document.createElement('span');
         icon.className = 'chat-pdf-icon';
         icon.setAttribute('aria-hidden', 'true');
         icon.textContent = audioAttachmentTypeLabel(message.audioDownloadName, message.audioMime);
+
+        const header = document.createElement('div');
+        header.className = 'chat-audio-header';
 
         const info = document.createElement('span');
         info.className = 'chat-pdf-info';
@@ -5027,17 +5100,35 @@ document.addEventListener('DOMContentLoaded', function() {
             info.appendChild(meta);
         }
 
-        const downloadHint = document.createElement('span');
-        downloadHint.className = 'chat-pdf-download-badge';
-        downloadHint.textContent = 'دانلود';
+        header.appendChild(icon);
+        header.appendChild(info);
+        card.appendChild(header);
 
-        card.appendChild(icon);
-        card.appendChild(info);
-        card.appendChild(downloadHint);
-        card.addEventListener('click', function(event) {
-            event.preventDefault();
-            triggerAttachmentDownload(card.href, message.audioDownloadName || '', message.audioMime || 'audio/mpeg');
+        const audioNode = document.createElement('audio');
+        audioNode.className = 'chat-audio-element';
+        audioNode.preload = 'metadata';
+        audioNode.controls = true;
+        audioNode.playsInline = true;
+        audioNode.src = message.audioUrl || '';
+        audioNode.addEventListener('error', function() {
+            if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === 'function') {
+                window.ChatCrypto.setStatus('پخش فایل صوتی انجام نشد.', true);
+            }
         });
+        card.appendChild(audioNode);
+
+        const actions = document.createElement('div');
+        actions.className = 'chat-audio-actions';
+
+        const downloadButton = document.createElement('button');
+        downloadButton.type = 'button';
+        downloadButton.className = 'chat-audio-download-button';
+        downloadButton.textContent = 'دانلود فایل صوتی';
+        downloadButton.addEventListener('click', function() {
+            triggerAttachmentDownload(message.audioDownloadUrl || message.audioUrl, message.audioDownloadName || '', message.audioMime || 'audio/mpeg');
+        });
+        actions.appendChild(downloadButton);
+        card.appendChild(actions);
 
         return card;
     }
@@ -5184,6 +5275,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
                 const bubble = document.createElement('div');
                 bubble.className = 'chat-bubble';
+                const hasVisualMedia = !!(m.imageUrl || m.videoUrl);
 
                 if (isGroupChat) {
                     const nameNode = document.createElement('div');
@@ -5290,6 +5382,20 @@ document.addEventListener('DOMContentLoaded', function() {
                     textNode.textContent = m.text;
                     bubble.appendChild(textNode);
                 }
+
+                applyVisualMediaBubbleState(
+                    bubble,
+                    hasVisualMedia,
+                    hasVisualMedia
+                        && !m.text
+                        && !m.replyToId
+                        && !m.audioUrl
+                        && !m.audioExpired
+                        && !m.voiceUrl
+                        && !m.voiceExpired
+                        && !m.pdfUrl
+                        && !m.pdfExpired
+                );
 
                 const metaNode = document.createElement('div');
                 metaNode.className = 'chat-message-meta';
