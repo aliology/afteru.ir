@@ -41,7 +41,6 @@ $canUseAccountSwitcher = $canAccessAdminPanel;
 $canManageGlobalVideoUploads = $canAccessAdminPanel;
 $canManageVideoUploadAllowlist = $canAccessAdminPanel;
 $canViewUserDirectory = $canAccessAdminPanel;
-$showIosInstallHelper = app_is_ios_request();
 $currentUserStorageMode = app_user_storage_mode();
 $globalVideoUploadsEnabled = app_global_video_upload_enabled();
 $switchTargetEmail = '';
@@ -375,14 +374,6 @@ if ($canViewWebsiteStats) {
             <button type="button" id="browser-notification-enable">فعال‌سازی اعلان مرورگر</button>
             <button type="button" id="browser-notification-test">ارسال اعلان آزمایشی</button>
         </div>
-        <?php if ($showIosInstallHelper): ?>
-            <div class="settings-ios-install" id="ios-install-helper">
-                <button type="button" id="ios-install-button" class="settings-ios-install-button">راهنمای افزودن Afteru به صفحه اصلی</button>
-                <div class="settings-muted settings-ios-install-note" id="ios-install-note" hidden>
-                    در iPhone و iPad امکان افزودن خودکار سایت به صفحه اصلی وجود ندارد. برای نصب، همین آدرس را در Safari باز کنید، روی Share بزنید و سپس Add to Home Screen را انتخاب کنید. بعد از نصب، اعلان‌ها در iOS قابل‌اعتمادتر می‌شوند.
-                </div>
-            </div>
-        <?php endif; ?>
         <div id="notification-prefs" hidden style="margin-top:0.75rem; display:flex; flex-direction:column; gap:0.6rem;">
             <label style="display:flex; align-items:center; gap:0.55rem; cursor:pointer;">
                 <input type="checkbox" id="notif-sound-enabled">
@@ -816,9 +807,6 @@ document.addEventListener('DOMContentLoaded', function() {
     var statusNode = document.getElementById('browser-notification-status');
     var enableButton = document.getElementById('browser-notification-enable');
     var testButton = document.getElementById('browser-notification-test');
-    var iosInstallHelper = document.getElementById('ios-install-helper');
-    var iosInstallButton = document.getElementById('ios-install-button');
-    var iosInstallNote = document.getElementById('ios-install-note');
 
     if (!statusNode || !enableButton || !testButton) {
         return;
@@ -851,17 +839,6 @@ document.addEventListener('DOMContentLoaded', function() {
     function isStandaloneMode() {
         return window.navigator.standalone === true ||
             window.matchMedia('(display-mode: standalone)').matches;
-    }
-
-    function refreshIosInstallHelper() {
-        if (!iosInstallHelper) {
-            return;
-        }
-
-        iosInstallHelper.hidden = !isIOSDevice() || isStandaloneMode();
-        if (iosInstallHelper.hidden && iosInstallNote) {
-            iosInstallNote.hidden = true;
-        }
     }
 
     function refreshNotificationUi() {
@@ -1032,17 +1009,6 @@ document.addEventListener('DOMContentLoaded', function() {
 
         setStatus('اعلان آزمایشی ارسال شد.', true);
     });
-
-    if (iosInstallButton) {
-        iosInstallButton.addEventListener('click', function() {
-            if (iosInstallNote) {
-                iosInstallNote.hidden = false;
-            }
-            setStatus('iOS اجازه افزودن خودکار به صفحه اصلی را نمی‌دهد. برای نصب، سایت را در Safari باز کنید، روی Share بزنید و Add to Home Screen را انتخاب کنید.', false);
-        });
-    }
-
-    refreshIosInstallHelper();
     refreshNotificationUi();
 
     // ── Notification sound & vibration preferences ──
