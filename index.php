@@ -117,6 +117,9 @@ app_close_session_readonly();
 <body class="flex items-center justify-center min-h-screen login-page">
     <div id="particles-js"></div>
     <div class="login-box auth-login-box">
+        <div class="auth-brand">
+            <img src="icon.png" alt="Afteru" class="auth-brand-logo">
+        </div>
         <?php if ($showAppDownload): ?>
             <a href="<?=htmlspecialchars(app_download_url())?>" class="app-download-button login-download-button" download>دانلود اپلیکیشن اندروید</a>
         <?php endif; ?>
@@ -132,29 +135,33 @@ app_close_session_readonly();
             <div class="auth-form-stage">
                 <div class="auth-form-card">
                     <section class="auth-form-face auth-form-face-login" data-auth-panel="login" aria-hidden="<?= $authMode === 'login' ? 'false' : 'true' ?>">
-                        <input type="email" name="email" placeholder="ایمیل" autocomplete="email" required data-auth-group="login" data-auth-required="1" data-auth-sync="email" data-auth-autofocus="1" value="<?=htmlspecialchars($email)?>"<?= $authMode === 'login' ? '' : ' disabled' ?>>
-                        <input type="password" name="password" placeholder="رمز عبور" autocomplete="current-password" required data-auth-group="login" data-auth-required="1" data-auth-sync="password" value=""<?= $authMode === 'login' ? '' : ' disabled' ?>>
-                        <label class="login-stay-toggle auth-stay-toggle" for="stay-logged-in-login">
-                            <input id="stay-logged-in-login" type="checkbox" name="stay_logged_in" value="1" data-auth-group="login" data-auth-sync="stay_logged_in"<?= $stayLoggedIn ? ' checked' : '' ?><?= $authMode === 'login' ? '' : ' disabled' ?>>
-                            <span class="login-stay-toggle-track" aria-hidden="true">
-                                <span class="login-stay-toggle-thumb"></span>
-                            </span>
-                            <span class="login-stay-toggle-text">مرا وارد نگه دار</span>
-                        </label>
-                        <button type="submit" class="auth-submit-button" data-auth-group="login"<?= $authMode === 'login' ? '' : ' disabled' ?>>ورود</button>
+                        <div class="auth-form-face-inner">
+                            <input type="email" name="email" placeholder="ایمیل" autocomplete="email" required data-auth-group="login" data-auth-required="1" data-auth-sync="email" data-auth-autofocus="1" value="<?=htmlspecialchars($email)?>"<?= $authMode === 'login' ? '' : ' disabled' ?>>
+                            <input type="password" name="password" placeholder="رمز عبور" autocomplete="current-password" required data-auth-group="login" data-auth-required="1" data-auth-sync="password" value=""<?= $authMode === 'login' ? '' : ' disabled' ?>>
+                            <label class="login-stay-toggle auth-stay-toggle" for="stay-logged-in-login">
+                                <input id="stay-logged-in-login" type="checkbox" name="stay_logged_in" value="1" data-auth-group="login" data-auth-sync="stay_logged_in"<?= $stayLoggedIn ? ' checked' : '' ?><?= $authMode === 'login' ? '' : ' disabled' ?>>
+                                <span class="login-stay-toggle-track" aria-hidden="true">
+                                    <span class="login-stay-toggle-thumb"></span>
+                                </span>
+                                <span class="login-stay-toggle-text">مرا وارد نگه دار</span>
+                            </label>
+                            <button type="submit" class="auth-submit-button" data-auth-group="login"<?= $authMode === 'login' ? '' : ' disabled' ?>>ورود</button>
+                        </div>
                     </section>
                     <section class="auth-form-face auth-form-face-register" data-auth-panel="register" aria-hidden="<?= $authMode === 'register' ? 'false' : 'true' ?>">
-                        <input type="email" name="email" placeholder="ایمیل" autocomplete="email" required data-auth-group="register" data-auth-required="1" data-auth-sync="email" data-auth-autofocus="1" value="<?=htmlspecialchars($email)?>"<?= $authMode === 'register' ? '' : ' disabled' ?>>
-                        <input type="password" name="password" placeholder="رمز عبور" autocomplete="new-password" required data-auth-group="register" data-auth-required="1" data-auth-sync="password" value=""<?= $authMode === 'register' ? '' : ' disabled' ?>>
-                        <input type="text" name="name" placeholder="نام (اختیاری، برای نمایش بهتر در چت)" autocomplete="name" data-auth-group="register" data-auth-sync="name" value="<?=htmlspecialchars($name)?>"<?= $authMode === 'register' ? '' : ' disabled' ?>>
-                        <label class="login-stay-toggle auth-stay-toggle" for="stay-logged-in-register">
-                            <input id="stay-logged-in-register" type="checkbox" name="stay_logged_in" value="1" data-auth-group="register" data-auth-sync="stay_logged_in"<?= $stayLoggedIn ? ' checked' : '' ?><?= $authMode === 'register' ? '' : ' disabled' ?>>
-                            <span class="login-stay-toggle-track" aria-hidden="true">
-                                <span class="login-stay-toggle-thumb"></span>
-                            </span>
-                            <span class="login-stay-toggle-text">مرا وارد نگه دار</span>
-                        </label>
-                        <button type="submit" class="auth-submit-button auth-submit-button-register" data-auth-group="register"<?= $authMode === 'register' ? '' : ' disabled' ?>>ثبت‌نام</button>
+                        <div class="auth-form-face-inner">
+                            <input type="email" name="email" placeholder="ایمیل" autocomplete="email" required data-auth-group="register" data-auth-required="1" data-auth-sync="email" data-auth-autofocus="1" value="<?=htmlspecialchars($email)?>"<?= $authMode === 'register' ? '' : ' disabled' ?>>
+                            <input type="password" name="password" placeholder="رمز عبور" autocomplete="new-password" required data-auth-group="register" data-auth-required="1" data-auth-sync="password" value=""<?= $authMode === 'register' ? '' : ' disabled' ?>>
+                            <input type="text" name="name" placeholder="نام (اختیاری، برای نمایش بهتر در چت)" autocomplete="name" data-auth-group="register" data-auth-sync="name" value="<?=htmlspecialchars($name)?>"<?= $authMode === 'register' ? '' : ' disabled' ?>>
+                            <label class="login-stay-toggle auth-stay-toggle" for="stay-logged-in-register">
+                                <input id="stay-logged-in-register" type="checkbox" name="stay_logged_in" value="1" data-auth-group="register" data-auth-sync="stay_logged_in"<?= $stayLoggedIn ? ' checked' : '' ?><?= $authMode === 'register' ? '' : ' disabled' ?>>
+                                <span class="login-stay-toggle-track" aria-hidden="true">
+                                    <span class="login-stay-toggle-thumb"></span>
+                                </span>
+                                <span class="login-stay-toggle-text">مرا وارد نگه دار</span>
+                            </label>
+                            <button type="submit" class="auth-submit-button auth-submit-button-register" data-auth-group="register"<?= $authMode === 'register' ? '' : ' disabled' ?>>ثبت‌نام</button>
+                        </div>
                     </section>
                 </div>
             </div>
@@ -178,10 +185,11 @@ app_close_session_readonly();
             var authForm = document.getElementById('auth-form');
             var modeInput = document.getElementById('auth-mode-input');
             var authModeToggle = document.querySelector('.auth-mode-toggle');
+            var authFormStage = authForm ? authForm.querySelector('.auth-form-stage') : null;
             var toggleButtons = Array.prototype.slice.call(document.querySelectorAll('[data-auth-mode-target]'));
             var syncFields = Array.prototype.slice.call(document.querySelectorAll('[data-auth-sync]'));
 
-            if (!authForm || !modeInput || !authModeToggle || toggleButtons.length === 0) {
+            if (!authForm || !modeInput || !authModeToggle || !authFormStage || toggleButtons.length === 0) {
                 return;
             }
 
@@ -227,6 +235,8 @@ app_close_session_readonly();
                     field.required = isActive && isRequired;
                 });
 
+                updateAuthStageHeight(mode);
+
                 if (shouldFocus) {
                     var focusField = authForm.querySelector('[data-auth-group="' + mode + '"][data-auth-autofocus="1"]');
                     if (focusField) {
@@ -235,6 +245,22 @@ app_close_session_readonly();
                         }, 180);
                     }
                 }
+            }
+
+            function updateAuthStageHeight(mode) {
+                var activePanel = authForm.querySelector('[data-auth-panel="' + mode + '"]');
+                if (!activePanel) {
+                    return;
+                }
+
+                var activePanelInner = activePanel.querySelector('.auth-form-face-inner');
+                if (!activePanelInner) {
+                    return;
+                }
+
+                window.requestAnimationFrame(function() {
+                    authFormStage.style.height = activePanelInner.scrollHeight + 'px';
+                });
             }
 
             syncFields.forEach(function(field) {
@@ -251,6 +277,9 @@ app_close_session_readonly();
             });
 
             applyAuthMode(modeInput.value, false);
+            window.addEventListener('resize', function() {
+                updateAuthStageHeight(modeInput.value);
+            });
         });
     </script>
 </body>

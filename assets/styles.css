@@ -67,6 +67,21 @@ body.login-page {
     max-width: 440px;
 }
 
+.auth-brand {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 14px;
+}
+
+.auth-brand-logo {
+    width: 5rem;
+    height: 5rem;
+    display: block;
+    object-fit: contain;
+    border-radius: 1.25rem;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.26);
+}
+
 .auth-mode-toggle {
     position: relative;
     display: grid;
@@ -134,14 +149,14 @@ body.login-page {
 
 .auth-form-stage {
     position: relative;
-    min-height: 340px;
     perspective: 1600px;
+    transition: height 0.3s ease;
 }
 
 .auth-form-card {
     position: relative;
     width: 100%;
-    min-height: 340px;
+    height: 100%;
     transform-style: preserve-3d;
     transition: transform 0.72s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -153,10 +168,15 @@ body.login-page {
 .auth-form-face {
     position: absolute;
     inset: 0;
-    display: flex;
-    flex-direction: column;
+    width: 100%;
     backface-visibility: hidden;
     -webkit-backface-visibility: hidden;
+}
+
+.auth-form-face-inner {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
 }
 
 .auth-form-face-register {
@@ -326,11 +346,6 @@ body.login-page {
         max-width: 97vw;
         margin: 10px auto 24px auto;
         padding: 12px 3vw 10px 3vw;
-    }
-
-    .auth-form-stage,
-    .auth-form-card {
-        min-height: 17.5rem;
     }
 }
 
