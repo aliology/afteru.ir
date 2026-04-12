@@ -598,6 +598,9 @@ document.addEventListener('DOMContentLoaded', function() {
         try {
             var privateKeyBox = await window.ChatCrypto.preparePrivateKeyBoxForPassword(newPasswordField.value, currentPasswordField.value);
             hiddenBox.value = JSON.stringify(privateKeyBox);
+            if (typeof window.ChatCrypto.savePrivateKeyBoxLocally === 'function') {
+                window.ChatCrypto.savePrivateKeyBoxLocally(window.MY_EMAIL || '', privateKeyBox);
+            }
             if (window.CURRENT_USER_HAS_AUTH_HASH && typeof window.ChatCrypto.deriveAccountAuthHash === 'function') {
                 hiddenAuthHash.value = await window.ChatCrypto.deriveAccountAuthHash(currentPasswordField.value, window.MY_EMAIL || '');
                 currentPasswordField.removeAttribute('name');

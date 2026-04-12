@@ -4,6 +4,7 @@
     const PRIVATE_JWK_KEY = 'chat_unlocked_private_jwk';
     const PRIVATE_EMAIL_KEY = 'chat_unlocked_private_email';
     const PRIVATE_PERSISTED_STATE_KEY = 'chat_unlocked_private_state';
+    const PRIVATE_BOX_LOCAL_PREFIX = 'chat_private_key_box:';
     const PENDING_AUTH_KEY = 'chat_pending_auth';
     const PBKDF2_ITERATIONS = 210000;
     const PRIVATE_BOX_VERSION = 'pbkdf2-aes-gcm-v1';
@@ -362,6 +363,54 @@
         // survive browser restarts on disk.
         removeLocal(PRIVATE_PERSISTED_STATE_KEY);
         return null;
+    }
+
+    function privateKeyBoxStorageKey(email) {
+        const normalizedEmail = normalizeEmail(email);
+        return normalizedEmail ? (PRIVATE_BOX_LOCAL_PREFIX + normalizedEmail) : '';
+    }
+
+    function savePrivateKeyBoxLocally(email, box) {
+        const normalizedBox = validatePrivateKeyBoxShape(box);
+        const storageKey = privateKeyBoxStorageKey(email);
+        if (!storageKey || !normalizedBox) {
+            return;
+        }
+
+        try {
+            window.localStorage.setItem(storageKey, JSON.stringify(normalizedBox));
+        } catch (error) {
+            // Ignore storage failures and continue with the server copy.
+        }
+    }
+
+    function loadPrivateKeyBoxLocally(email) {
+        const storageKey = privateKeyBoxStorageKey(email);
+        if (!storageKey) {
+            return null;
+        }
+
+        try {
+            const raw = window.localStorage.getItem(storageKey);
+            if (!raw) {
+                return null;
+            }
+
+            const parsed = JSON.parse(raw);
+            const normalizedBox = validatePrivateKeyBoxShape(parsed);
+            if (!normalizedBox) {
+                window.localStorage.removeItem(storageKey);
+                return null;
+            }
+
+            return normalizedBox;
+        } catch (error) {
+            try {
+                window.localStorage.removeItem(storageKey);
+            } catch (storageError) {
+            }
+            return null;
+        }
     }
 
     function ensurePasswordPromptUi() {
@@ -760,6 +809,7 @@
         currentUser.publicKey = generated.publicJwk;
         currentUser.privateKeyBox = generated.privateKeyBox;
         currentUser.cryptoVersion = USER_CRYPTO_VERSION;
+        savePrivateKeyBoxLocally(email, generated.privateKeyBox);
         saveUnlockedPrivateJwk(email, generated.privateJwk);
 
         return {
@@ -802,8 +852,10 @@
 
             let privateJwk = loadUnlockedPrivateJwk(email);
             const storedPublicJwk = validatePublicJwkShape(currentUser.publicKey);
-            const storedPrivateKeyBox = validatePrivateKeyBoxShape(currentUser.privateKeyBox);
-            const hasAnyStoredKeyMaterial = !!(currentUser.publicKey || currentUser.privateKeyBox);
+            const localPrivateKeyBox = loadPrivateKeyBoxLocally(email);
+            const remotePrivateKeyBox = validatePrivateKeyBoxShape(currentUser.privateKeyBox);
+            const storedPrivateKeyBox = localPrivateKeyBox || remotePrivateKeyBox;
+            const hasAnyStoredKeyMaterial = !!(currentUser.publicKey || currentUser.privateKeyBox || localPrivateKeyBox);
 
             if (!hasAnyStoredKeyMaterial) {
                 setStatus('در حال ساخت کلیدهای رمزنگاری گفتگوها...');
@@ -816,6 +868,7 @@
                 currentUser.privateKeyBox = generated.privateKeyBox;
                 currentUser.cryptoVersion = USER_CRYPTO_VERSION;
                 privateJwk = generated.privateJwk;
+                savePrivateKeyBoxLocally(email, generated.privateKeyBox);
                 saveUnlockedPrivateJwk(email, privateJwk);
                 setStatus('رمزنگاری مرورگر برای این حساب فعال شد.', false);
 
@@ -830,6 +883,10 @@
 
             if (!storedPrivateKeyBox) {
                 throw new Error('کلید خصوصی ذخیره‌شده این حساب معتبر نیست. برای جلوگیری از از دست رفتن پیام‌های قبلی، بازسازی خودکار متوقف شد.');
+            }
+
+            if (remotePrivateKeyBox && !localPrivateKeyBox) {
+                savePrivateKeyBoxLocally(email, remotePrivateKeyBox);
             }
 
             if (!privateJwk) {
@@ -1177,6 +1234,7 @@
             return peerEmails.length > 0 && peerEmails.every((email) => !!validatePublicJwkShape(publicKeyMap[email]));
         },
         preparePrivateKeyBoxForPassword: preparePrivateKeyBoxForPassword,
+        savePrivateKeyBoxLocally: savePrivateKeyBoxLocally,
         cryptoUnavailableMessage: cryptoUnavailableMessage,
         setStatus: setStatus,
         supportsRequiredCrypto: supportsRequiredCrypto
