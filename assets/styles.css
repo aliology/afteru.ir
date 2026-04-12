@@ -1,6 +1,31 @@
+html {
+    font-size: 120%;
+}
+
+@font-face {
+    font-family: 'ParastooLocalized';
+    src:
+        local('Parastoo'),
+        url('../font_file.php?name=Parastoo.woff2') format('woff2'),
+        url('../font_file.php?name=Parastoo.woff') format('woff'),
+        url('../font_file.php?name=Parastoo.ttf') format('truetype');
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+    unicode-range:
+        U+0600-06FF,
+        U+0750-077F,
+        U+08A0-08FF,
+        U+FB50-FDFF,
+        U+FE70-FEFF,
+        U+200C,
+        U+200D,
+        U+061C;
+}
+
 body,
 html {
-    font-family: 'Vazirmatn', Tahoma, Arial, "Segoe UI", sans-serif !important;
+    font-family: 'ParastooLocalized', Arial, "Segoe UI", Tahoma, sans-serif !important;
     background: #f4f4f4;
     margin: 0;
     padding: 0;
@@ -472,7 +497,7 @@ input,
 button,
 a,
 li {
-    font-family: 'Vazirmatn', Tahoma, Arial, "Segoe UI", sans-serif !important;
+    font-family: 'ParastooLocalized', Arial, "Segoe UI", Tahoma, sans-serif !important;
     direction: rtl;
     box-sizing: border-box;
 }
@@ -843,7 +868,7 @@ body.home-page #particles-js {
 }
 
 .site-notice-summary-hint {
-    font-size: 0.8rem;
+    font-size: 1rem;
     font-weight: 600;
     color: rgba(255, 232, 232, 0.94);
     line-height: 1.2;
@@ -862,7 +887,7 @@ body.home-page #particles-js {
     border-radius: 999px;
     background: rgba(255, 255, 255, 0.12);
     border: 1px solid rgba(255, 255, 255, 0.18);
-    font-size: 0.77rem;
+    font-size: 0.9rem;
     color: #fff3f3;
     white-space: nowrap;
     flex: 0 0 auto;
@@ -1039,7 +1064,6 @@ body.home-page #particles-js {
 
 .site-notice-action-note {
     margin: 10px 0 0;
-    font-size: 0.84rem;
     line-height: 1.7;
     text-align: center;
     color: rgba(255, 245, 230, 0.92);

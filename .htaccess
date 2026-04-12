@@ -17,6 +17,10 @@ RewriteRule ^recent_chats\.php$ recent-chats [R=302,L]
 RewriteCond %{THE_REQUEST} \s/+(.*/)?(home|chat|settings|api)\.php(?:[\s?]|$) [NC]
 RewriteRule ^(home|chat|settings|api)\.php$ $1 [R=302,L]
 
+# Serve web fonts through PHP so they still work on hosts that don't expose
+# these asset extensions correctly.
+RewriteRule ^assets/font/([^/]+)$ font_file.php?name=$1 [L,QSA,NC]
+
 # Serve real files and directories as-is.
 RewriteCond %{REQUEST_FILENAME} -f [OR]
 RewriteCond %{REQUEST_FILENAME} -d
