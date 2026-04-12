@@ -6885,8 +6885,8 @@ function app_validate_message_payload($payload, $participants) {
     $version = (string) ($payload['version'] ?? '');
     $ciphertext = (string) ($payload['ciphertext'] ?? '');
     $iv = (string) ($payload['iv'] ?? '');
-    $keys = $payload['keys'] ?? null;
-    if ($version !== 'e2ee-v1' || !app_is_valid_base64($ciphertext, 40000) || !app_is_valid_base64($iv, 256) || !is_array($keys)) {
+    $keys = app_normalize_message_payload_keys($payload['keys'] ?? null);
+    if ($version !== 'e2ee-v1' || !app_is_valid_base64($ciphertext, 40000) || !app_is_valid_base64($iv, 256) || empty($keys)) {
         return null;
     }
 
@@ -6923,8 +6923,8 @@ function app_extract_message_for_reader($messageRow, $readerEmail, $threadType =
     $version = (string) ($messageRow['version'] ?? '');
     $ciphertext = (string) ($messageRow['ciphertext'] ?? '');
     $iv = (string) ($messageRow['iv'] ?? '');
-    $keys = $messageRow['keys'] ?? null;
-    if ($version !== 'e2ee-v1' || !app_is_valid_base64($ciphertext, 40000) || !app_is_valid_base64($iv, 256) || !is_array($keys)) {
+    $keys = app_normalize_message_payload_keys($messageRow['keys'] ?? null);
+    if ($version !== 'e2ee-v1' || !app_is_valid_base64($ciphertext, 40000) || !app_is_valid_base64($iv, 256) || empty($keys)) {
         return null;
     }
 
@@ -6935,6 +6935,14 @@ function app_extract_message_for_reader($messageRow, $readerEmail, $threadType =
 
     $wrapped = $keys[$readerEmail] ?? null;
     if (!app_is_valid_base64($wrapped, 12000)) {
+        if ((string) ($messageRow['msg'] ?? '') !== '') {
+            // Older rows may carry both a legacy server-encrypted body and an
+            // unnormalized or incomplete E2EE key map. Let the caller fall
+            // back to the legacy message instead of showing an unreadable
+            // placeholder.
+            return null;
+        }
+
         $fallbackText = 'این پیام برای حساب شما قابل خواندن نیست.';
         if ($threadType === 'group') {
             $fallbackText = 'این پیام قبل از اضافه شدن شما به گروه ارسال شده و برای حساب شما قابل خواندن نیست.';
@@ -6959,6 +6967,28 @@ function app_extract_message_for_reader($messageRow, $readerEmail, $threadType =
             $readerEmail => (string) $wrapped,
         ],
     ];
+}
+
+function app_normalize_message_payload_keys($keys) {
+    if (!is_array($keys)) {
+        return [];
+    }
+
+    $normalizedKeys = [];
+    foreach ($keys as $email => $wrapped) {
+        $normalizedEmail = normalize_email($email);
+        if ($normalizedEmail === '' || array_key_exists($normalizedEmail, $normalizedKeys)) {
+            continue;
+        }
+
+        if (!is_scalar($wrapped)) {
+            continue;
+        }
+
+        $normalizedKeys[$normalizedEmail] = (string) $wrapped;
+    }
+
+    return $normalizedKeys;
 }
 
 function app_find_message_row_by_id($messages, $messageId) {
