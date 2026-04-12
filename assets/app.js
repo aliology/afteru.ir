@@ -3432,8 +3432,13 @@ document.addEventListener('DOMContentLoaded', function() {
             return false;
         }
 
+        // Older iOS Safari versions can fail to parse Unicode property escapes
+        // and blank the whole chat page before any script runs.
         const nonEmojiContent = normalized
-            .replace(/[\p{White_Space}\p{Extended_Pictographic}\p{Emoji_Component}\uFE0F\u200D]/gu, '')
+            .replace(/\s+/g, '')
+            .replace(/[\u200D\uFE0F]/g, '')
+            .replace(/[\u2600-\u27BF]/g, '')
+            .replace(/[\uD83C-\uDBFF][\uDC00-\uDFFF]/g, '')
             .trim();
 
         return nonEmojiContent === '';

@@ -389,6 +389,7 @@ app_close_session_readonly();
     <link rel="preload" href="assets/app.js?v=<?=filemtime(__DIR__.'/assets/app.js')?>" as="script">
 </head>
 <body class="chat-page chat-<?=htmlspecialchars($chatType)?>">
+<?=app_render_page_loader('در حال بارگذاری گفتگو...')?>
 <div class="chat-container">
     <div class="top-bar chat-top-bar">
         <a href="<?=htmlspecialchars(app_url('home'))?>" class="chat-top-link">
@@ -830,6 +831,7 @@ window.CHAT_HEADER_TITLE = <?=json_encode($threadTitle, JSON_UNESCAPED_UNICODE |
 <script src="assets/site.js?v=<?=filemtime(__DIR__.'/assets/site.js')?>"></script>
 <script src="assets/crypto.js?v=<?=filemtime(__DIR__.'/assets/crypto.js')?>"></script>
 <script src="assets/app.js?v=<?=filemtime(__DIR__.'/assets/app.js')?>"></script>
+<?=app_render_page_loader_script()?>
 <?php if ($chatType === 'direct'): ?>
 <script nonce="<?=app_csp_nonce()?>">
 document.addEventListener('DOMContentLoaded', function() {

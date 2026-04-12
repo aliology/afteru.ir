@@ -115,6 +115,7 @@ app_close_session_readonly();
     <link rel="preload" href="assets/crypto.js?v=<?=filemtime(__DIR__.'/assets/crypto.js')?>" as="script">
 </head>
 <body class="flex items-center justify-center min-h-screen login-page">
+    <?=app_render_page_loader('در حال آماده‌سازی ورود...')?>
     <div id="particles-js"></div>
     <div class="login-box auth-login-box">
         <div class="auth-brand">
@@ -175,6 +176,7 @@ app_close_session_readonly();
     </div>
 
     <script src="assets/crypto.js?v=<?=filemtime(__DIR__.'/assets/crypto.js')?>"></script>
+    <?=app_render_page_loader_script()?>
     <script nonce="<?=app_csp_nonce()?>">
         var particlesNode = document.getElementById('particles-js');
         if (particlesNode) {

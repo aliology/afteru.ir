@@ -117,6 +117,7 @@ app_close_session_readonly();
     <link rel="preload" href="assets/crypto.js?v=<?=filemtime(__DIR__.'/assets/crypto.js')?>" as="script">
 </head>
 <body class="home-page<?= $isEmbeddedApp ? ' app-embedded' : '' ?>">
+<?=app_render_page_loader('در حال بارگذاری گفتگوها...')?>
 <div id="particles-js"></div>
 
 <div class="top-bar home-top-bar">
@@ -203,6 +204,7 @@ window.CURRENT_USER_CRYPTO = <?=json_encode([
 </script>
 <script src="assets/site.js?v=<?=filemtime(__DIR__.'/assets/site.js')?>"></script>
 <script src="assets/crypto.js?v=<?=filemtime(__DIR__.'/assets/crypto.js')?>"></script>
+<?=app_render_page_loader_script()?>
 <script nonce="<?=app_csp_nonce()?>">
 document.addEventListener('DOMContentLoaded', function() {
     const memberInput = document.getElementById('group-member-email');

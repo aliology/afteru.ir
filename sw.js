@@ -7,7 +7,7 @@ self.addEventListener('activate', function(event) {
 });
 
 // Bump version when caching strategy changes so stale entries are evicted.
-const STATIC_CACHE = 'afteru-static-v3';
+const STATIC_CACHE = 'afteru-static-v4';
 
 function isCacheableStaticRequest(url) {
     if (url.origin === self.location.origin) {

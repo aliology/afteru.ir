@@ -876,6 +876,29 @@ function app_render_pwa_head_tags() {
     return $cached;
 }
 
+function app_render_page_loader($message = 'در حال بارگذاری...') {
+    $label = trim((string) $message);
+    if ($label === '') {
+        $label = 'در حال بارگذاری...';
+    }
+
+    ob_start();
+    ?>
+    <div id="app-page-loader" class="app-page-loader" aria-live="polite" aria-label="<?=htmlspecialchars($label)?>">
+        <div class="app-page-loader-spinner" aria-hidden="true"></div>
+        <div class="app-page-loader-text"><?=htmlspecialchars($label)?></div>
+    </div>
+    <?php
+
+    return (string) ob_get_clean();
+}
+
+function app_render_page_loader_script() {
+    $nonce = app_csp_nonce();
+
+    return '<script nonce="' . htmlspecialchars($nonce) . '">(function(){function hideLoader(){var loader=document.getElementById("app-page-loader");if(!loader){return;}loader.classList.add("is-hidden");window.setTimeout(function(){if(loader&&loader.parentNode){loader.parentNode.removeChild(loader);}},260);}document.addEventListener("DOMContentLoaded",function(){window.setTimeout(hideLoader,80);});window.addEventListener("load",hideLoader,{once:true});window.addEventListener("pageshow",hideLoader);window.setTimeout(hideLoader,5000);})();</script>';
+}
+
 function app_flash_set($key, $message) {
     if ($key === '') {
         return;
