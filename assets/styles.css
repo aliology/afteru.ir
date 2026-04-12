@@ -4377,7 +4377,14 @@ body.chat-page::before {
 }
 
 .chat-page .chat-voice-audio-element {
-    display: none;
+    display: block;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    padding: 0;
+    opacity: 0;
+    overflow: hidden;
+    pointer-events: none;
 }
 
 .chat-page .chat-voice-controls {

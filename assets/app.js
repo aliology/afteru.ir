@@ -4834,11 +4834,21 @@ document.addEventListener('DOMContentLoaded', function() {
             if (audioNode.paused) {
                 playInFlight = true;
                 try {
-                    await ensureVoiceLoaded();
+                    const voiceUrl = String(message.voiceUrl || '');
+                    if (!voiceUrl) {
+                        throw new Error('بارگذاری پیام صوتی انجام نشد.');
+                    }
+
+                    if (!audioNode.src) {
+                        audioNode.src = voiceUrl;
+                    }
+                    audioNode.preload = 'auto';
+
                     try {
                         await audioNode.play();
                     } catch (initialPlayError) {
                         await ensureVoiceLoaded(true);
+                        audioNode.preload = 'auto';
                         await audioNode.play();
                     }
                 } catch (error) {
