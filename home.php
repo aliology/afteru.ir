@@ -195,6 +195,7 @@ window.API_URL = new URL(<?=json_encode(app_url('api'), JSON_UNESCAPED_UNICODE |
 window.GROUP_MEMBER_INITIAL = <?=json_encode(array_values($selectedGroupMembers), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
 window.GROUP_MEMBER_LABELS = <?=json_encode(array_intersect_key($emailMap, array_flip($selectedGroupMembers)), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
 window.MY_EMAIL = "<?=htmlspecialchars($myEmail)?>";
+window.CHAT_CRYPTO_AUTO_INIT = false;
 window.CURRENT_USER_CRYPTO = <?=json_encode([
     'email' => $myEmail,
     'cryptoVersion' => is_array($myUser) ? ($myUser['crypto_version'] ?? null) : null,
