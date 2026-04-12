@@ -113,22 +113,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'password') {
         $currentPassword = (string) ($_POST['current_password'] ?? '');
+        $currentAuthHash = app_normalize_client_auth_hash($_POST['current_auth_hash'] ?? '');
         $newPassword = (string) ($_POST['new_password'] ?? '');
         $confirmPassword = (string) ($_POST['confirm_password'] ?? '');
         $privateKeyBox = app_validate_private_key_box(app_json_decode_object($_POST['private_key_box'] ?? ''));
         $hasCryptoKeys = app_validate_private_key_box($myUser['private_key_box'] ?? null) !== null;
+        $hasValidCurrentSecret = false;
 
-        if ($currentPassword === '' || $newPassword === '' || $confirmPassword === '') {
+        if (($currentPassword === '' && $currentAuthHash === '') || $newPassword === '' || $confirmPassword === '') {
             $passwordError = 'لطفاً همه فیلدهای رمز عبور را تکمیل کنید.';
-        } elseif (!isset($myUser['password']) || !is_string($myUser['password']) || !password_verify($currentPassword, $myUser['password'])) {
-            $passwordError = 'رمز عبور فعلی اشتباه است.';
-        } elseif (($newPasswordValidationError = app_password_validation_error($newPassword)) !== '') {
-            $passwordError = str_replace('رمز عبور', 'رمز عبور جدید', $newPasswordValidationError);
-        } elseif ($newPassword !== $confirmPassword) {
-            $passwordError = 'تکرار رمز عبور جدید با آن مطابقت ندارد.';
-        } elseif ($hasCryptoKeys && $privateKeyBox === null) {
-            $passwordError = 'برای تغییر رمز عبور، کلید خصوصی باید با رمز جدید بازبسته شود. صفحه را دوباره تلاش کنید.';
         } else {
+            if ($currentAuthHash !== '' && app_verify_user_auth_hash($myUser, $currentAuthHash)) {
+                $hasValidCurrentSecret = true;
+            } elseif (isset($myUser['password']) && is_string($myUser['password']) && $currentPassword !== '' && password_verify($currentPassword, $myUser['password'])) {
+                $hasValidCurrentSecret = true;
+            }
+        }
+
+        if ($passwordError === '' && !$hasValidCurrentSecret) {
+            $passwordError = 'رمز عبور فعلی اشتباه است.';
+        } elseif ($passwordError === '' && ($newPasswordValidationError = app_password_validation_error($newPassword)) !== '') {
+            $passwordError = str_replace('رمز عبور', 'رمز عبور جدید', $newPasswordValidationError);
+        } elseif ($passwordError === '' && $newPassword !== $confirmPassword) {
+            $passwordError = 'تکرار رمز عبور جدید با آن مطابقت ندارد.';
+        } elseif ($passwordError === '' && $hasCryptoKeys && $privateKeyBox === null) {
+            $passwordError = 'برای تغییر رمز عبور، کلید خصوصی باید با رمز جدید بازبسته شود. صفحه را دوباره تلاش کنید.';
+        }
+
+        if ($passwordError === '') {
             try {
                 $nextAuthHashPassword = app_issue_auth_hash_for_password($newPassword, $myEmail);
                 $updatedUser = app_user_storage_update_user($myEmail, function ($user) use ($newPassword, $privateKeyBox, $hasCryptoKeys, $nextAuthHashPassword) {
@@ -157,15 +169,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'delete_account') {
         $deletePassword = (string) ($_POST['delete_password'] ?? '');
+        $deleteAuthHash = app_normalize_client_auth_hash($_POST['delete_auth_hash'] ?? '');
         $deleteConfirmed = (string) ($_POST['delete_confirm'] ?? '') === 'yes';
+        $hasValidDeleteSecret = false;
 
-        if ($deletePassword === '') {
+        if ($deletePassword === '' && $deleteAuthHash === '') {
             $deleteError = 'برای حذف حساب، رمز عبور خود را وارد کنید.';
         } elseif (!$deleteConfirmed) {
             $deleteError = 'برای حذف حساب باید تأیید نهایی انجام شود.';
-        } elseif (!isset($myUser['password']) || !is_string($myUser['password']) || !password_verify($deletePassword, $myUser['password'])) {
-            $deleteError = 'رمز عبور واردشده اشتباه است.';
         } else {
+            if ($deleteAuthHash !== '' && app_verify_user_auth_hash($myUser, $deleteAuthHash)) {
+                $hasValidDeleteSecret = true;
+            } elseif (isset($myUser['password']) && is_string($myUser['password']) && $deletePassword !== '' && password_verify($deletePassword, $myUser['password'])) {
+                $hasValidDeleteSecret = true;
+            }
+        }
+
+        if ($deleteError === '' && !$hasValidDeleteSecret) {
+            $deleteError = 'رمز عبور واردشده اشتباه است.';
+        }
+
+        if ($deleteError === '') {
             app_delete_account_fully($myEmail);
             destroy_session();
             app_start_session();
@@ -356,6 +380,7 @@ if ($canViewWebsiteStats) {
             <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
             <input type="hidden" name="action" value="password">
             <input type="hidden" name="private_key_box" id="private-key-box" value="">
+            <input type="hidden" name="current_auth_hash" id="current-auth-hash" value="">
             <label for="current-password">رمز عبور فعلی</label>
             <input id="current-password" type="password" name="current_password" autocomplete="current-password" required>
             <label for="new-password">رمز عبور جدید</label>
@@ -516,6 +541,7 @@ if ($canViewWebsiteStats) {
             <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
             <input type="hidden" name="action" value="delete_account">
             <input type="hidden" name="delete_confirm" id="delete-confirm-input" value="">
+            <input type="hidden" name="delete_auth_hash" id="delete-auth-hash" value="">
             <label for="delete-password">رمز عبور فعلی</label>
             <input id="delete-password" type="password" name="delete_password" autocomplete="current-password" required>
             <?php if ($deleteError !== ''): ?>
@@ -531,6 +557,7 @@ window.CSRF_TOKEN = "<?=htmlspecialchars(csrf_token())?>";
 window.API_URL = new URL(<?=json_encode(app_url('api'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>, window.location.origin).toString();
 window.MY_EMAIL = "<?=htmlspecialchars($myEmail)?>";
 window.CHAT_CRYPTO_AUTO_INIT = false;
+window.CURRENT_USER_HAS_AUTH_HASH = <?=json_encode(app_user_has_auth_hash($myUser))?>;
 window.SETTINGS_CAN_VIEW_USER_DIRECTORY = <?=json_encode($canViewUserDirectory)?>;
 window.CURRENT_USER_CRYPTO = <?=json_encode([
     'email' => $myEmail,
@@ -546,12 +573,13 @@ window.CURRENT_USER_CRYPTO = <?=json_encode([
 document.addEventListener('DOMContentLoaded', function() {
     var form = document.getElementById('password-form');
     var hiddenBox = document.getElementById('private-key-box');
+    var hiddenAuthHash = document.getElementById('current-auth-hash');
     var currentPasswordField = document.getElementById('current-password');
     var newPasswordField = document.getElementById('new-password');
     var errorNode = document.getElementById('password-error');
     var submitButton = document.getElementById('password-submit');
 
-    if (!form || !hiddenBox || !currentPasswordField || !newPasswordField || !window.ChatCrypto) {
+    if (!form || !hiddenBox || !hiddenAuthHash || !currentPasswordField || !newPasswordField || !window.ChatCrypto) {
         return;
     }
 
@@ -570,6 +598,11 @@ document.addEventListener('DOMContentLoaded', function() {
         try {
             var privateKeyBox = await window.ChatCrypto.preparePrivateKeyBoxForPassword(newPasswordField.value, currentPasswordField.value);
             hiddenBox.value = JSON.stringify(privateKeyBox);
+            if (window.CURRENT_USER_HAS_AUTH_HASH && typeof window.ChatCrypto.deriveAccountAuthHash === 'function') {
+                hiddenAuthHash.value = await window.ChatCrypto.deriveAccountAuthHash(currentPasswordField.value, window.MY_EMAIL || '');
+                currentPasswordField.removeAttribute('name');
+                currentPasswordField.required = false;
+            }
             form.submit();
         } catch (error) {
             if (errorNode) {
@@ -584,17 +617,38 @@ document.addEventListener('DOMContentLoaded', function() {
 document.addEventListener('DOMContentLoaded', function() {
     var deleteForm = document.getElementById('delete-account-form');
     var deleteConfirmInput = document.getElementById('delete-confirm-input');
+    var deleteAuthHashInput = document.getElementById('delete-auth-hash');
+    var deletePasswordField = document.getElementById('delete-password');
+    var deleteSubmitButton = document.getElementById('delete-account-submit');
 
-    if (!deleteForm || !deleteConfirmInput) {
+    if (!deleteForm || !deleteConfirmInput || !deleteAuthHashInput || !deletePasswordField || !deleteSubmitButton) {
         return;
     }
 
-    deleteForm.addEventListener('submit', function(event) {
+    deleteForm.addEventListener('submit', async function(event) {
         var confirmed = window.confirm('با حذف حساب، همه اطلاعات مرتبط با شما شامل گفتگوها، پیام‌ها، تصاویر، عضویت گروه‌ها و داده‌های رمزنگاری برای همیشه حذف می‌شود و قابل بازیابی نخواهد بود. آیا مطمئن هستید؟');
         if (!confirmed) {
             event.preventDefault();
             deleteConfirmInput.value = '';
             return;
+        }
+
+        if (window.CURRENT_USER_HAS_AUTH_HASH && typeof window.ChatCrypto.deriveAccountAuthHash === 'function') {
+            event.preventDefault();
+            deleteSubmitButton.disabled = true;
+            try {
+                deleteAuthHashInput.value = await window.ChatCrypto.deriveAccountAuthHash(deletePasswordField.value, window.MY_EMAIL || '');
+                deletePasswordField.removeAttribute('name');
+                deletePasswordField.required = false;
+                deleteConfirmInput.value = 'yes';
+                deleteForm.submit();
+                return;
+            } catch (error) {
+                deleteSubmitButton.disabled = false;
+                deleteConfirmInput.value = '';
+                window.alert(error && error.message ? error.message : 'آماده‌سازی حذف حساب انجام نشد.');
+                return;
+            }
         }
 
         deleteConfirmInput.value = 'yes';

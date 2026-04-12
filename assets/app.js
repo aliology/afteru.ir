@@ -311,6 +311,35 @@ document.addEventListener('DOMContentLoaded', function() {
         { emoji: '☀️', label: 'آفتاب' }
     ];
 
+    function directChatRequiresKeyReview() {
+        return !isGroupChat && window.CHAT_DIRECT_KEY_TRUST_REQUIRED === true;
+    }
+
+    function ensureDirectChatKeyTrustedForSend() {
+        if (!directChatRequiresKeyReview()) {
+            return true;
+        }
+
+        const fingerprint = String(window.CHAT_DIRECT_KEY_TRUST_FINGERPRINT || '').trim();
+        const fingerprintText = fingerprint ? (' اثر انگشت فعلی: ' + fingerprint) : '';
+        const warningMessage = 'کلید رمزنگاری این مخاطب تغییر کرده است. قبل از ارسال، هویت او را بررسی کنید و سپس روی دکمه اعتماد به کلید جدید بزنید.' + fingerprintText;
+        const bannerNode = document.getElementById('chat-security-banner');
+        const bannerAction = document.getElementById('chat-security-banner-action');
+
+        if (bannerNode) {
+            bannerNode.hidden = false;
+        }
+        if (bannerAction && typeof bannerAction.focus === 'function') {
+            bannerAction.focus();
+        }
+
+        showPageToast(warningMessage, 7000);
+        if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === 'function') {
+            window.ChatCrypto.setStatus(warningMessage, true);
+        }
+        return false;
+    }
+
     function buildFetchUrl(lastTime, beforeTime, limit) {
         const params = new URLSearchParams({
             action: 'fetch',
@@ -6989,6 +7018,12 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         isSubmittingMessage = true;
+        if (!ensureDirectChatKeyTrustedForSend()) {
+            isSubmittingMessage = false;
+            setComposerEnabled(true, chatReady ? 'پیام خود را بنویسید...' : 'در حال آماده‌سازی رمزنگاری...');
+            focusComposerInput();
+            return;
+        }
         msgInput.value = '';
         autoResize();
         setComposerEnabled(true, attachmentFileToSend ? 'در حال آماده‌سازی ارسال...' : 'در حال ارسال پیام...');

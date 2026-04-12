@@ -849,6 +849,9 @@ document.addEventListener('DOMContentLoaded', function() {
         return;
     }
 
+    window.CHAT_DIRECT_KEY_TRUST_REQUIRED = false;
+    window.CHAT_DIRECT_KEY_TRUST_FINGERPRINT = '';
+
     var trustStorageKey = 'chat_trusted_key_fingerprint:' + peerEmail;
 
     function readTrustedFingerprint() {
@@ -880,13 +883,19 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         if (trustedFingerprint === rawFingerprint) {
+            window.CHAT_DIRECT_KEY_TRUST_REQUIRED = false;
             return;
         }
 
+        window.CHAT_DIRECT_KEY_TRUST_REQUIRED = true;
+        window.CHAT_DIRECT_KEY_TRUST_FINGERPRINT = displayFingerprint;
         bannerTextNode.textContent = 'کلید رمزنگاری این مخاطب نسبت به آخرین باری که دیده بودید تغییر کرده است. قبل از ارسال اطلاعات حساس، هویت او را از یک راه مطمئن بررسی کنید. اثر انگشت جدید: ' + displayFingerprint;
         bannerNode.hidden = false;
+        bannerAction.textContent = 'اعتماد به کلید جدید';
         bannerAction.onclick = function() {
             writeTrustedFingerprint(rawFingerprint);
+            window.CHAT_DIRECT_KEY_TRUST_REQUIRED = false;
+            window.CHAT_DIRECT_KEY_TRUST_FINGERPRINT = displayFingerprint;
             bannerNode.hidden = true;
         };
     }).catch(function() {

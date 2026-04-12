@@ -1163,6 +1163,7 @@
     window.ChatCrypto = {
         clearSessionSecrets: clearSessionSecrets,
         decryptMessage: decryptMessage,
+        deriveAccountAuthHash: deriveAuthHash,
         encryptMessageFor: encryptMessageFor,
         encryptMessageForMany: encryptMessageForMany,
         ensureCurrentUserReady: ensureCurrentUserReady,
