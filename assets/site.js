@@ -412,20 +412,24 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function registerWhenNeeded() {
         if (
-            window.SiteNotifications
-            && typeof window.SiteNotifications.ensureServiceWorkerRegistration === 'function'
-            && window.SiteNotifications.permission() === 'granted'
+            !window.SiteNotifications
+            || typeof window.SiteNotifications.ensureServiceWorkerRegistration !== 'function'
         ) {
-            window.SiteNotifications.ensureServiceWorkerRegistration().then(function() {
-                if (
-                    window.API_URL
-                    && window.SiteNotifications
-                    && typeof window.SiteNotifications.ensurePushSubscription === 'function'
-                ) {
-                    window.SiteNotifications.ensurePushSubscription(window.API_URL).catch(function() {});
-                }
-            });
+            return;
         }
+
+        window.SiteNotifications.ensureServiceWorkerRegistration().then(function() {
+            if (
+                !window.API_URL
+                || !window.SiteNotifications
+                || typeof window.SiteNotifications.ensurePushSubscription !== 'function'
+                || window.SiteNotifications.permission() !== 'granted'
+            ) {
+                return;
+            }
+
+            window.SiteNotifications.ensurePushSubscription(window.API_URL).catch(function() {});
+        });
     }
 
     if (document.readyState === 'complete') {

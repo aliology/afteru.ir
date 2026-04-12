@@ -28,6 +28,7 @@
     let pendingPasswordCache = null;
     let pendingPasswordTimer = null;
     let passwordPromptPromise = null;
+    let deferredAutoInitQueued = false;
 
     function normalizeEmail(value) {
         return String(value || '').trim().toLowerCase();
@@ -890,6 +891,38 @@
         return readyPromise;
     }
 
+    function queueDeferredAutoInit() {
+        if (deferredAutoInitQueued) {
+            return;
+        }
+
+        deferredAutoInitQueued = true;
+
+        function runInit() {
+            const start = function() {
+                ensureCurrentUserReady().catch(() => {
+                    // The page-specific scripts handle the surfaced error state.
+                });
+            };
+
+            if (typeof window.requestIdleCallback === 'function') {
+                window.requestIdleCallback(start, { timeout: 1800 });
+                return;
+            }
+
+            window.setTimeout(start, 180);
+        }
+
+        if (document.readyState === 'complete') {
+            window.setTimeout(runInit, 240);
+            return;
+        }
+
+        window.addEventListener('load', function() {
+            window.setTimeout(runInit, 240);
+        }, { once: true });
+    }
+
     async function encryptMessageFor(otherEmail, otherPublicJwk, plaintext) {
         return encryptMessageForMany({
             [normalizeEmail(otherEmail)]: otherPublicJwk
@@ -1034,9 +1067,16 @@
         }
 
         if (window.CHAT_CRYPTO_AUTO_INIT !== false && window.CURRENT_USER_CRYPTO && window.CURRENT_USER_CRYPTO.email) {
-            ensureCurrentUserReady().catch(() => {
-                // The page-specific scripts handle the surfaced error state.
-            });
+            const body = document.body;
+            const isChatPage = !!(body && body.classList && body.classList.contains('chat-page'));
+
+            if (isChatPage) {
+                ensureCurrentUserReady().catch(() => {
+                    // The page-specific scripts handle the surfaced error state.
+                });
+            } else {
+                queueDeferredAutoInit();
+            }
         }
     });
 

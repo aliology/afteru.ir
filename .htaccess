@@ -2,6 +2,20 @@ RewriteEngine On
 
 AddType application/manifest+json .webmanifest
 
+<IfModule mod_headers.c>
+    <FilesMatch "^(sw\.js)$">
+        Header set Cache-Control "no-cache, no-store, must-revalidate"
+    </FilesMatch>
+
+    <FilesMatch "^(manifest\.webmanifest)$">
+        Header set Cache-Control "public, max-age=3600"
+    </FilesMatch>
+
+    <FilesMatch "^(?!sw\.js$).+\.(?:css|js|png|woff2?|woff|ttf)$">
+        Header set Cache-Control "public, max-age=31536000, immutable"
+    </FilesMatch>
+</IfModule>
+
 # Force HTTPS for all normal requests so WebCrypto stays available.
 RewriteCond %{HTTPS} !=on
 RewriteCond %{HTTP:X-Forwarded-Proto} !https [NC]

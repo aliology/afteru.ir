@@ -7,7 +7,7 @@ self.addEventListener('activate', function(event) {
 });
 
 // Bump version when caching strategy changes so stale entries are evicted.
-const STATIC_CACHE = 'afteru-static-v4';
+const STATIC_CACHE = 'afteru-static-v5';
 
 function isCacheableStaticRequest(url) {
     if (url.origin === self.location.origin) {
@@ -15,13 +15,22 @@ function isCacheableStaticRequest(url) {
             return false;
         }
 
-        // styles.css is intentionally never cached — the app always fetches it
-        // fresh so non-tech users automatically see UI updates without clearing cache.
-        if (url.pathname === '/assets/styles.css') {
+        if (url.pathname === '/sw.js') {
             return false;
         }
 
-        return url.pathname.startsWith('/assets/') || url.pathname === '/icon.png';
+        if (
+            url.pathname === '/manifest.webmanifest'
+            || url.pathname === '/icon.png'
+            || url.pathname === '/icon-192.png'
+            || url.pathname === '/icon-512.png'
+            || url.pathname === '/apple-touch-icon.png'
+            || url.pathname === '/font_file.php'
+        ) {
+            return true;
+        }
+
+        return url.pathname.startsWith('/assets/');
     }
 
     if (url.hostname === 'fonts.googleapis.com' && url.pathname === '/css2') {

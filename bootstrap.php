@@ -825,6 +825,31 @@ function app_render_site_notice($updatedDate = '', $latestAppUpdateDate = '', $a
     return (string) ob_get_clean();
 }
 
+function app_render_critical_startup_style() {
+    static $cached = null;
+    if ($cached !== null) {
+        return $cached;
+    }
+
+    $cached = <<<'HTML'
+<style>
+html,body{margin:0;padding:0;min-height:100%;background:#f4f4f4}
+html.login-page,body.login-page{background:linear-gradient(135deg,#6b21a8,#9333ea,#a855f7)}
+html.home-page,body.home-page,html.chat-page,body.chat-page{background:linear-gradient(180deg,#0d1722 0%,#13202d 50%,#172635 100%)}
+#app-page-loader.app-page-loader{position:fixed;inset:0;z-index:5000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;box-sizing:border-box;background:linear-gradient(180deg,rgba(244,244,244,.98),rgba(238,242,247,.96));color:#17324f;text-align:center;opacity:1;visibility:visible;transition:opacity .22s ease,visibility .22s ease}
+.login-page #app-page-loader.app-page-loader{background:linear-gradient(135deg,rgba(107,33,168,.96),rgba(147,51,234,.94),rgba(168,85,247,.92));color:#fff}
+.home-page #app-page-loader.app-page-loader,.chat-page #app-page-loader.app-page-loader{background:radial-gradient(circle at top left,rgba(71,111,156,.22),transparent 28%),radial-gradient(circle at top right,rgba(48,85,128,.16),transparent 30%),linear-gradient(180deg,rgba(13,23,34,.98) 0%,rgba(19,32,45,.97) 50%,rgba(23,38,53,.96) 100%);color:#f7f1e6}
+#app-page-loader.app-page-loader.is-hidden{opacity:0;visibility:hidden;pointer-events:none}
+#app-page-loader .app-page-loader-spinner{width:3rem;height:3rem;border-radius:50%;border:3px solid rgba(23,50,79,.14);border-top-color:#2563eb;animation:app-page-loader-spin .85s linear infinite}
+.login-page #app-page-loader .app-page-loader-spinner,.home-page #app-page-loader .app-page-loader-spinner,.chat-page #app-page-loader .app-page-loader-spinner{border-color:rgba(255,255,255,.18);border-top-color:#fff}
+#app-page-loader .app-page-loader-text{font-size:.95rem;font-weight:700;line-height:1.6}
+@keyframes app-page-loader-spin{to{transform:rotate(360deg)}}
+</style>
+HTML;
+
+    return $cached;
+}
+
 function app_render_pwa_head_tags() {
     static $cached = null;
     if ($cached !== null) {
@@ -874,6 +899,7 @@ function app_render_pwa_head_tags() {
         '<link rel="manifest" href="' . htmlspecialchars($manifestUrl) . '">',
         '<link rel="icon" href="' . htmlspecialchars($iconUrl) . '">',
         '<link rel="apple-touch-icon" sizes="180x180" href="' . htmlspecialchars($appleTouchIconUrl) . '">',
+        app_render_critical_startup_style(),
     ]);
 
     return $cached;
@@ -899,7 +925,7 @@ function app_render_page_loader($message = 'در حال بارگذاری...') {
 function app_render_page_loader_script() {
     $nonce = app_csp_nonce();
 
-    return '<script nonce="' . htmlspecialchars($nonce) . '">(function(){function hideLoader(){var loader=document.getElementById("app-page-loader");if(!loader){return;}loader.classList.add("is-hidden");window.setTimeout(function(){if(loader&&loader.parentNode){loader.parentNode.removeChild(loader);}},260);}document.addEventListener("DOMContentLoaded",function(){window.setTimeout(hideLoader,80);});window.addEventListener("load",hideLoader,{once:true});window.addEventListener("pageshow",hideLoader);window.setTimeout(hideLoader,5000);})();</script>';
+    return '<script nonce="' . htmlspecialchars($nonce) . '">(function(){var startedAt=Date.now();var queued=false;var hidden=false;function finishHide(){var loader=document.getElementById("app-page-loader");if(!loader){return;}loader.classList.add("is-hidden");window.setTimeout(function(){if(loader&&loader.parentNode){loader.parentNode.removeChild(loader);}},260);}function hideLoader(){if(hidden){return;}hidden=true;var remaining=Math.max(0,280-(Date.now()-startedAt));window.setTimeout(finishHide,remaining);}function queueHide(){if(queued||hidden){return;}queued=true;var raf=window.requestAnimationFrame||function(cb){return window.setTimeout(cb,16);};raf(function(){raf(hideLoader);});}document.addEventListener("DOMContentLoaded",function(){window.setTimeout(queueHide,140);});window.addEventListener("load",queueHide,{once:true});window.addEventListener("pageshow",queueHide);window.setTimeout(queueHide,7000);})();</script>';
 }
 
 function app_flash_set($key, $message) {
