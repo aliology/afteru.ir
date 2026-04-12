@@ -1129,6 +1129,7 @@ if ($action === 'verify_password') {
     verify_csrf_or_abort($_POST['csrf_token'] ?? '');
 
     $password = (string) ($_POST['password'] ?? '');
+    $authHash = app_normalize_client_auth_hash($_POST['auth_hash'] ?? '');
     $verifyBucket = normalize_email($myEmail) . '|' . client_ip_address();
     $user = app_user_record($myEmail);
     if (!is_array($user) || !isset($user['password']) || !is_string($user['password'])) {
@@ -1141,14 +1142,37 @@ if ($action === 'verify_password') {
         exit('RATE_LIMIT');
     }
 
-    if ($password === '' || !password_verify($password, $user['password'])) {
-        rate_limit_record_failure('verify-password', $verifyBucket, APP_LOGIN_ATTEMPT_WINDOW);
-        http_response_code(403);
-        exit('PASSWORD');
+    if ($authHash !== '' && app_verify_user_auth_hash($user, $authHash)) {
+        rate_limit_clear('verify-password', $verifyBucket);
+        exit('OK');
     }
 
-    rate_limit_clear('verify-password', $verifyBucket);
-    exit('OK');
+    if ($authHash !== '' && $password === '' && !app_user_has_auth_hash($user)) {
+        http_response_code(428);
+        exit('AUTH_HASH_REQUIRED');
+    }
+
+    if ($password !== '' && password_verify($password, $user['password'])) {
+        if (!app_user_has_auth_hash($user)) {
+            $hashedAuthValue = app_issue_auth_hash_for_password($password, $myEmail);
+            if ($hashedAuthValue !== '') {
+                try {
+                    app_user_storage_update_user($myEmail, function ($storedUser) use ($hashedAuthValue) {
+                        $storedUser['auth_hash'] = $hashedAuthValue;
+                        return $storedUser;
+                    });
+                } catch (Throwable $error) {
+                }
+            }
+        }
+
+        rate_limit_clear('verify-password', $verifyBucket);
+        exit('OK');
+    }
+
+    rate_limit_record_failure('verify-password', $verifyBucket, APP_LOGIN_ATTEMPT_WINDOW);
+    http_response_code(403);
+    exit('PASSWORD');
 }
 
 if ($action === 'push_subscribe') {

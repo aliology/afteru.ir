@@ -21,9 +21,6 @@
     const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
     const MIN_PBKDF2_ITERATIONS = 100000;
     const MAX_PBKDF2_ITERATIONS = 1000000;
-    const PENDING_PASSWORD_TTL_MS = 120000;
-    const PRIVATE_JWK_PERSIST_TTL_MS = 12 * 60 * 60 * 1000;
-
     let readyPromise = null;
     let pendingPasswordCache = null;
     let pendingPasswordTimer = null;
@@ -304,12 +301,6 @@
             password: String(password)
         };
 
-        writeSession(PENDING_AUTH_KEY, JSON.stringify({
-            email: normalizeEmail(email),
-            password: String(password),
-            expiresAt: Date.now() + PENDING_PASSWORD_TTL_MS
-        }));
-
         if (pendingPasswordTimer) {
             window.clearTimeout(pendingPasswordTimer);
         }
@@ -329,31 +320,9 @@
                     window.clearTimeout(pendingPasswordTimer);
                     pendingPasswordTimer = null;
                 }
-                removeSession(PENDING_AUTH_KEY);
                 return password;
             }
         }
-
-        const raw = readSession(PENDING_AUTH_KEY);
-        if (!raw) {
-            return '';
-        }
-
-        try {
-            const parsed = JSON.parse(raw);
-            const expiresAt = Math.max(0, Number(parsed && parsed.expiresAt || 0));
-            if (
-                normalizeEmail(parsed && parsed.email) === normalizeEmail(email)
-                && typeof (parsed && parsed.password) === 'string'
-                && expiresAt > Date.now()
-            ) {
-                removeSession(PENDING_AUTH_KEY);
-                return parsed.password;
-            }
-        } catch (error) {
-        }
-
-        removeSession(PENDING_AUTH_KEY);
 
         return '';
     }
@@ -367,11 +336,6 @@
         const normalizedEmail = normalizeEmail(email);
         writeSession(PRIVATE_EMAIL_KEY, normalizedEmail);
         writeSession(PRIVATE_JWK_KEY, JSON.stringify(normalizedJwk));
-        writeLocal(PRIVATE_PERSISTED_STATE_KEY, JSON.stringify({
-            email: normalizedEmail,
-            jwk: normalizedJwk,
-            expiresAt: Date.now() + PRIVATE_JWK_PERSIST_TTL_MS
-        }));
     }
 
     function loadUnlockedPrivateJwk(email) {
@@ -393,31 +357,11 @@
             }
         }
 
-        try {
-            const rawPersisted = readLocal(PRIVATE_PERSISTED_STATE_KEY);
-            if (!rawPersisted) {
-                return null;
-            }
-
-            const persisted = JSON.parse(rawPersisted);
-            const expiresAt = Math.max(0, Number(persisted && persisted.expiresAt || 0));
-            const persistedJwk = persisted && persisted.jwk;
-            if (
-                normalizeEmail(persisted && persisted.email) !== normalizedEmail
-                || expiresAt <= Date.now()
-                || !validatePrivateJwkShape(persistedJwk)
-            ) {
-                removeLocal(PRIVATE_PERSISTED_STATE_KEY);
-                return null;
-            }
-
-            writeSession(PRIVATE_EMAIL_KEY, normalizedEmail);
-            writeSession(PRIVATE_JWK_KEY, JSON.stringify(persistedJwk));
-            return persistedJwk;
-        } catch (error) {
-            removeLocal(PRIVATE_PERSISTED_STATE_KEY);
-            return null;
-        }
+        // Legacy cleanup: older builds persisted the unlocked private key in
+        // localStorage. Remove any leftover copy so the decrypted key does not
+        // survive browser restarts on disk.
+        removeLocal(PRIVATE_PERSISTED_STATE_KEY);
+        return null;
     }
 
     function ensurePasswordPromptUi() {
@@ -591,6 +535,34 @@
         );
     }
 
+    async function deriveAuthHash(password, email) {
+        const normalizedEmail = normalizeEmail(email);
+        if (!password || !normalizedEmail) {
+            throw new Error('اطلاعات ورود کامل نیست.');
+        }
+
+        const baseKey = await window.crypto.subtle.importKey(
+            'raw',
+            textEncoder.encode(String(password)),
+            'PBKDF2',
+            false,
+            ['deriveBits']
+        );
+
+        const rawHash = new Uint8Array(await window.crypto.subtle.deriveBits(
+            {
+                name: 'PBKDF2',
+                salt: textEncoder.encode('afteru-auth-v1:' + normalizedEmail),
+                iterations: PBKDF2_ITERATIONS,
+                hash: 'SHA-256'
+            },
+            baseKey,
+            256
+        ));
+
+        return bytesToBase64(rawHash);
+    }
+
     async function importPublicKey(jwk) {
         const normalizedJwk = validatePublicJwkShape(jwk);
         if (!normalizedJwk) {
@@ -732,14 +704,28 @@
     }
 
     async function verifyAccountPassword(password) {
-        const response = await window.fetch('api', {
+        const email = normalizeEmail(window.CURRENT_USER_CRYPTO && window.CURRENT_USER_CRYPTO.email);
+        const authHash = await deriveAuthHash(password, email);
+
+        let response = await window.fetch('api', {
             method: 'POST',
             body: new URLSearchParams({
                 action: 'verify_password',
                 csrf_token: window.CSRF_TOKEN || '',
-                password: String(password || '')
+                auth_hash: authHash
             })
         });
+
+        if (response.status === 428) {
+            response = await window.fetch('api', {
+                method: 'POST',
+                body: new URLSearchParams({
+                    action: 'verify_password',
+                    csrf_token: window.CSRF_TOKEN || '',
+                    password: String(password || '')
+                })
+            });
+        }
 
         return response.ok;
     }
@@ -1048,13 +1034,107 @@
     document.addEventListener('DOMContentLoaded', () => {
         const authForm = document.getElementById('auth-form');
         if (authForm) {
-            authForm.addEventListener('submit', () => {
+            authForm.addEventListener('submit', async (event) => {
+                if (authForm.dataset.authSubmitting === '1') {
+                    return;
+                }
+
                 const emailField = authForm.querySelector('input[name="email"]:not(:disabled)');
                 const passwordField = authForm.querySelector('input[name="password"]:not(:disabled)');
                 const submitButton = authForm.querySelector('button[type="submit"]:not(:disabled)');
+                const csrfField = authForm.querySelector('input[name="csrf_token"]');
+                const authModeField = authForm.querySelector('input[name="auth_mode"]');
+                const nameField = authForm.querySelector('input[name="name"]:not(:disabled)');
+                const stayLoggedInField = authForm.querySelector('input[name="stay_logged_in"]:not(:disabled)');
                 savePendingPassword(emailField ? emailField.value : '', passwordField ? passwordField.value : '');
                 if (submitButton) {
                     submitButton.disabled = true;
+                }
+
+                if (
+                    !authModeField
+                    || authModeField.value !== 'login'
+                    || !emailField
+                    || !passwordField
+                    || !csrfField
+                    || !window.fetch
+                    || !window.crypto
+                    || !window.crypto.subtle
+                ) {
+                    return;
+                }
+
+                event.preventDefault();
+
+                function ensureErrorNode() {
+                    let errorNode = document.getElementById('auth-error');
+                    if (errorNode) {
+                        return errorNode;
+                    }
+
+                    errorNode = document.createElement('div');
+                    errorNode.id = 'auth-error';
+                    errorNode.className = 'error';
+                    authForm.parentNode.insertBefore(errorNode, authForm);
+                    return errorNode;
+                }
+
+                function showAuthError(message) {
+                    const errorNode = ensureErrorNode();
+                    errorNode.textContent = String(message || 'ورود انجام نشد.');
+                }
+
+                try {
+                    const authHash = await deriveAuthHash(passwordField.value, emailField.value);
+                    const body = new URLSearchParams();
+                    body.set('csrf_token', csrfField.value || '');
+                    body.set('auth_mode', 'login');
+                    body.set('email', emailField.value || '');
+                    body.set('auth_hash', authHash);
+                    body.set('response_format', 'json');
+                    if (nameField) {
+                        body.set('name', nameField.value || '');
+                    }
+                    if (stayLoggedInField && stayLoggedInField.checked) {
+                        body.set('stay_logged_in', '1');
+                    }
+
+                    const response = await window.fetch(window.location.href, {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: {
+                            'Accept': 'application/json'
+                        },
+                        body: body
+                    });
+
+                    let payload = null;
+                    try {
+                        payload = await response.json();
+                    } catch (error) {
+                        payload = null;
+                    }
+
+                    if (response.ok && payload && payload.ok === true && payload.redirect_url) {
+                        window.location.href = String(payload.redirect_url);
+                        return;
+                    }
+
+                    if (response.status === 428 && payload && payload.legacy_required === true) {
+                        authForm.dataset.authSubmitting = '1';
+                        authForm.submit();
+                        return;
+                    }
+
+                    showAuthError(payload && payload.error ? payload.error : 'ورود انجام نشد. لطفاً دوباره تلاش کنید.');
+                } catch (error) {
+                    authForm.dataset.authSubmitting = '1';
+                    authForm.submit();
+                    return;
+                }
+
+                if (submitButton) {
+                    submitButton.disabled = false;
                 }
             });
         }

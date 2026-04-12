@@ -436,6 +436,12 @@ function app_user_storage_auth_row_to_user($row) {
         $user['name'] = $name;
     }
 
+    $extra = app_user_storage_decode_json_field($row['extra_json'] ?? '');
+    $authHash = trim((string) (is_array($extra) ? ($extra['auth_hash'] ?? '') : ''));
+    if ($authHash !== '') {
+        $user['auth_hash'] = $authHash;
+    }
+
     return $user;
 }
 
@@ -538,7 +544,7 @@ function app_user_storage_db_get_auth_user_by_email($email) {
 
     $table = app_user_storage_db_table();
     $statement = app_user_storage_db_pdo()->prepare(
-        "SELECT email, password_hash, name
+        "SELECT email, password_hash, name, extra_json
          FROM `{$table}`
          WHERE email = :email
          LIMIT 1"
@@ -908,6 +914,10 @@ function app_user_storage_get_auth_user_by_email($email) {
                 'password' => (string) ($user['password'] ?? ''),
                 'name' => normalize_name($user['name'] ?? ''),
             ];
+            $authHash = trim((string) ($user['auth_hash'] ?? ''));
+            if ($authHash !== '') {
+                $user['auth_hash'] = $authHash;
+            }
         }
         $cache[$cacheKey] = is_array($user) && $user['password'] !== '' ? $user : null;
         return $cache[$cacheKey];
@@ -924,6 +934,10 @@ function app_user_storage_get_auth_user_by_email($email) {
                     'password' => (string) ($fallback['password'] ?? ''),
                     'name' => normalize_name($fallback['name'] ?? ''),
                 ];
+                $authHash = trim((string) ($fallback['auth_hash'] ?? ''));
+                if ($authHash !== '') {
+                    $fallback['auth_hash'] = $authHash;
+                }
             }
             $cache[$cacheKey] = is_array($fallback) && $fallback['password'] !== '' ? $fallback : null;
             return $cache[$cacheKey];
@@ -944,6 +958,10 @@ function app_user_storage_get_auth_user_by_email($email) {
             'password' => (string) ($fallback['password'] ?? ''),
             'name' => normalize_name($fallback['name'] ?? ''),
         ];
+        $authHash = trim((string) ($fallback['auth_hash'] ?? ''));
+        if ($authHash !== '') {
+            $fallback['auth_hash'] = $authHash;
+        }
     }
     $cache[$cacheKey] = is_array($fallback) && $fallback['password'] !== '' ? $fallback : null;
     return $cache[$cacheKey];

@@ -328,6 +328,72 @@ function app_password_validation_error($password) {
     return '';
 }
 
+function app_auth_hash_salt_for_email($email) {
+    return 'afteru-auth-v1:' . normalize_email($email);
+}
+
+function app_normalize_client_auth_hash($value) {
+    $value = trim((string) $value);
+    if ($value === '' || !app_is_valid_base64($value, 128)) {
+        return '';
+    }
+
+    $decoded = base64_decode($value, true);
+    if (!is_string($decoded) || strlen($decoded) !== 32) {
+        return '';
+    }
+
+    return $value;
+}
+
+function app_derive_client_auth_hash($password, $email) {
+    $password = (string) $password;
+    $email = normalize_email($email);
+    if ($password === '' || $email === '') {
+        return '';
+    }
+
+    $raw = hash_pbkdf2('sha256', $password, app_auth_hash_salt_for_email($email), 210000, 32, true);
+    return is_string($raw) && strlen($raw) === 32 ? base64_encode($raw) : '';
+}
+
+function app_user_auth_hash_value($user) {
+    if (!is_array($user)) {
+        return '';
+    }
+
+    $value = trim((string) ($user['auth_hash'] ?? ''));
+    return $value !== '' ? $value : '';
+}
+
+function app_user_has_auth_hash($user) {
+    return app_user_auth_hash_value($user) !== '';
+}
+
+function app_verify_user_auth_hash($user, $authHash) {
+    $storedHash = app_user_auth_hash_value($user);
+    $authHash = app_normalize_client_auth_hash($authHash);
+    if ($storedHash === '' || $authHash === '') {
+        return false;
+    }
+
+    return password_verify($authHash, $storedHash);
+}
+
+function app_hash_client_auth_hash($authHash) {
+    $authHash = app_normalize_client_auth_hash($authHash);
+    if ($authHash === '') {
+        return '';
+    }
+
+    return app_hash_password($authHash);
+}
+
+function app_issue_auth_hash_for_password($password, $email) {
+    $authHash = app_derive_client_auth_hash($password, $email);
+    return $authHash === '' ? '' : app_hash_client_auth_hash($authHash);
+}
+
 function app_webrtc_default_ice_servers() {
     return [
         [
@@ -664,10 +730,10 @@ function app_restore_persistent_login() {
     return $email;
 }
 
-function app_complete_login($email, $rememberLogin = false, $route = 'home', $params = []) {
+function app_establish_authenticated_session($email, $rememberLogin = false) {
     $email = normalize_email($email);
     if ($email === '') {
-        return;
+        return false;
     }
 
     if (session_status() !== PHP_SESSION_ACTIVE) {
@@ -683,6 +749,14 @@ function app_complete_login($email, $rememberLogin = false, $route = 'home', $pa
         app_issue_persistent_login($email, APP_REMEMBER_LOGIN_LIFETIME, 'remember');
     } else {
         app_issue_persistent_login($email, APP_LOGIN_BRIDGE_LIFETIME, 'bridge');
+    }
+
+    return true;
+}
+
+function app_complete_login($email, $rememberLogin = false, $route = 'home', $params = []) {
+    if (!app_establish_authenticated_session($email, $rememberLogin)) {
+        return;
     }
 
     session_write_close();

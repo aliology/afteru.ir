@@ -130,8 +130,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $passwordError = 'برای تغییر رمز عبور، کلید خصوصی باید با رمز جدید بازبسته شود. صفحه را دوباره تلاش کنید.';
         } else {
             try {
-                $updatedUser = app_user_storage_update_user($myEmail, function ($user) use ($newPassword, $privateKeyBox, $hasCryptoKeys) {
+                $nextAuthHashPassword = app_issue_auth_hash_for_password($newPassword, $myEmail);
+                $updatedUser = app_user_storage_update_user($myEmail, function ($user) use ($newPassword, $privateKeyBox, $hasCryptoKeys, $nextAuthHashPassword) {
                     $user['password'] = app_hash_password($newPassword);
+                    if ($nextAuthHashPassword !== '') {
+                        $user['auth_hash'] = $nextAuthHashPassword;
+                    }
                     if ($hasCryptoKeys && $privateKeyBox !== null) {
                         $user['private_key_box'] = $privateKeyBox;
                     }

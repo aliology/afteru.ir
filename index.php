@@ -3,6 +3,13 @@ require_once __DIR__ . '/bootstrap.php';
 
 app_bootstrap_session();
 
+function app_index_send_auth_response($payload, $statusCode = 200) {
+    app_send_json_headers();
+    http_response_code((int) $statusCode);
+    echo json_encode(is_array($payload) ? $payload : [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
 $error = '';
 $notice = app_flash_pull('login_notice', '');
 $name = '';
@@ -10,7 +17,42 @@ $email = '';
 $stayLoggedIn = false;
 $authMode = 'login';
 $showAppDownload = !app_is_embedded_app_request() && !app_is_ios_request();
+$wantsJsonAuthResponse = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'POST'
+    && strtolower(trim((string) ($_POST['response_format'] ?? ''))) === 'json';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $respondAuthError = function ($message, $statusCode = 422, $legacyRequired = false) use (&$error, $wantsJsonAuthResponse) {
+        if ($wantsJsonAuthResponse) {
+            app_index_send_auth_response([
+                'ok' => false,
+                'error' => (string) $message,
+                'legacy_required' => (bool) $legacyRequired,
+            ], $statusCode);
+        }
+
+        $error = (string) $message;
+        return false;
+    };
+
+    $respondAuthSuccess = function ($loginEmail, $rememberLogin = false) use ($wantsJsonAuthResponse) {
+        if ($wantsJsonAuthResponse) {
+            if (!app_establish_authenticated_session($loginEmail, $rememberLogin)) {
+                app_index_send_auth_response([
+                    'ok' => false,
+                    'error' => 'ورود انجام نشد. لطفاً دوباره تلاش کنید.',
+                ], 500);
+            }
+
+            app_refresh_session_cookie();
+            session_write_close();
+            app_index_send_auth_response([
+                'ok' => true,
+                'redirect_url' => app_url('home'),
+            ]);
+        }
+
+        app_complete_login($loginEmail, $rememberLogin, 'home');
+    };
+
     if (!app_verify_login_request($_POST['csrf_token'] ?? '')) {
         $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
     }
@@ -20,50 +62,87 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $rawEmail = strtolower(trim((string) ($_POST['email'] ?? '')));
     $email = normalize_email($_POST['email'] ?? '');
     $password = (string) ($_POST['password'] ?? '');
+    $authHash = app_normalize_client_auth_hash($_POST['auth_hash'] ?? '');
     $name = normalize_name($_POST['name'] ?? '');
     $stayLoggedIn = (string) ($_POST['stay_logged_in'] ?? '') === '1';
     $loginBucket = $rawEmail . '|' . client_ip_address();
 
-    if (!$email || !$password) {
-        $error = 'لطفاً همه فیلدها را پر کنید.';
-    } elseif (strlen($password) > 255) {
-        $error = 'رمز عبور نامعتبر است.';
+    if ($email === '' || ($password === '' && $authHash === '')) {
+        $respondAuthError('لطفاً همه فیلدها را پر کنید.');
+    } elseif ($password !== '' && strlen($password) > 255) {
+        $respondAuthError('رمز عبور نامعتبر است.');
     } elseif ($authMode === 'login') {
         if (rate_limit_is_blocked('login', $loginBucket, APP_LOGIN_ATTEMPT_LIMIT, APP_LOGIN_ATTEMPT_WINDOW)) {
-            $error = 'تعداد تلاش‌های ورود بیش از حد مجاز است. چند دقیقه دیگر دوباره تلاش کنید.';
+            $respondAuthError('تعداد تلاش‌های ورود بیش از حد مجاز است. چند دقیقه دیگر دوباره تلاش کنید.', 429);
         } else {
             $found = app_user_storage_get_auth_user_by_email($email);
-            if (!is_array($found) || !password_verify($password, (string) ($found['password'] ?? ''))) {
-                rate_limit_record_failure('login', $loginBucket, APP_LOGIN_ATTEMPT_WINDOW);
-                $error = 'ورود ناموفق بود. ایمیل یا رمز عبور اشتباه است.';
-            } else {
-                $writeOk = true;
-                if (app_password_needs_rehash_value((string) $found['password'])) {
-                    try {
-                        $updatedUser = app_user_storage_update_user($email, function ($storedUser) use ($password) {
-                            $storedUser['password'] = app_hash_password($password);
-                            return $storedUser;
-                        });
-                        $writeOk = is_array($updatedUser);
-                    } catch (RuntimeException $exception) {
-                        $error = 'بروزرسانی اطلاعات کاربر انجام نشد. لطفاً دوباره تلاش کنید.';
-                        $writeOk = false;
+            $writeOk = true;
+            $loginVerified = false;
+            $legacyRequired = false;
+
+            if (is_array($found)) {
+                if ($authHash !== '' && app_verify_user_auth_hash($found, $authHash)) {
+                    $loginVerified = true;
+                } elseif ($authHash !== '' && $password === '' && !app_user_has_auth_hash($found)) {
+                    $legacyRequired = true;
+                } elseif ($password !== '' && password_verify($password, (string) ($found['password'] ?? ''))) {
+                    $loginVerified = true;
+
+                    $nextPasswordHash = app_password_needs_rehash_value((string) ($found['password'] ?? ''))
+                        ? app_hash_password($password)
+                        : '';
+                    $nextAuthHashPassword = !app_user_has_auth_hash($found)
+                        ? app_issue_auth_hash_for_password($password, $email)
+                        : '';
+
+                    if ($nextPasswordHash !== '' || $nextAuthHashPassword !== '') {
+                        try {
+                            $updatedUser = app_user_storage_update_user($email, function ($storedUser) use ($nextPasswordHash, $nextAuthHashPassword) {
+                                if ($nextPasswordHash !== '') {
+                                    $storedUser['password'] = $nextPasswordHash;
+                                }
+                                if ($nextAuthHashPassword !== '') {
+                                    $storedUser['auth_hash'] = $nextAuthHashPassword;
+                                }
+                                return $storedUser;
+                            });
+                            $writeOk = is_array($updatedUser);
+                        } catch (RuntimeException $exception) {
+                            $respondAuthError('بروزرسانی اطلاعات کاربر انجام نشد. لطفاً دوباره تلاش کنید.', 500);
+                            $writeOk = false;
+                        }
                     }
                 }
-                if ($writeOk) {
-                    rate_limit_clear('login', $loginBucket);
-                    app_complete_login($email, $stayLoggedIn, 'home');
+            }
+
+            if (!$loginVerified) {
+                if ($legacyRequired) {
+                    $respondAuthError('برای این حساب یک بار ورود قدیمی لازم است تا روش امن جدید فعال شود.', 428, true);
                 }
+                rate_limit_record_failure('login', $loginBucket, APP_LOGIN_ATTEMPT_WINDOW);
+                $respondAuthError('ورود ناموفق بود. ایمیل یا رمز عبور اشتباه است.', 403);
+            }
+
+            if ($writeOk) {
+                rate_limit_clear('login', $loginBucket);
+                $respondAuthSuccess($email, $stayLoggedIn);
             }
         }
     } else {
         $passwordValidationError = app_password_validation_error($password);
         if ($passwordValidationError !== '') {
-            $error = $passwordValidationError;
+            $respondAuthError($passwordValidationError);
         } elseif (app_user_exists($email)) {
-            $error = 'برای این ایمیل قبلاً حساب ساخته شده است. از بخش ورود استفاده کنید.';
+            $respondAuthError('برای این ایمیل قبلاً حساب ساخته شده است. از بخش ورود استفاده کنید.', 409);
         } else {
             $newUser = ['email' => $email, 'password' => app_hash_password($password)];
+            $hashedAuthHash = app_hash_client_auth_hash($authHash);
+            if ($hashedAuthHash === '') {
+                $hashedAuthHash = app_issue_auth_hash_for_password($password, $email);
+            }
+            if ($hashedAuthHash !== '') {
+                $newUser['auth_hash'] = $hashedAuthHash;
+            }
             if ($name !== '') {
                 $newUser['name'] = $name;
             }
@@ -71,10 +150,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             try {
                 $createdUser = app_user_storage_create_user($newUser);
                 if (!is_array($createdUser)) {
-                    $error = 'ثبت‌نام انجام نشد. لطفاً دوباره تلاش کنید.';
+                    $respondAuthError('ثبت‌نام انجام نشد. لطفاً دوباره تلاش کنید.', 500);
                 }
             } catch (RuntimeException $exception) {
-                $error = 'ثبت‌نام کاربر انجام نشد. لطفاً دوباره تلاش کنید.';
+                $respondAuthError('ثبت‌نام کاربر انجام نشد. لطفاً دوباره تلاش کنید.', 500);
                 app_log_users_file_event('register-blocked', [
                     'email' => $email,
                     'reason' => $exception->getMessage(),
@@ -83,7 +162,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if ($error === '') {
                 rate_limit_clear('login', $loginBucket);
-                app_complete_login($email, $stayLoggedIn, 'home');
+                $respondAuthSuccess($email, $stayLoggedIn);
             }
         }
     }
