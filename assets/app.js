@@ -4578,6 +4578,11 @@ document.addEventListener('DOMContentLoaded', function() {
         audioNode.className = 'chat-voice-audio-element';
         audioNode.preload = isAndroidWrapperApp() ? 'auto' : 'metadata';
         audioNode.playsInline = true;
+        audioNode.setAttribute('playsinline', '');
+
+        if (message.voiceUrl) {
+            audioNode.src = String(message.voiceUrl);
+        }
 
         const controlsNode = document.createElement('div');
         controlsNode.className = 'chat-voice-controls';
@@ -4585,8 +4590,17 @@ document.addEventListener('DOMContentLoaded', function() {
         const playButton = document.createElement('button');
         playButton.type = 'button';
         playButton.className = 'chat-voice-play';
-        playButton.textContent = '▶';
         playButton.setAttribute('aria-label', 'پخش پیام صوتی');
+        const playIcon = document.createElement('span');
+        playIcon.className = 'chat-voice-play-icon chat-voice-play-icon-play';
+        playIcon.setAttribute('aria-hidden', 'true');
+        playIcon.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+        const pauseIcon = document.createElement('span');
+        pauseIcon.className = 'chat-voice-play-icon chat-voice-play-icon-pause';
+        pauseIcon.setAttribute('aria-hidden', 'true');
+        pauseIcon.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 19h4V5H6zm8-14v14h4V5z"/></svg>';
+        playButton.appendChild(playIcon);
+        playButton.appendChild(pauseIcon);
         controlsNode.appendChild(playButton);
 
         const timelineNode = document.createElement('div');
@@ -4698,7 +4712,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         function updatePlayButton() {
-            playButton.textContent = audioNode.paused ? '▶' : '❚❚';
+            playButton.classList.toggle('is-playing', !audioNode.paused);
             playButton.setAttribute('aria-label', audioNode.paused ? 'پخش پیام صوتی' : 'توقف پخش');
         }
 
@@ -4945,7 +4959,6 @@ document.addEventListener('DOMContentLoaded', function() {
         updateDurationLabel();
         setProgressRatio(0);
         if (message.voiceUrl) {
-            audioNode.src = String(message.voiceUrl);
             audioNode.load();
         }
 

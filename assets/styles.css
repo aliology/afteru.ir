@@ -2510,7 +2510,7 @@ form {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 0.93rem;
+    font-size: 0.7rem;
     font-weight: bold;
     z-index: 3;
     box-shadow: 0 2px 8px rgba(0,0,0,0.13);
@@ -4414,16 +4414,61 @@ body.chat-page::before {
 }
 
 .chat-page .chat-voice-play {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     width: 34px;
     height: 34px;
+    padding: 0;
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.1));
     color: inherit;
     font-size: 0.92rem;
+    line-height: 1;
+    appearance: none;
+    -webkit-appearance: none;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    overflow: hidden;
 }
 
 .chat-page .chat-message.theirs .chat-voice-play {
     background: linear-gradient(180deg, rgba(16, 35, 63, 0.12), rgba(16, 35, 63, 0.05));
+}
+
+.chat-page .chat-voice-play-icon {
+    position: absolute;
+    inset: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: opacity 0.18s ease, transform 0.18s ease;
+    pointer-events: none;
+}
+
+.chat-page .chat-voice-play-icon svg {
+    display: block;
+    width: 16px;
+    height: 16px;
+}
+
+.chat-page .chat-voice-play-icon-play {
+    opacity: 1;
+    transform: scale(1);
+}
+
+.chat-page .chat-voice-play-icon-pause {
+    opacity: 0;
+    transform: scale(0.8);
+}
+
+.chat-page .chat-voice-play.is-playing .chat-voice-play-icon-play {
+    opacity: 0;
+    transform: scale(0.8);
+}
+
+.chat-page .chat-voice-play.is-playing .chat-voice-play-icon-pause {
+    opacity: 1;
+    transform: scale(1);
 }
 
 .chat-page .chat-voice-speed {
