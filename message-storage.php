@@ -564,6 +564,7 @@ function app_message_storage_update_message($descriptor, $messageId, callable $m
             return null;
         }
 
+        app_cleanup_stale_atomic_write_temp_files($path);
         $tempPath = tempnam(dirname($path), basename($path) . '.tmp.');
         if ($tempPath === false) {
             throw new RuntimeException('Unable to create temporary file.');

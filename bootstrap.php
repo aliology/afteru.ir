@@ -49,6 +49,9 @@ define('APP_MEDIA_UPLOAD_CLEANUP_INTERVAL', 21600); // 6 hours
 // Call-media cleanup uses a shorter interval so temporary voice/video call
 // files do not linger too long after they expire.
 define('APP_CALL_MEDIA_CLEANUP_INTERVAL', 300); // 5 minutes
+// Atomic JSON writes use temp files. If PHP is interrupted mid-request, those
+// temp files can survive, so we opportunistically remove stale leftovers.
+define('APP_ATOMIC_WRITE_TEMP_FILE_STALE_SECONDS', 86400); // 24 hours
 //define('APP_IMAGE_MAX_DIMENSION', 1920);
 define('APP_IMAGE_MAX_DIMENSION', 1600);
 //define('APP_VIDEO_MAX_DIMENSION', 1280);
@@ -2098,6 +2101,7 @@ function app_write_json_file_atomically($path, $encodedContents) {
     $path = (string) $path;
     $encodedContents = (string) $encodedContents;
     ensure_directory(dirname($path));
+    app_cleanup_stale_atomic_write_temp_files($path);
 
     $tempPath = tempnam(dirname($path), basename($path) . '.tmp.');
     if ($tempPath === false) {
@@ -2228,6 +2232,32 @@ function json_write_file($path, $data) {
     } finally {
         flock($lockHandle, LOCK_UN);
         fclose($lockHandle);
+    }
+}
+
+function app_cleanup_stale_atomic_write_temp_files($path, $maxAgeSeconds = APP_ATOMIC_WRITE_TEMP_FILE_STALE_SECONDS) {
+    $path = (string) $path;
+    $maxAgeSeconds = max(60, (int) $maxAgeSeconds);
+    if ($path === '') {
+        return;
+    }
+
+    $dir = dirname($path);
+    $prefix = basename($path) . '.tmp.';
+    $pattern = $dir . '/' . $prefix . '*';
+    $now = time();
+
+    foreach (glob($pattern) ?: [] as $candidatePath) {
+        if (!is_file($candidatePath)) {
+            continue;
+        }
+
+        $modifiedAt = @filemtime($candidatePath);
+        if ($modifiedAt !== false && $modifiedAt > ($now - $maxAgeSeconds)) {
+            continue;
+        }
+
+        @unlink($candidatePath);
     }
 }
 
