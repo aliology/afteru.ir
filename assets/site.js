@@ -28,6 +28,27 @@ window.SitePerformance = (function() {
         return typeof navigator !== 'undefined' && navigator.onLine === false;
     }
 
+    function fetchWithTimeout(resource, options, timeoutMs) {
+        const timeout = Math.max(1000, Number(timeoutMs || 0));
+        if (typeof window.AbortController !== 'function' || timeout <= 0) {
+            return window.fetch(resource, options || {});
+        }
+
+        const controller = new AbortController();
+        const nextOptions = Object.assign({}, options || {});
+        if (!nextOptions.signal) {
+            nextOptions.signal = controller.signal;
+        }
+
+        const timer = window.setTimeout(function() {
+            controller.abort();
+        }, timeout);
+
+        return window.fetch(resource, nextOptions).finally(function() {
+            window.clearTimeout(timer);
+        });
+    }
+
     function loadScript(src) {
         return new Promise(function(resolve, reject) {
             const script = document.createElement('script');
@@ -92,6 +113,7 @@ window.SitePerformance = (function() {
     }
 
     return {
+        fetchWithTimeout: fetchWithTimeout,
         isLowBandwidthConnection: isLowBandwidthConnection,
         isOffline: isOffline,
         loadParticlesWhenIdle: loadParticlesWhenIdle,
@@ -645,6 +667,8 @@ document.addEventListener('DOMContentLoaded', function() {
     const pollHiddenMs = lowBandwidth ? 60000 : 45000;
     const pollErrorMs = lowBandwidth ? 120000 : 90000;
     const iOSPwaHiddenPollMs = lowBandwidth ? 25000 : 15000;
+    const pollRequestVisibleTimeoutMs = lowBandwidth ? 24000 : 18000;
+    const pollRequestHiddenTimeoutMs = lowBandwidth ? 32000 : 24000;
     const storageKey = 'message-notification-snapshot:' + myEmail;
     const storageVersionKey = storageKey + ':version';
     let notificationTimer = null;
@@ -1122,7 +1146,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         notificationInFlight = true;
         try {
-            const response = await fetch(
+            const response = await window.SitePerformance.fetchWithTimeout(
                 apiUrl
                 + '?action=message_notifications&since='
                 + encodeURIComponent(String(snapshotVersion || 0))
@@ -1130,7 +1154,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 + Date.now(),
                 {
                     cache: 'no-store',
-                }
+                },
+                document.hidden ? pollRequestHiddenTimeoutMs : pollRequestVisibleTimeoutMs
             );
             if (!response.ok) {
                 throw new Error('message-notifications');
@@ -1194,6 +1219,16 @@ document.addEventListener('DOMContentLoaded', function() {
             syncNativeBackgroundNotifications();
             scheduleNotificationPoll(1200);
         }
+    });
+
+    window.addEventListener('focus', function() {
+        if (!document.hidden) {
+            scheduleNotificationPoll(900);
+        }
+    });
+
+    window.addEventListener('online', function() {
+        scheduleNotificationPoll(1200);
     });
 
     window.addEventListener('storage', function(event) {

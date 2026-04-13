@@ -6,6 +6,7 @@
     const PRIVATE_PERSISTED_STATE_KEY = 'chat_unlocked_private_state';
     const PRIVATE_BOX_LOCAL_PREFIX = 'chat_private_key_box:';
     const PENDING_AUTH_KEY = 'chat_pending_auth';
+    const PENDING_PASSWORD_TTL_MS = 45000;
     const PBKDF2_ITERATIONS = 210000;
     const PRIVATE_BOX_VERSION = 'pbkdf2-aes-gcm-v1';
     const MESSAGE_VERSION = 'e2ee-v1';
@@ -296,10 +297,13 @@
             return;
         }
 
-        pendingPasswordCache = {
+        const pendingState = {
             email: normalizeEmail(email),
-            password: String(password)
+            password: String(password),
+            expiresAt: Date.now() + PENDING_PASSWORD_TTL_MS
         };
+        pendingPasswordCache = pendingState;
+        writeSession(PENDING_AUTH_KEY, JSON.stringify(pendingState));
 
         if (pendingPasswordTimer) {
             window.clearTimeout(pendingPasswordTimer);
@@ -308,22 +312,47 @@
         pendingPasswordTimer = window.setTimeout(() => {
             pendingPasswordCache = null;
             pendingPasswordTimer = null;
-        }, 30000);
+            removeSession(PENDING_AUTH_KEY);
+        }, PENDING_PASSWORD_TTL_MS);
     }
 
     function takePendingPassword(email) {
+        const normalizedEmail = normalizeEmail(email);
+        const states = [];
         if (pendingPasswordCache) {
-            if (normalizeEmail(pendingPasswordCache.email) === normalizeEmail(email) && typeof pendingPasswordCache.password === 'string') {
-                const password = pendingPasswordCache.password;
-                pendingPasswordCache = null;
-                if (pendingPasswordTimer) {
-                    window.clearTimeout(pendingPasswordTimer);
-                    pendingPasswordTimer = null;
-                }
-                return password;
+            states.push(pendingPasswordCache);
+        }
+
+        const persistedState = readSession(PENDING_AUTH_KEY);
+        if (persistedState) {
+            try {
+                states.push(JSON.parse(persistedState));
+            } catch (error) {
+                removeSession(PENDING_AUTH_KEY);
             }
         }
 
+        for (const state of states) {
+            if (!state || normalizeEmail(state.email) !== normalizedEmail || typeof state.password !== 'string') {
+                continue;
+            }
+
+            if (Number(state.expiresAt || 0) < Date.now()) {
+                continue;
+            }
+
+            const password = state.password;
+            pendingPasswordCache = null;
+            removeSession(PENDING_AUTH_KEY);
+            if (pendingPasswordTimer) {
+                window.clearTimeout(pendingPasswordTimer);
+                pendingPasswordTimer = null;
+            }
+            return password;
+        }
+
+        pendingPasswordCache = null;
+        removeSession(PENDING_AUTH_KEY);
         return '';
     }
 
@@ -1170,14 +1199,20 @@
             });
         }
 
-        if (window.CHAT_CRYPTO_AUTO_INIT !== false && window.CURRENT_USER_CRYPTO && window.CURRENT_USER_CRYPTO.email) {
+        if (window.CURRENT_USER_CRYPTO && window.CURRENT_USER_CRYPTO.email) {
             const body = document.body;
             const isChatPage = !!(body && body.classList && body.classList.contains('chat-page'));
 
-            if (isChatPage) {
+            if (window.CHAT_CRYPTO_AUTO_INIT !== false && isChatPage) {
                 ensureCurrentUserReady().catch(() => {
                     // The page-specific scripts handle the surfaced error state.
                 });
+            } else {
+                const supported = supportsRequiredCrypto();
+                setStatus(
+                    supported ? 'رمزنگاری گفتگوها آماده است.' : cryptoUnavailableMessage(),
+                    !supported
+                );
             }
         }
     });

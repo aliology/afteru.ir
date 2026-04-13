@@ -122,7 +122,7 @@ app_close_session_readonly();
 
 <div class="top-bar home-top-bar">
     <div class="home-top-bar-meta">
-        <span id="crypto-status" class="home-top-bar-status">در حال آماده‌سازی رمزنگاری...</span>
+        <span id="crypto-status" class="home-top-bar-status">رمزنگاری گفتگوها آماده است.</span>
         <div class="top-bar-group home-top-bar-actions">
             <a href="<?=htmlspecialchars(app_url('settings'))?>" class="top-link">تنظیمات</a>
             <form method="POST" id="logout-form" style="margin:0;">
@@ -348,9 +348,11 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     const lowBandwidth = !!(window.SitePerformance && window.SitePerformance.isLowBandwidthConnection());
-    const RECENT_CHATS_ACTIVE_MS = lowBandwidth ? 75000 : 60000;
-    const RECENT_CHATS_HIDDEN_MS = lowBandwidth ? 60000 : 45000;
+    const RECENT_CHATS_ACTIVE_MS = lowBandwidth ? 60000 : 45000;
+    const RECENT_CHATS_HIDDEN_MS = lowBandwidth ? 90000 : 65000;
     const RECENT_CHATS_ERROR_MS = lowBandwidth ? 120000 : 90000;
+    const RECENT_CHATS_VISIBLE_TIMEOUT_MS = lowBandwidth ? 24000 : 18000;
+    const RECENT_CHATS_HIDDEN_TIMEOUT_MS = lowBandwidth ? 32000 : 24000;
     let recentChatsTimer = null;
     let recentChatsInFlight = false;
     let recentChatsVersion = 0;
@@ -387,7 +389,15 @@ document.addEventListener('DOMContentLoaded', function() {
             requestUrl.searchParams.set('since', String(recentChatsVersion));
         }
 
-        fetch(requestUrl.toString(), { cache: 'no-store' })
+        const fetchRecentChats = window.SitePerformance && typeof window.SitePerformance.fetchWithTimeout === 'function'
+            ? window.SitePerformance.fetchWithTimeout(
+                requestUrl.toString(),
+                { cache: 'no-store' },
+                document.hidden ? RECENT_CHATS_HIDDEN_TIMEOUT_MS : RECENT_CHATS_VISIBLE_TIMEOUT_MS
+            )
+            : fetch(requestUrl.toString(), { cache: 'no-store' });
+
+        fetchRecentChats
             .then(function(res) {
                 const responseVersion = Math.max(0, Number(res.headers.get('X-Recent-Threads-Version') || 0));
                 if (responseVersion > 0) {
@@ -432,6 +442,20 @@ document.addEventListener('DOMContentLoaded', function() {
 
     window.addEventListener('pageshow', function() {
         scheduleRecentChatsRefresh(150);
+    });
+
+    window.addEventListener('focus', function() {
+        scheduleRecentChatsRefresh(250);
+    });
+
+    window.addEventListener('online', function() {
+        scheduleRecentChatsRefresh(450);
+    });
+
+    window.addEventListener('orientationchange', function() {
+        window.setTimeout(function() {
+            scheduleRecentChatsRefresh(220);
+        }, 180);
     });
 
     window.addEventListener('beforeunload', function() {

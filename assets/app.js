@@ -2308,6 +2308,15 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
+    function pollingFetch(resource, options, timeoutMs) {
+        const timeout = Math.max(4000, Number(timeoutMs || (document.hidden ? 28000 : 18000)));
+        if (window.SitePerformance && typeof window.SitePerformance.fetchWithTimeout === 'function') {
+            return window.SitePerformance.fetchWithTimeout(resource, options || {}, timeout);
+        }
+
+        return window.fetch(resource, options || {});
+    }
+
     function canvasToBlob(canvas, mimeType, quality) {
         return new Promise(function(resolve, reject) {
             canvas.toBlob(function(blob) {
@@ -5579,9 +5588,9 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     async function loadAllMessages(forceScroll) {
-        const response = await fetch(buildFetchUrl(0, 0, 150), {
+        const response = await pollingFetch(buildFetchUrl(0, 0, 150), {
             cache: 'no-store'
-        });
+        }, document.hidden ? 30000 : 20000);
         if (!response.ok) {
             throw new Error('بارگذاری پیام‌ها انجام نشد.');
         }
@@ -5607,9 +5616,9 @@ document.addEventListener('DOMContentLoaded', function() {
         const previousScrollHeight = chatBox.scrollHeight;
         const previousScrollTop = chatBox.scrollTop;
         try {
-            const response = await fetch(buildFetchUrl(0, oldestLoadedCursorTime, 100), {
+            const response = await pollingFetch(buildFetchUrl(0, oldestLoadedCursorTime, 100), {
                 cache: 'no-store'
-            });
+            }, document.hidden ? 32000 : 22000);
             if (!response.ok) {
                 throw new Error('بارگذاری پیام‌های قبلی انجام نشد.');
             }
@@ -5630,9 +5639,9 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     async function pollNewMessages() {
-        const response = await fetch(buildFetchUrl(lastMsgTime, 0, 0), {
+        const response = await pollingFetch(buildFetchUrl(lastMsgTime, 0, 0), {
             cache: 'no-store'
-        });
+        }, document.hidden ? 28000 : 18000);
         if (!response.ok) {
             throw new Error('به‌روزرسانی پیام‌ها انجام نشد.');
         }
@@ -5736,9 +5745,9 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
 
-        const response = await fetch(buildReadStateUrl(), {
+        const response = await pollingFetch(buildReadStateUrl(), {
             cache: 'no-store'
-        });
+        }, document.hidden ? 24000 : 16000);
         if (!response.ok) {
             throw new Error('وضعیت مشاهده پیام‌ها به‌روزرسانی نشد.');
         }
@@ -6513,6 +6522,12 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 
     if (attachImageButton && imageInput) {
+        const isAppleMobileFilePicker = /iPad|iPhone|iPod/.test(navigator.userAgent || '')
+            || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        if (isAppleMobileFilePicker) {
+            imageInput.removeAttribute('accept');
+        }
+
         attachImageButton.addEventListener('click', function() {
             if (attachImageButton.disabled) {
                 return;
@@ -6982,7 +6997,32 @@ document.addEventListener('DOMContentLoaded', function() {
     window.addEventListener('pageshow', function() {
         if (!document.hidden) {
             void refreshVisibleChatState(false);
+            scheduleChatPoll(450);
         }
+    });
+
+    window.addEventListener('focus', function() {
+        if (!document.hidden) {
+            scheduleChatPoll(450);
+            void refreshVisibleChatState(false);
+        }
+    });
+
+    window.addEventListener('online', function() {
+        scheduleChatPoll(700);
+        if (!document.hidden) {
+            void refreshVisibleChatState(false);
+        }
+    });
+
+    window.addEventListener('orientationchange', function() {
+        window.setTimeout(function() {
+            autoResize();
+            if (!document.hidden) {
+                scheduleChatPoll(350);
+                void refreshVisibleChatState(false);
+            }
+        }, 220);
     });
 
     window.addEventListener('beforeunload', function() {
