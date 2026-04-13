@@ -126,8 +126,17 @@
     function clearSessionSecrets() {
         removeSession(PRIVATE_JWK_KEY);
         removeSession(PRIVATE_EMAIL_KEY);
-        removeSession(PENDING_AUTH_KEY);
+        clearPendingPassword();
         removeLocal(PRIVATE_PERSISTED_STATE_KEY);
+        if (pendingPasswordTimer) {
+            window.clearTimeout(pendingPasswordTimer);
+            pendingPasswordTimer = null;
+        }
+        pendingPasswordCache = null;
+    }
+
+    function clearPendingPassword() {
+        removeSession(PENDING_AUTH_KEY);
         if (pendingPasswordTimer) {
             window.clearTimeout(pendingPasswordTimer);
             pendingPasswordTimer = null;
@@ -341,18 +350,10 @@
                 continue;
             }
 
-            const password = state.password;
-            pendingPasswordCache = null;
-            removeSession(PENDING_AUTH_KEY);
-            if (pendingPasswordTimer) {
-                window.clearTimeout(pendingPasswordTimer);
-                pendingPasswordTimer = null;
-            }
-            return password;
+            return state.password;
         }
 
-        pendingPasswordCache = null;
-        removeSession(PENDING_AUTH_KEY);
+        clearPendingPassword();
         return '';
     }
 
@@ -821,9 +822,11 @@
 
             const valid = await verifyAccountPassword(password);
             if (valid) {
+                clearPendingPassword();
                 return password;
             }
 
+            clearPendingPassword();
             password = '';
             errorMessage = 'رمز عبور حساب صحیح نیست.';
         }
