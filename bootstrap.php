@@ -74,6 +74,8 @@ define('APP_IMAGE_PNG_COMPRESSION', 9);
 define('APP_VOICE_UPLOAD_MAX_BYTES', 2097152);
 define('APP_VOICE_DELETE_AFTER_PLAY_SECONDS', 21600);
 define('APP_VOICE_TTL_SECONDS', 86400);
+define('APP_CHAT_MESSAGE_RETENTION_SECONDS', 604800); // 7 days
+define('APP_CHAT_RETENTION_CLEANUP_INTERVAL', 86400); // once per day
 define('APP_VOICE_MAX_DURATION_SECONDS', 90);
 define('APP_VOICE_RECORDING_BITS_PER_SECOND', 24000);
 define('APP_VOICE_AUDIO_BITRATE', '64k');
@@ -888,6 +890,7 @@ function app_render_site_notice($updatedDate = '', $latestAppUpdateDate = '', $a
                 <li>آپدیت مهم: برای حفظ امنیت و حریم خصوصی شما، تمامی پیام‌ها (شامل متن، تصویر، ویدیو، فایل‌های PDF و پیام‌های صوتی) و هر نوع فایل ارسالی، در ۳ مرحله رمزنگاری می‌شوند تا اطلاعات شما کاملاً محافظت شود. همچنین یک سیستم هوشمند محافظتی در نظر گرفته شده است: اگر سیستم هرگونه دسترسی غیرمجاز یا رفتار مشکوک را تشخیص دهد، به‌صورت خودکار پروفایل و تمام اطلاعات مرتبط با آن را حذف می‌کند. به زبان ساده، این یعنی اگر کسی بخواهد به حساب شما دسترسی غیرمجاز پیدا کند، سیستم قبل از هرگونه سوءاستفاده، اطلاعات را پاک می‌کند تا از شما محافظت شود.</li>
                 <li>کاربران iOS می‌توانند Afteru را در Safari از مسیر Share سپس Add to Home Screen به صفحه اصلی اضافه کنند تا برنامه با آیکون و نام Afteru به شکل شبه‌اپ اجرا شود و اعلان‌ها نیز از نسخه نصب‌شده قابل استفاده باشند؛ در صورتی که با وجود فعال بودن اعلان‌ها نوتیفیکیشن دریافت نمی‌شود، برنامه را از صفحه اصلی حذف کرده و مجدداً از Safari نصب کنند.</li>
                 <li>تمام تصاویر و فایل‌های PDF پس از ۱۲ ساعت و پیام‌های صوتی پس از ۲۴ ساعت به‌صورت خودکار حذف می‌شوند. این کار برای آزادسازی منابع سرور و حفظ پایداری و رایگان ماندن سرویس انجام می‌شود.</li>
+                <li>برای سبک نگه داشتن سرویس و کاهش فشار روی سرور، تاریخچه چت‌های خصوصی و گروهی فقط تا ۷ روز نگهداری می‌شود و پیام‌ها و فایل‌های قدیمی‌تر به‌صورت خودکار هر روز پاک خواهند شد.</li>
             </ul>
         </div>
     </details>
@@ -1706,13 +1709,13 @@ function app_site_notice_updated_timestamp() {
         return $timestamp;
     }
 
-    $updatedAt = new DateTimeImmutable('2026-04-05 00:20:00', new DateTimeZone('Asia/Tehran'));
+    $updatedAt = new DateTimeImmutable('2026-04-14 00:20:00', new DateTimeZone('Asia/Tehran'));
     $timestamp = $updatedAt->getTimestamp();
     return $timestamp;
 }
 
 function app_site_notice_primary_text() {
-    return "این پلتفرم از اولین روز تا امروز، بدون هیچ تیمی و به\u{200c} صورت کاملاً مستقل توسط من توسعه داده و نگهداری شده است.\nنه تیم توسعه\u{200c}ای در کار است، نه طراح و نه حمایت مالی و این مسیر را به\u{200c}تنهایی پیش برده\u{200c}ام، با امید به اینکه بتواند برای دیگران مفید باشد.\nباور عمیقی به دسترسی آزاد دارم؛ به همین دلیل این سرویس همیشه رایگان خواهد ماند و هیچ برنامه\u{200c}ای برای پریمیوم کردن یا جذب حمایت مالی ندارم و نخواهم داشت.\nهمچنین تأکید می‌کنم که این پروژه هرگز برای کسب شهرت، درآمد یا هیچ منفعت شخصی دیگری استفاده نخواهد شد. این صرفاً یک راه‌حل موقتی برای شرایط فعلی محدودیت اینترنت است و به محض بازگشت اینترنت آزاد، این سرویس نیز متوقف خواهد شد.\nتمام امکانات فعلی و هر آنچه در آینده اضافه شود، بدون هیچ هزینه\u{200c}ای در اختیار همه خواهد بود.\nاین پروژه برای من یک سرویس نیست، بلکه کاری است که با علاقه و برای استفاده همه ساخته شده است. 💛";
+    return "این پلتفرم از اولین روز تا امروز، بدون هیچ تیمی و به\u{200c} صورت کاملاً مستقل توسط من توسعه داده و نگهداری شده است.\nنه تیم توسعه\u{200c}ای در کار است، نه طراح و نه حمایت مالی و این مسیر را به\u{200c}تنهایی پیش برده\u{200c}ام، با امید به اینکه بتواند برای دیگران مفید باشد.\nباور عمیقی به دسترسی آزاد دارم؛ به همین دلیل این سرویس همیشه رایگان خواهد ماند و هیچ برنامه\u{200c}ای برای پریمیوم کردن یا جذب حمایت مالی ندارم و نخواهم داشت.\nهمچنین تأکید می‌کنم که این پروژه هرگز برای کسب شهرت، درآمد یا هیچ منفعت شخصی دیگری استفاده نخواهد شد. این صرفاً یک راه‌حل موقتی برای شرایط فعلی محدودیت اینترنت است و به محض بازگشت اینترنت آزاد، این سرویس نیز متوقف خواهد شد.\nتمام امکانات فعلی و هر آنچه در آینده اضافه شود، بدون هیچ هزینه\u{200c}ای در اختیار همه خواهد بود.\nاین پروژه برای من یک سرویس نیست، بلکه کاری است که با علاقه و برای استفاده همه ساخته شده است.";
 }
 
 function app_site_notice_admin_avatar_path() {
@@ -1809,10 +1812,16 @@ function app_latest_app_update_timestamp() {
         return $resolvedTimestamp;
     }
 
-    $localApkPath = __DIR__ . '/app.apk';
     $localTimestamp = 0;
-    if (is_file($localApkPath)) {
-        $localTimestamp = max(0, (int) @filemtime($localApkPath));
+    foreach ([
+        __DIR__ . '/app.apk',
+        __DIR__ . '/android-app/app/build/outputs/apk/debug/app-debug.apk',
+    ] as $localApkPath) {
+        if (!is_file($localApkPath)) {
+            continue;
+        }
+
+        $localTimestamp = max($localTimestamp, max(0, (int) @filemtime($localApkPath)));
     }
 
     $cachePath = app_download_meta_cache_path();
@@ -3354,6 +3363,10 @@ function app_upload_cleanup_stamp_path() {
     return APP_STORAGE_DIR . '/.upload-cleanup.json';
 }
 
+function app_chat_retention_cleanup_stamp_path() {
+    return APP_STORAGE_DIR . '/.chat-retention-cleanup.json';
+}
+
 function app_normalize_upload_token($value) {
     $value = strtolower(trim((string) $value));
     if ($value === '' || preg_match('/^[a-f0-9]{32}$/', $value) !== 1) {
@@ -3479,6 +3492,120 @@ function app_cleanup_expired_uploads_if_due() {
 
         app_store_media_expiration_index_entries($activeExpirations);
         json_write_file($stampPath, ['last_run' => $now]);
+    } finally {
+        app_release_maintenance_lock($lockHandle);
+    }
+}
+
+function app_cleanup_expired_chat_messages_if_due($force = false) {
+    ensure_directory(APP_STORAGE_DIR . '/messages');
+
+    $stampPath = app_chat_retention_cleanup_stamp_path();
+    $stamp = json_read_file($stampPath, ['last_run' => 0]);
+    $lastRun = max(0, (int) ($stamp['last_run'] ?? 0));
+    $now = time();
+    if (!$force && ($now - $lastRun) < APP_CHAT_RETENTION_CLEANUP_INTERVAL) {
+        return [
+            'ran' => false,
+            'messages_removed' => 0,
+            'threads_changed' => 0,
+            'threads_deleted' => 0,
+            'cutoff' => max(0, $now - APP_CHAT_MESSAGE_RETENTION_SECONDS),
+        ];
+    }
+
+    $lockHandle = app_acquire_maintenance_lock('chat-retention-cleanup');
+    if (!is_resource($lockHandle)) {
+        return [
+            'ran' => false,
+            'messages_removed' => 0,
+            'threads_changed' => 0,
+            'threads_deleted' => 0,
+            'cutoff' => max(0, $now - APP_CHAT_MESSAGE_RETENTION_SECONDS),
+        ];
+    }
+
+    try {
+        $stamp = json_read_file($stampPath, ['last_run' => 0]);
+        $lastRun = max(0, (int) ($stamp['last_run'] ?? 0));
+        $now = time();
+        if (!$force && ($now - $lastRun) < APP_CHAT_RETENTION_CLEANUP_INTERVAL) {
+            return [
+                'ran' => false,
+                'messages_removed' => 0,
+                'threads_changed' => 0,
+                'threads_deleted' => 0,
+                'cutoff' => max(0, $now - APP_CHAT_MESSAGE_RETENTION_SECONDS),
+            ];
+        }
+
+        $cutoff = max(0, $now - APP_CHAT_MESSAGE_RETENTION_SECONDS);
+        $messagesRemoved = 0;
+        $threadsChanged = 0;
+        $threadsDeleted = 0;
+        $affectedEmails = [];
+
+        foreach (glob(APP_STORAGE_DIR . '/messages/*.json') ?: [] as $path) {
+            if (!is_file($path)) {
+                continue;
+            }
+
+            $descriptor = app_message_storage_descriptor_from_path($path);
+            if (!is_array($descriptor)) {
+                continue;
+            }
+
+            $threadAudience = [];
+            if (($descriptor['thread_type'] ?? '') === 'group') {
+                $group = app_group_record($descriptor['group_id'] ?? '');
+                $threadAudience = is_array($group) ? app_group_member_emails($group) : app_message_storage_thread_participants_from_path($path);
+            } else {
+                $threadAudience = app_message_storage_thread_participants_from_path($path);
+            }
+
+            $result = app_message_storage_prune_thread_before_time($descriptor, $cutoff);
+            $removedRows = is_array($result['removed_rows'] ?? null) ? $result['removed_rows'] : [];
+            if (empty($removedRows)) {
+                continue;
+            }
+
+            app_delete_images_from_messages($removedRows);
+            app_delete_videos_from_messages($removedRows);
+            app_delete_voices_from_messages($removedRows);
+            app_delete_pdfs_from_messages($removedRows);
+            app_delete_audios_from_messages($removedRows);
+
+            $messagesRemoved += max(0, (int) ($result['removed'] ?? 0));
+            $threadsChanged += 1;
+            if (!empty($result['thread_deleted'])) {
+                $threadsDeleted += 1;
+            }
+
+            foreach (normalize_email_list($threadAudience) as $email) {
+                $affectedEmails[$email] = true;
+            }
+        }
+
+        if (!empty($affectedEmails)) {
+            app_invalidate_recent_thread_items_cache_for_emails(array_keys($affectedEmails));
+        }
+
+        $summary = [
+            'ran' => true,
+            'messages_removed' => $messagesRemoved,
+            'threads_changed' => $threadsChanged,
+            'threads_deleted' => $threadsDeleted,
+            'cutoff' => $cutoff,
+            'run_at' => $now,
+        ];
+
+        json_write_file($stampPath, [
+            'last_run' => $now,
+            'last_cutoff' => $cutoff,
+            'summary' => $summary,
+        ]);
+
+        return $summary;
     } finally {
         app_release_maintenance_lock($lockHandle);
     }
@@ -5513,7 +5640,16 @@ function app_recent_direct_emails_for_user($myEmail, $users = null) {
         $recentDirectEmails = json_read_file($recentFile, []);
         $normalizedRecentDirectEmails = normalize_email_list($recentDirectEmails);
         if (!empty($normalizedRecentDirectEmails)) {
-            return $normalizedRecentDirectEmails;
+            $activeRecentDirectEmails = [];
+            foreach ($normalizedRecentDirectEmails as $candidateEmail) {
+                if (app_message_storage_direct_has_storage([$myEmail, $candidateEmail])) {
+                    $activeRecentDirectEmails[] = $candidateEmail;
+                }
+            }
+
+            if (!empty($activeRecentDirectEmails)) {
+                return $activeRecentDirectEmails;
+            }
         }
     }
 
@@ -5889,6 +6025,66 @@ function app_update_thread_read_timestamp($myEmail, $threadKey, $nextReadTime) {
     return $changed;
 }
 
+function app_recent_thread_message_stats($descriptor, $myEmail, $lastRead, $visibility, callable $isUnreadMessage, $initialLastActivityTime = 0) {
+    $descriptor = is_array($descriptor) ? $descriptor : null;
+    $myEmail = normalize_email($myEmail);
+    $lastRead = max(0, (int) $lastRead);
+    $initialLastActivityTime = max(0, (int) $initialLastActivityTime);
+
+    $stats = [
+        'unread_count' => 0,
+        'last_activity_time' => $initialLastActivityTime,
+        'latest_unread_time' => 0,
+        'latest_unread_sender' => '',
+        'latest_unread_message' => null,
+        'latest_reaction_time' => 0,
+    ];
+
+    if (!is_array($descriptor) || $myEmail === '') {
+        return $stats;
+    }
+
+    $path = app_message_storage_thread_path($descriptor);
+    if ($path === '' || !is_file($path)) {
+        return $stats;
+    }
+
+    app_message_storage_stream_thread_rows_from_path($path, function ($message) use (&$stats, $myEmail, $lastRead, $visibility, $isUnreadMessage) {
+        if (!is_array($message)) {
+            return true;
+        }
+
+        $messageId = app_message_id($message);
+        $messageTime = max(0, (int) ($message['time'] ?? 0));
+        if (!app_is_message_visible_for_thread($visibility, $messageId, $messageTime)) {
+            return true;
+        }
+
+        $messageCursorTime = app_message_cursor_time($message);
+        if ($messageCursorTime > $stats['last_activity_time']) {
+            $stats['last_activity_time'] = $messageCursorTime;
+        }
+
+        if ($messageTime > $lastRead && $isUnreadMessage($message)) {
+            $stats['unread_count'] += 1;
+            if ($messageTime >= $stats['latest_unread_time']) {
+                $stats['latest_unread_time'] = $messageTime;
+                $stats['latest_unread_sender'] = normalize_email($message['from'] ?? '');
+                $stats['latest_unread_message'] = $message;
+            }
+        }
+
+        $reactionTime = app_message_unseen_reaction_activity_time($message, $myEmail, $lastRead);
+        if ($reactionTime > $stats['latest_reaction_time']) {
+            $stats['latest_reaction_time'] = $reactionTime;
+        }
+
+        return true;
+    });
+
+    return $stats;
+}
+
 function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups = null) {
     $myEmail = normalize_email($myEmail);
     if ($myEmail === '') {
@@ -5909,50 +6105,21 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
     foreach ($recentDirectEmails as $recent) {
         $label = $directEmailMap[$recent] ?? email_local_part($recent);
         $userRecord = $directUserSummaries[$recent] ?? null;
-        $messages = app_message_storage_fetch_thread_messages(app_message_storage_direct_descriptor([$myEmail, $recent]));
         $readKey = direct_thread_read_key($myEmail, $recent);
         $visibility = app_chat_visibility_for_thread($myEmail, $readKey);
         $lastRead = (int) ($readMap[$readKey] ?? 0);
-        $unreadCount = 0;
-        $lastActivityTime = 0;
-        $latestUnreadTime = 0;
-        $latestUnreadPreview = '';
-        $latestUnreadMessage = null;
-        $latestReactionTime = 0;
-
-        foreach ((is_array($messages) ? $messages : []) as $message) {
-            if (!is_array($message)) {
-                continue;
+        $stats = app_recent_thread_message_stats(
+            app_message_storage_direct_descriptor([$myEmail, $recent]),
+            $myEmail,
+            $lastRead,
+            $visibility,
+            function ($message) use ($recent) {
+                return normalize_email($message['from'] ?? '') === $recent;
             }
-
-            $messageId = app_message_id($message);
-            $messageTime = (int) ($message['time'] ?? 0);
-            if (!app_is_message_visible_for_thread($visibility, $messageId, $messageTime)) {
-                continue;
-            }
-
-            $messageCursorTime = app_message_cursor_time($message);
-            if ($messageCursorTime > $lastActivityTime) {
-                $lastActivityTime = $messageCursorTime;
-            }
-
-            if (($message['from'] ?? '') === $recent && $messageTime > $lastRead) {
-                $unreadCount++;
-                if ($messageTime >= $latestUnreadTime) {
-                    $latestUnreadTime = $messageTime;
-                    $latestUnreadMessage = $message;
-                }
-            }
-
-            $reactionTime = app_message_unseen_reaction_activity_time($message, $myEmail, $lastRead);
-            if ($reactionTime >= $latestReactionTime) {
-                $latestReactionTime = $reactionTime;
-            }
-        }
-
-        if (is_array($latestUnreadMessage)) {
-            $latestUnreadPreview = app_message_notification_preview($latestUnreadMessage, $myEmail);
-        }
+        );
+        $latestUnreadPreview = is_array($stats['latest_unread_message'])
+            ? app_message_notification_preview($stats['latest_unread_message'], $myEmail)
+            : '';
 
         $threadItems[] = [
             'thread_id' => 'direct:' . $recent,
@@ -5961,13 +6128,13 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
             'url' => app_url('chat', ['cid' => build_cid($myEmail, $recent)]),
             'avatar_url' => app_user_profile_image_url($userRecord),
             'avatar_initial' => app_avatar_initial($label),
-            'unread' => $unreadCount,
-            'updated_at' => $lastActivityTime,
-            'latest_unread_at' => $latestUnreadTime,
-            'latest_reaction_at' => $latestReactionTime,
-            'has_unseen_reaction' => $latestReactionTime > 0,
+            'unread' => (int) $stats['unread_count'],
+            'updated_at' => (int) $stats['last_activity_time'],
+            'latest_unread_at' => (int) $stats['latest_unread_time'],
+            'latest_reaction_at' => (int) $stats['latest_reaction_time'],
+            'has_unseen_reaction' => ((int) $stats['latest_reaction_time']) > 0,
             'notification_sender_label' => $label,
-            'notification_preview' => $latestUnreadPreview !== '' ? $latestUnreadPreview : ($latestReactionTime > 0 ? 'واکنش جدید' : 'پیام جدید'),
+            'notification_preview' => $latestUnreadPreview !== '' ? $latestUnreadPreview : (((int) $stats['latest_reaction_time']) > 0 ? 'واکنش جدید' : 'پیام جدید'),
         ];
     }
 
@@ -5977,58 +6144,26 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
             continue;
         }
 
-        $messages = app_message_storage_fetch_thread_messages(app_message_storage_group_descriptor($group['id']));
         $readKey = group_thread_read_key($group['id']);
         $visibility = app_chat_visibility_for_thread($myEmail, $readKey);
         $lastRead = (int) ($readMap[$readKey] ?? 0);
-        $unreadCount = 0;
-        $lastActivityTime = max(0, (int) ($group['updated_at'] ?? 0));
-        $latestUnreadTime = 0;
-        $latestUnreadSender = '';
-        $latestUnreadPreview = '';
-        $latestUnreadMessage = null;
-        $latestReactionTime = 0;
-
-        foreach ((is_array($messages) ? $messages : []) as $message) {
-            if (!is_array($message)) {
-                continue;
-            }
-
-            $messageId = app_message_id($message);
-            $messageTime = (int) ($message['time'] ?? 0);
-            if (!app_is_message_visible_for_thread($visibility, $messageId, $messageTime)) {
-                continue;
-            }
-
-            $messageCursorTime = app_message_cursor_time($message);
-            $messageFrom = normalize_email($message['from'] ?? '');
-            if ($messageCursorTime > $lastActivityTime) {
-                $lastActivityTime = $messageCursorTime;
-            }
-
-            if ($messageFrom !== '' && $messageFrom !== $myEmail && $messageTime > $lastRead) {
-                $unreadCount++;
-                if ($messageTime >= $latestUnreadTime) {
-                    $latestUnreadTime = $messageTime;
-                    $latestUnreadSender = $messageFrom;
-                    $latestUnreadMessage = $message;
-                }
-            }
-
-            $reactionTime = app_message_unseen_reaction_activity_time($message, $myEmail, $lastRead);
-            if ($reactionTime >= $latestReactionTime) {
-                $latestReactionTime = $reactionTime;
-            }
-        }
-
-        if (is_array($latestUnreadMessage)) {
-            $latestUnreadPreview = app_message_notification_preview($latestUnreadMessage, $myEmail);
-        }
-
-        $latestUnreadSenderLabel = '';
-        if ($latestUnreadSender !== '') {
-            $latestUnreadSenderLabel = app_user_display_name($latestUnreadSender, $users);
-        }
+        $stats = app_recent_thread_message_stats(
+            app_message_storage_group_descriptor($group['id']),
+            $myEmail,
+            $lastRead,
+            $visibility,
+            function ($message) use ($myEmail) {
+                $messageFrom = normalize_email($message['from'] ?? '');
+                return $messageFrom !== '' && $messageFrom !== $myEmail;
+            },
+            max(0, (int) ($group['updated_at'] ?? 0))
+        );
+        $latestUnreadPreview = is_array($stats['latest_unread_message'])
+            ? app_message_notification_preview($stats['latest_unread_message'], $myEmail)
+            : '';
+        $latestUnreadSenderLabel = ((string) ($stats['latest_unread_sender'] ?? '')) !== ''
+            ? app_user_display_name($stats['latest_unread_sender'], $users)
+            : '';
 
         $threadItems[] = [
             'thread_id' => 'group:' . $group['id'],
@@ -6037,13 +6172,13 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
             'url' => app_url('chat', ['gid' => $group['id']]),
             'avatar_url' => app_group_avatar_url($group),
             'avatar_initial' => app_avatar_initial($group['name'], 'گ'),
-            'unread' => $unreadCount,
-            'updated_at' => $lastActivityTime,
-            'latest_unread_at' => $latestUnreadTime,
-            'latest_reaction_at' => $latestReactionTime,
-            'has_unseen_reaction' => $latestReactionTime > 0,
+            'unread' => (int) $stats['unread_count'],
+            'updated_at' => (int) $stats['last_activity_time'],
+            'latest_unread_at' => (int) $stats['latest_unread_time'],
+            'latest_reaction_at' => (int) $stats['latest_reaction_time'],
+            'has_unseen_reaction' => ((int) $stats['latest_reaction_time']) > 0,
             'notification_sender_label' => $latestUnreadSenderLabel,
-            'notification_preview' => $latestUnreadPreview !== '' ? $latestUnreadPreview : ($latestReactionTime > 0 ? 'واکنش جدید' : 'پیام جدید'),
+            'notification_preview' => $latestUnreadPreview !== '' ? $latestUnreadPreview : (((int) $stats['latest_reaction_time']) > 0 ? 'واکنش جدید' : 'پیام جدید'),
         ];
     }
 

@@ -660,6 +660,133 @@ function app_message_storage_replace_thread_messages($descriptor, $messages) {
     return true;
 }
 
+function app_message_storage_prune_thread_before_time($descriptor, $cutoffTime) {
+    $descriptor = is_array($descriptor) ? $descriptor : null;
+    $cutoffTime = max(0, (int) $cutoffTime);
+    $path = app_message_storage_thread_path($descriptor);
+    if (!is_array($descriptor) || $path === '' || !is_file($path) || $cutoffTime <= 0) {
+        return [
+            'changed' => false,
+            'removed' => 0,
+            'kept' => 0,
+            'thread_deleted' => false,
+            'removed_rows' => [],
+        ];
+    }
+
+    ensure_directory(dirname($path));
+    $lockHandle = fopen(app_json_lock_path($path), 'c+');
+    if ($lockHandle === false) {
+        throw new RuntimeException('Unable to open file lock.');
+    }
+
+    $result = [
+        'changed' => false,
+        'removed' => 0,
+        'kept' => 0,
+        'thread_deleted' => false,
+        'removed_rows' => [],
+    ];
+
+    try {
+        if (!flock($lockHandle, LOCK_EX)) {
+            throw new RuntimeException('Unable to lock file.');
+        }
+
+        if (!is_file($path)) {
+            return $result;
+        }
+
+        app_cleanup_stale_atomic_write_temp_files($path);
+        $tempPath = tempnam(dirname($path), basename($path) . '.tmp.');
+        if ($tempPath === false) {
+            throw new RuntimeException('Unable to create temporary file.');
+        }
+
+        $tempHandle = fopen($tempPath, 'wb');
+        if ($tempHandle === false) {
+            @unlink($tempPath);
+            throw new RuntimeException('Unable to open temporary file.');
+        }
+
+        $keptLatestCursorTime = 0;
+        $firstRow = true;
+
+        $writeChunk = function ($handle, $contents) {
+            $offset = 0;
+            $length = strlen($contents);
+            while ($offset < $length) {
+                $written = @fwrite($handle, substr($contents, $offset));
+                if ($written === false || $written <= 0) {
+                    throw new RuntimeException('Unable to write message file.');
+                }
+                $offset += $written;
+            }
+        };
+
+        try {
+            $writeChunk($tempHandle, '[');
+            app_message_storage_stream_thread_rows_from_path($path, function ($messageRow) use ($cutoffTime, &$result, &$keptLatestCursorTime, &$firstRow, $tempHandle, $writeChunk) {
+                $cursorTime = app_message_cursor_time($messageRow);
+                if ($cursorTime > 0 && $cursorTime < $cutoffTime) {
+                    $result['removed'] += 1;
+                    $result['removed_rows'][] = $messageRow;
+                    return true;
+                }
+
+                $prefix = $firstRow ? '' : ',';
+                $firstRow = false;
+                $writeChunk($tempHandle, $prefix . app_json_encode_for_storage($messageRow));
+                $result['kept'] += 1;
+                if ($cursorTime > $keptLatestCursorTime) {
+                    $keptLatestCursorTime = $cursorTime;
+                }
+                return true;
+            });
+            $writeChunk($tempHandle, ']');
+            fflush($tempHandle);
+            if (function_exists('fsync')) {
+                @fsync($tempHandle);
+            }
+        } finally {
+            fclose($tempHandle);
+        }
+
+        if ($result['removed'] <= 0) {
+            @unlink($tempPath);
+            return $result;
+        }
+
+        $result['changed'] = true;
+        app_clear_json_read_cache($path);
+
+        if (($descriptor['thread_type'] ?? '') === 'direct' && $result['kept'] === 0) {
+            @unlink($tempPath);
+            @unlink($path);
+            app_message_storage_delete_meta($descriptor);
+            $result['thread_deleted'] = true;
+            clearstatcache(false, $path);
+            return $result;
+        }
+
+        if (!rename($tempPath, $path)) {
+            @unlink($tempPath);
+            throw new RuntimeException('Unable to replace message file.');
+        }
+
+        clearstatcache(false, $path);
+        app_message_storage_store_latest_cursor_time($descriptor, $keptLatestCursorTime);
+        if (($descriptor['thread_type'] ?? '') === 'group' && function_exists('app_touch_groups_cache_version')) {
+            app_touch_groups_cache_version();
+        }
+    } finally {
+        flock($lockHandle, LOCK_UN);
+        fclose($lockHandle);
+    }
+
+    return $result;
+}
+
 function app_message_storage_mark_voice_seen_many($descriptor, $messageIds, $readerEmail) {
     $readerEmail = normalize_email($readerEmail);
     if ($readerEmail === '') {
