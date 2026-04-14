@@ -3509,7 +3509,7 @@ function app_maintenance_lock_path($name) {
     return $directory . '/' . $name . '.lock';
 }
 
-function app_acquire_maintenance_lock($name) {
+function app_acquire_maintenance_lock($name, $waitTimeoutMs = 0, $retryIntervalUs = 100000) {
     $path = app_maintenance_lock_path($name);
     if ($path === '') {
         return null;
@@ -3520,9 +3520,23 @@ function app_acquire_maintenance_lock($name) {
         return null;
     }
 
-    if (!@flock($handle, LOCK_EX | LOCK_NB)) {
-        fclose($handle);
-        return null;
+    $waitTimeoutMs = max(0, (int) $waitTimeoutMs);
+    $retryIntervalUs = max(10000, (int) $retryIntervalUs);
+    $deadline = microtime(true) + ($waitTimeoutMs / 1000);
+
+    while (!@flock($handle, LOCK_EX | LOCK_NB)) {
+        if ($waitTimeoutMs <= 0) {
+            fclose($handle);
+            return null;
+        }
+
+        $remainingUs = (int) round(($deadline - microtime(true)) * 1000000);
+        if ($remainingUs <= 0) {
+            fclose($handle);
+            return null;
+        }
+
+        usleep(min($retryIntervalUs, $remainingUs));
     }
 
     return $handle;
@@ -3635,6 +3649,7 @@ function app_cleanup_expired_chat_messages_if_due($force = false) {
         return [
             'ran' => false,
             'completed' => false,
+            'skip_reason' => 'interval',
             'messages_removed' => 0,
             'threads_changed' => 0,
             'threads_deleted' => 0,
@@ -3645,18 +3660,20 @@ function app_cleanup_expired_chat_messages_if_due($force = false) {
         ];
     }
 
-    $lockHandle = app_acquire_maintenance_lock('chat-retention-cleanup');
+    $lockHandle = app_acquire_maintenance_lock('chat-retention-cleanup', $force ? 5000 : 0);
     if (!is_resource($lockHandle)) {
+        $status = app_chat_retention_cleanup_status();
         return [
             'ran' => false,
             'completed' => false,
+            'skip_reason' => !empty($status['is_running']) ? 'already_running' : 'busy',
             'messages_removed' => 0,
             'threads_changed' => 0,
             'threads_deleted' => 0,
-            'processed_files' => 0,
-            'total_files' => 0,
-            'remaining_files' => 0,
-            'cutoff' => $cutoff,
+            'processed_files' => max(0, (int) ($status['processed_files'] ?? 0)),
+            'total_files' => max(0, (int) ($status['total_files'] ?? 0)),
+            'remaining_files' => max(0, (int) ($status['remaining_files'] ?? 0)),
+            'cutoff' => max($cutoff, max(0, (int) ($status['cutoff'] ?? 0))),
         ];
     }
 
@@ -3672,6 +3689,7 @@ function app_cleanup_expired_chat_messages_if_due($force = false) {
             return [
                 'ran' => false,
                 'completed' => false,
+                'skip_reason' => 'interval',
                 'messages_removed' => 0,
                 'threads_changed' => 0,
                 'threads_deleted' => 0,

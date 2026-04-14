@@ -306,6 +306,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $processedFiles = max(0, (int) ($cleanupResult['processed_files'] ?? 0));
                 $remainingFiles = max(0, (int) ($cleanupResult['remaining_files'] ?? 0));
                 $messagesRemoved = max(0, (int) ($cleanupResult['messages_removed'] ?? 0));
+                $skipReason = trim((string) ($cleanupResult['skip_reason'] ?? ''));
                 if (!empty($cleanupResult['completed'])) {
                     app_flash_set('settings_notice', 'پاکسازی پیام‌های قدیمی کامل شد. '
                         . $messagesRemoved . ' پیام حذف شد.');
@@ -315,6 +316,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         . 'این مرحله ' . $processedThisBatch . ' فایل را بررسی کرد. '
                         . 'پیشرفت فعلی: ' . $processedFiles . ' فایل پردازش شده، '
                         . $remainingFiles . ' فایل باقی مانده.');
+                } elseif ($skipReason === 'already_running' || $skipReason === 'busy') {
+                    if ($processedFiles > 0 || $remainingFiles > 0) {
+                        app_flash_set('settings_notice', 'پاکسازی پیام‌های قدیمی هم‌اکنون در حال اجراست. '
+                            . 'وضعیت فعلی: ' . $processedFiles . ' فایل پردازش شده، '
+                            . $remainingFiles . ' فایل باقی مانده.');
+                    } else {
+                        app_flash_set('settings_notice', 'پاکسازی پیام‌های قدیمی هم‌اکنون توسط یک درخواست دیگر در حال اجراست. چند لحظه دیگر دوباره بررسی کنید.');
+                    }
                 } else {
                     app_flash_set('settings_notice', 'در حال حاضر نیازی به اجرای دسته جدید پاکسازی نبود.');
                 }
