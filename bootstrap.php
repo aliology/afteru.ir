@@ -3733,6 +3733,43 @@ function app_cleanup_expired_chat_messages_if_due($force = false) {
                 $threadAudience = is_array($group) ? app_group_member_emails($group) : app_message_storage_thread_participants_from_path($path);
             } else {
                 $threadAudience = app_message_storage_thread_participants_from_path($path);
+
+                // server-v1 messages only record the sender ('from'), not the recipient.
+                // Layer 2: also check stored metadata for participants populated at send time.
+                $threadMeta = app_message_storage_read_meta($descriptor);
+                if (!empty($threadMeta['direct_users']) && is_array($threadMeta['direct_users'])) {
+                    foreach (normalize_email_list($threadMeta['direct_users']) as $metaEmail) {
+                        if ($metaEmail !== '' && !in_array($metaEmail, $threadAudience, true)) {
+                            $threadAudience[] = $metaEmail;
+                        }
+                    }
+                }
+
+                // Layer 3: safety net for old threads that have no metadata yet and where
+                // an exempt user was only a server-v1 recipient (so their email never appears
+                // in any message's 'from' or 'keys' fields).
+                // conversation_storage_key() sorts the two emails then strips non-alphanumeric chars
+                // and concatenates them — so an exempt user's stripped email must appear at the
+                // very start or very end of the direct_key.
+                $directKey = (string) ($descriptor['direct_key'] ?? '');
+                if ($directKey !== '') {
+                    foreach (app_chat_retention_exempt_emails() as $exemptEmail) {
+                        if ($exemptEmail === '' || in_array($exemptEmail, $threadAudience, true)) {
+                            continue;
+                        }
+                        $strippedExempt = preg_replace('/[^a-z0-9]/i', '', $exemptEmail);
+                        if ($strippedExempt === '') {
+                            continue;
+                        }
+                        $exemptLen = strlen($strippedExempt);
+                        if (
+                            strncmp($directKey, $strippedExempt, $exemptLen) === 0 ||
+                            substr($directKey, -$exemptLen) === $strippedExempt
+                        ) {
+                            $threadAudience[] = $exemptEmail;
+                        }
+                    }
+                }
             }
 
             if (app_chat_retention_thread_is_exempt($threadAudience)) {

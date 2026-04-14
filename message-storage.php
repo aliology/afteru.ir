@@ -161,11 +161,30 @@ function app_message_storage_store_latest_cursor_time($descriptor, $latestCursor
         return 0;
     }
 
-    app_message_storage_write_meta($descriptor, [
+    $meta = [
         'latest_cursor_time' => $latestCursorTime,
         'path' => $path,
         'updated_at' => time(),
-    ]);
+    ];
+
+    // Store direct thread participants so the retention cleanup can identify exempt threads
+    // even when messages are server-v1 format (which only records the sender, not the recipient).
+    $userOne = normalize_email($descriptor['direct_user_one'] ?? '');
+    $userTwo = normalize_email($descriptor['direct_user_two'] ?? '');
+    if ($userOne !== '' && $userTwo !== '') {
+        $users = [$userOne, $userTwo];
+        sort($users, SORT_STRING);
+        $meta['direct_users'] = $users;
+    } else {
+        // Preserve any direct_users already stored in metadata when we don't have
+        // the full participant list from the current descriptor (e.g. path-derived descriptors).
+        $existingMeta = app_message_storage_read_meta($descriptor);
+        if (!empty($existingMeta['direct_users']) && is_array($existingMeta['direct_users'])) {
+            $meta['direct_users'] = $existingMeta['direct_users'];
+        }
+    }
+
+    app_message_storage_write_meta($descriptor, $meta);
 
     return $latestCursorTime;
 }
