@@ -76,6 +76,7 @@ define('APP_VOICE_DELETE_AFTER_PLAY_SECONDS', 21600);
 define('APP_VOICE_TTL_SECONDS', 86400);
 define('APP_CHAT_MESSAGE_RETENTION_SECONDS', 604800); // 7 days
 define('APP_CHAT_RETENTION_CLEANUP_INTERVAL', 86400); // once per day
+define('APP_CHAT_RETENTION_BATCH_SIZE', 200);
 define('APP_VOICE_MAX_DURATION_SECONDS', 90);
 define('APP_VOICE_RECORDING_BITS_PER_SECOND', 24000);
 define('APP_VOICE_AUDIO_BITRATE', '64k');
@@ -3367,6 +3368,106 @@ function app_chat_retention_cleanup_stamp_path() {
     return APP_STORAGE_DIR . '/.chat-retention-cleanup.json';
 }
 
+function app_chat_retention_cleanup_state_path() {
+    return APP_STORAGE_DIR . '/.chat-retention-cleanup-state.json';
+}
+
+function app_chat_retention_message_files() {
+    $files = glob(APP_STORAGE_DIR . '/messages/*.json') ?: [];
+    $normalizedFiles = [];
+    foreach ($files as $path) {
+        if (is_file($path)) {
+            $normalizedFiles[] = basename((string) $path);
+        }
+    }
+
+    sort($normalizedFiles, SORT_STRING);
+    return array_values($normalizedFiles);
+}
+
+function app_chat_retention_cleanup_status() {
+    $stamp = json_read_file(app_chat_retention_cleanup_stamp_path(), ['last_run' => 0, 'summary' => []]);
+    $state = json_read_file(app_chat_retention_cleanup_state_path(), []);
+    $status = [
+        'is_running' => false,
+        'completed' => false,
+        'trigger' => '',
+        'cutoff' => 0,
+        'processed_files' => 0,
+        'total_files' => 0,
+        'remaining_files' => 0,
+        'messages_removed' => 0,
+        'threads_changed' => 0,
+        'threads_deleted' => 0,
+        'last_run' => max(0, (int) ($stamp['last_run'] ?? 0)),
+        'last_summary' => is_array($stamp['summary'] ?? null) ? $stamp['summary'] : [],
+    ];
+
+    if (!is_array($state) || empty($state['is_running'])) {
+        return $status;
+    }
+
+    $processedFiles = max(0, (int) ($state['processed_files'] ?? 0));
+    $totalFiles = max(0, (int) ($state['total_files'] ?? 0));
+    $status['is_running'] = true;
+    $status['trigger'] = trim((string) ($state['trigger'] ?? ''));
+    $status['cutoff'] = max(0, (int) ($state['cutoff'] ?? 0));
+    $status['processed_files'] = $processedFiles;
+    $status['total_files'] = $totalFiles;
+    $status['remaining_files'] = max(0, $totalFiles - $processedFiles);
+    $status['messages_removed'] = max(0, (int) ($state['messages_removed'] ?? 0));
+    $status['threads_changed'] = max(0, (int) ($state['threads_changed'] ?? 0));
+    $status['threads_deleted'] = max(0, (int) ($state['threads_deleted'] ?? 0));
+    return $status;
+}
+
+function app_chat_retention_initialize_cleanup_state($cutoff, $trigger = 'auto') {
+    $files = app_chat_retention_message_files();
+    $state = [
+        'is_running' => true,
+        'trigger' => trim((string) $trigger),
+        'cutoff' => max(0, (int) $cutoff),
+        'files' => $files,
+        'next_index' => 0,
+        'processed_files' => 0,
+        'total_files' => count($files),
+        'messages_removed' => 0,
+        'threads_changed' => 0,
+        'threads_deleted' => 0,
+        'started_at' => time(),
+        'updated_at' => time(),
+    ];
+    json_write_file(app_chat_retention_cleanup_state_path(), $state);
+    return $state;
+}
+
+function app_chat_retention_finish_cleanup_state($state, $completedAt) {
+    $completedAt = max(0, (int) $completedAt);
+    $state = is_array($state) ? $state : [];
+    $summary = [
+        'ran' => true,
+        'completed' => true,
+        'trigger' => trim((string) ($state['trigger'] ?? '')),
+        'cutoff' => max(0, (int) ($state['cutoff'] ?? 0)),
+        'messages_removed' => max(0, (int) ($state['messages_removed'] ?? 0)),
+        'threads_changed' => max(0, (int) ($state['threads_changed'] ?? 0)),
+        'threads_deleted' => max(0, (int) ($state['threads_deleted'] ?? 0)),
+        'processed_files' => max(0, (int) ($state['processed_files'] ?? 0)),
+        'total_files' => max(0, (int) ($state['total_files'] ?? 0)),
+        'remaining_files' => 0,
+        'run_at' => $completedAt,
+    ];
+
+    json_write_file(app_chat_retention_cleanup_stamp_path(), [
+        'last_run' => $completedAt,
+        'last_cutoff' => max(0, (int) ($state['cutoff'] ?? 0)),
+        'summary' => $summary,
+    ]);
+    app_delete_file_if_exists(app_chat_retention_cleanup_state_path());
+
+    return $summary;
+}
+
 function app_normalize_upload_token($value) {
     $value = strtolower(trim((string) $value));
     if ($value === '' || preg_match('/^[a-f0-9]{32}$/', $value) !== 1) {
@@ -3504,13 +3605,22 @@ function app_cleanup_expired_chat_messages_if_due($force = false) {
     $stamp = json_read_file($stampPath, ['last_run' => 0]);
     $lastRun = max(0, (int) ($stamp['last_run'] ?? 0));
     $now = time();
-    if (!$force && ($now - $lastRun) < APP_CHAT_RETENTION_CLEANUP_INTERVAL) {
+    $cutoff = max(0, $now - APP_CHAT_MESSAGE_RETENTION_SECONDS);
+    $statePath = app_chat_retention_cleanup_state_path();
+    $state = json_read_file($statePath, []);
+    $hasActiveRun = is_array($state) && !empty($state['is_running']);
+
+    if (!$force && !$hasActiveRun && ($now - $lastRun) < APP_CHAT_RETENTION_CLEANUP_INTERVAL) {
         return [
             'ran' => false,
+            'completed' => false,
             'messages_removed' => 0,
             'threads_changed' => 0,
             'threads_deleted' => 0,
-            'cutoff' => max(0, $now - APP_CHAT_MESSAGE_RETENTION_SECONDS),
+            'processed_files' => 0,
+            'total_files' => 0,
+            'remaining_files' => 0,
+            'cutoff' => $cutoff,
         ];
     }
 
@@ -3518,40 +3628,63 @@ function app_cleanup_expired_chat_messages_if_due($force = false) {
     if (!is_resource($lockHandle)) {
         return [
             'ran' => false,
+            'completed' => false,
             'messages_removed' => 0,
             'threads_changed' => 0,
             'threads_deleted' => 0,
-            'cutoff' => max(0, $now - APP_CHAT_MESSAGE_RETENTION_SECONDS),
+            'processed_files' => 0,
+            'total_files' => 0,
+            'remaining_files' => 0,
+            'cutoff' => $cutoff,
         ];
     }
 
     try {
         $stamp = json_read_file($stampPath, ['last_run' => 0]);
         $lastRun = max(0, (int) ($stamp['last_run'] ?? 0));
+        $state = json_read_file($statePath, []);
         $now = time();
-        if (!$force && ($now - $lastRun) < APP_CHAT_RETENTION_CLEANUP_INTERVAL) {
+        $cutoff = max(0, $now - APP_CHAT_MESSAGE_RETENTION_SECONDS);
+        $hasActiveRun = is_array($state) && !empty($state['is_running']);
+
+        if (!$force && !$hasActiveRun && ($now - $lastRun) < APP_CHAT_RETENTION_CLEANUP_INTERVAL) {
             return [
                 'ran' => false,
+                'completed' => false,
                 'messages_removed' => 0,
                 'threads_changed' => 0,
                 'threads_deleted' => 0,
-                'cutoff' => max(0, $now - APP_CHAT_MESSAGE_RETENTION_SECONDS),
+                'processed_files' => 0,
+                'total_files' => 0,
+                'remaining_files' => 0,
+                'cutoff' => $cutoff,
             ];
         }
 
-        $cutoff = max(0, $now - APP_CHAT_MESSAGE_RETENTION_SECONDS);
-        $messagesRemoved = 0;
-        $threadsChanged = 0;
-        $threadsDeleted = 0;
+        if (
+            !$hasActiveRun
+            || max(0, (int) ($state['cutoff'] ?? 0)) !== $cutoff
+            || !is_array($state['files'] ?? null)
+        ) {
+            $state = app_chat_retention_initialize_cleanup_state($cutoff, $force ? 'manual' : 'auto');
+        }
+
+        $files = array_values(array_filter((array) ($state['files'] ?? []), 'is_string'));
+        $batchStart = max(0, (int) ($state['next_index'] ?? 0));
+        $batchFiles = array_slice($files, $batchStart, APP_CHAT_RETENTION_BATCH_SIZE);
+        $processedThisBatch = 0;
         $affectedEmails = [];
 
-        foreach (glob(APP_STORAGE_DIR . '/messages/*.json') ?: [] as $path) {
+        foreach ($batchFiles as $basename) {
+            $path = APP_STORAGE_DIR . '/messages/' . basename($basename);
             if (!is_file($path)) {
+                $processedThisBatch += 1;
                 continue;
             }
 
             $descriptor = app_message_storage_descriptor_from_path($path);
             if (!is_array($descriptor)) {
+                $processedThisBatch += 1;
                 continue;
             }
 
@@ -3566,6 +3699,7 @@ function app_cleanup_expired_chat_messages_if_due($force = false) {
             $result = app_message_storage_prune_thread_before_time($descriptor, $cutoff);
             $removedRows = is_array($result['removed_rows'] ?? null) ? $result['removed_rows'] : [];
             if (empty($removedRows)) {
+                $processedThisBatch += 1;
                 continue;
             }
 
@@ -3575,37 +3709,48 @@ function app_cleanup_expired_chat_messages_if_due($force = false) {
             app_delete_pdfs_from_messages($removedRows);
             app_delete_audios_from_messages($removedRows);
 
-            $messagesRemoved += max(0, (int) ($result['removed'] ?? 0));
-            $threadsChanged += 1;
+            $state['messages_removed'] = max(0, (int) ($state['messages_removed'] ?? 0)) + max(0, (int) ($result['removed'] ?? 0));
+            $state['threads_changed'] = max(0, (int) ($state['threads_changed'] ?? 0)) + 1;
             if (!empty($result['thread_deleted'])) {
-                $threadsDeleted += 1;
+                $state['threads_deleted'] = max(0, (int) ($state['threads_deleted'] ?? 0)) + 1;
             }
 
             foreach (normalize_email_list($threadAudience) as $email) {
                 $affectedEmails[$email] = true;
             }
+
+            $processedThisBatch += 1;
         }
 
         if (!empty($affectedEmails)) {
             app_invalidate_recent_thread_items_cache_for_emails(array_keys($affectedEmails));
         }
 
-        $summary = [
+        $state['next_index'] = $batchStart + count($batchFiles);
+        $state['processed_files'] = max(0, (int) ($state['processed_files'] ?? 0)) + $processedThisBatch;
+        $state['total_files'] = count($files);
+        $state['updated_at'] = $now;
+
+        if ($state['next_index'] >= count($files)) {
+            return app_chat_retention_finish_cleanup_state($state, $now);
+        }
+
+        json_write_file($statePath, $state);
+
+        return [
             'ran' => true,
-            'messages_removed' => $messagesRemoved,
-            'threads_changed' => $threadsChanged,
-            'threads_deleted' => $threadsDeleted,
+            'completed' => false,
+            'trigger' => trim((string) ($state['trigger'] ?? '')),
+            'messages_removed' => max(0, (int) ($state['messages_removed'] ?? 0)),
+            'threads_changed' => max(0, (int) ($state['threads_changed'] ?? 0)),
+            'threads_deleted' => max(0, (int) ($state['threads_deleted'] ?? 0)),
+            'processed_files' => max(0, (int) ($state['processed_files'] ?? 0)),
+            'total_files' => max(0, (int) ($state['total_files'] ?? 0)),
+            'remaining_files' => max(0, count($files) - max(0, (int) ($state['processed_files'] ?? 0))),
+            'processed_this_batch' => $processedThisBatch,
             'cutoff' => $cutoff,
             'run_at' => $now,
         ];
-
-        json_write_file($stampPath, [
-            'last_run' => $now,
-            'last_cutoff' => $cutoff,
-            'summary' => $summary,
-        ]);
-
-        return $summary;
     } finally {
         app_release_maintenance_lock($lockHandle);
     }

@@ -20,6 +20,7 @@ $switchAccountError = '';
 $globalVideoUploadError = '';
 $videoUploadAllowlistError = '';
 $userStorageError = '';
+$chatCleanupError = '';
 $successMessage = app_flash_pull('settings_notice', '');
 $noticeUpdatedText = app_format_persian_datetime(app_site_notice_updated_timestamp());
 $noticeUpdatedParts = $noticeUpdatedText !== '' ? preg_split('/\s+/', trim($noticeUpdatedText), 2) : [];
@@ -296,6 +297,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
+    if ($action === 'cleanup_old_messages') {
+        if (!$canAccessAdminPanel) {
+            $chatCleanupError = 'پاکسازی پیام‌های قدیمی فقط برای ادمین فعال است.';
+        } else {
+            try {
+                $cleanupResult = app_cleanup_expired_chat_messages_if_due(true);
+                $processedFiles = max(0, (int) ($cleanupResult['processed_files'] ?? 0));
+                $remainingFiles = max(0, (int) ($cleanupResult['remaining_files'] ?? 0));
+                $messagesRemoved = max(0, (int) ($cleanupResult['messages_removed'] ?? 0));
+                if (!empty($cleanupResult['completed'])) {
+                    app_flash_set('settings_notice', 'پاکسازی پیام‌های قدیمی کامل شد. '
+                        . $messagesRemoved . ' پیام حذف شد.');
+                } elseif (!empty($cleanupResult['ran'])) {
+                    $processedThisBatch = max(0, (int) ($cleanupResult['processed_this_batch'] ?? 0));
+                    app_flash_set('settings_notice', 'یک دسته از پاکسازی انجام شد. '
+                        . 'این مرحله ' . $processedThisBatch . ' فایل را بررسی کرد. '
+                        . 'پیشرفت فعلی: ' . $processedFiles . ' فایل پردازش شده، '
+                        . $remainingFiles . ' فایل باقی مانده.');
+                } else {
+                    app_flash_set('settings_notice', 'در حال حاضر نیازی به اجرای دسته جدید پاکسازی نبود.');
+                }
+                app_redirect('settings');
+            } catch (RuntimeException $error) {
+                $chatCleanupError = $error->getMessage();
+            }
+        }
+    }
+
 }
 
 app_close_session_readonly();
@@ -309,6 +338,7 @@ $websiteUserCount = 0;
 $displayWebsiteUserCount = 0;
 $globalVideoUploadsEnabled = app_global_video_upload_enabled();
 $currentUserStorageMode = app_user_storage_mode();
+$chatCleanupStatus = $canAccessAdminPanel ? app_chat_retention_cleanup_status() : [];
 
 if ($canViewWebsiteStats) {
     $websiteUserCount = app_user_storage_count_users();
@@ -468,6 +498,58 @@ if ($canViewWebsiteStats) {
                         <div class="settings-message error-message"><?=htmlspecialchars($userStorageError)?></div>
                     <?php endif; ?>
                     <button type="submit">ذخیره حالت ذخیره‌سازی کاربران</button>
+                </form>
+                <form method="POST" class="settings-form settings-admin-storage-form" style="max-width:32rem;">
+                    <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
+                    <input type="hidden" name="action" value="cleanup_old_messages">
+                    <?php
+                    $cleanupLastSummary = is_array($chatCleanupStatus['last_summary'] ?? null) ? $chatCleanupStatus['last_summary'] : [];
+                    $cleanupLastRun = max(0, (int) ($chatCleanupStatus['last_run'] ?? 0));
+                    $cleanupLastRunText = $cleanupLastRun > 0 ? app_format_persian_datetime($cleanupLastRun) : '';
+                    $cleanupCutoff = max(0, (int) ($chatCleanupStatus['cutoff'] ?? 0));
+                    $cleanupCutoffText = $cleanupCutoff > 0 ? app_format_persian_datetime($cleanupCutoff) : '';
+                    ?>
+                    <div class="settings-muted settings-admin-storage-status">
+                        پاکسازی پیام‌های قدیمی به‌صورت دسته‌ای انجام می‌شود تا تایم‌اوت نگیرد.
+                    </div>
+                    <?php if (!empty($chatCleanupStatus['is_running'])): ?>
+                        <div class="settings-muted settings-admin-storage-status">
+                            عملیات در حال اجراست:
+                            <strong><?=htmlspecialchars((string) max(0, (int) ($chatCleanupStatus['processed_files'] ?? 0)))?></strong>
+                            از
+                            <strong><?=htmlspecialchars((string) max(0, (int) ($chatCleanupStatus['total_files'] ?? 0)))?></strong>
+                            فایل پردازش شده و
+                            <strong><?=htmlspecialchars((string) max(0, (int) ($chatCleanupStatus['remaining_files'] ?? 0)))?></strong>
+                            فایل باقی مانده است.
+                        </div>
+                        <div class="settings-muted settings-admin-storage-status">
+                            تاکنون
+                            <strong><?=htmlspecialchars((string) max(0, (int) ($chatCleanupStatus['messages_removed'] ?? 0)))?></strong>
+                            پیام حذف شده است.
+                            <?php if ($cleanupCutoffText !== ''): ?>
+                                مبنای حذف:
+                                <strong><?=htmlspecialchars($cleanupCutoffText)?></strong>
+                            <?php endif; ?>
+                        </div>
+                    <?php elseif ($cleanupLastRunText !== ''): ?>
+                        <div class="settings-muted settings-admin-storage-status">
+                            آخرین اجرای کامل پاکسازی:
+                            <strong><?=htmlspecialchars($cleanupLastRunText)?></strong>
+                        </div>
+                        <div class="settings-muted settings-admin-storage-status">
+                            نتیجه آخرین اجرا:
+                            <strong><?=htmlspecialchars((string) max(0, (int) ($cleanupLastSummary['messages_removed'] ?? 0)))?></strong>
+                            پیام حذف شد،
+                            <strong><?=htmlspecialchars((string) max(0, (int) ($cleanupLastSummary['threads_changed'] ?? 0)))?></strong>
+                            گفتگو تغییر کرد و
+                            <strong><?=htmlspecialchars((string) max(0, (int) ($cleanupLastSummary['threads_deleted'] ?? 0)))?></strong>
+                            فایل گفتگو کامل حذف شد.
+                        </div>
+                    <?php endif; ?>
+                    <?php if ($chatCleanupError !== ''): ?>
+                        <div class="settings-message error-message"><?=htmlspecialchars($chatCleanupError)?></div>
+                    <?php endif; ?>
+                    <button type="submit"><?= !empty($chatCleanupStatus['is_running']) ? 'ادامه پاکسازی پیام‌های قدیمی' : 'پاکسازی پیام‌های قدیمی' ?></button>
                 </form>
             </div>
         </div>

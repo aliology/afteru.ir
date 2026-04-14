@@ -130,6 +130,7 @@ if ($action === 'push_ack') {
 $myEmail = require_logged_in_user_or_403();
 app_close_session_readonly();
 app_cleanup_expired_uploads_if_due();
+app_cleanup_expired_chat_messages_if_due();
 app_cleanup_expired_call_audio_if_due();
 app_cleanup_expired_call_video_if_due();
 $users = app_api_users();
