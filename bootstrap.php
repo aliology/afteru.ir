@@ -1716,7 +1716,7 @@ function app_site_notice_updated_timestamp() {
 }
 
 function app_site_notice_primary_text() {
-    return "این پلتفرم از اولین روز تا امروز، بدون هیچ تیمی و به\u{200c} صورت کاملاً مستقل توسط من توسعه داده و نگهداری شده است.\nنه تیم توسعه\u{200c}ای در کار است، نه طراح و نه حمایت مالی و این مسیر را به\u{200c}تنهایی پیش برده\u{200c}ام، با امید به اینکه بتواند برای دیگران مفید باشد.\nباور عمیقی به دسترسی آزاد دارم؛ به همین دلیل این سرویس همیشه رایگان خواهد ماند و هیچ برنامه\u{200c}ای برای پریمیوم کردن یا جذب حمایت مالی ندارم و نخواهم داشت.\nهمچنین تأکید می‌کنم که این پروژه هرگز برای کسب شهرت، درآمد یا هیچ منفعت شخصی دیگری استفاده نخواهد شد. این صرفاً یک راه‌حل موقتی برای شرایط فعلی محدودیت اینترنت است و به محض بازگشت اینترنت آزاد، این سرویس نیز متوقف خواهد شد.\nتمام امکانات فعلی و هر آنچه در آینده اضافه شود، بدون هیچ هزینه\u{200c}ای در اختیار همه خواهد بود.\nاین پروژه برای من یک سرویس نیست، بلکه کاری است که با علاقه و برای استفاده همه ساخته شده است.";
+    return "این پلتفرم از اولین روز تا امروز، بدون هیچ تیمی و به\u{200c} صورت کاملاً مستقل توسط من توسعه داده و نگهداری شده است.\nنه تیم توسعه\u{200c}ای در کار است، نه طراح و نه حمایت مالی و این مسیر را به\u{200c}تنهایی پیش برده\u{200c}ام، با امید به اینکه بتواند برای دیگران مفید باشد.\nباور عمیقی به دسترسی آزاد دارم؛ به همین دلیل این سرویس همیشه رایگان خواهد ماند و هیچ برنامه\u{200c}ای برای پریمیوم کردن یا جذب حمایت مالی ندارم و نخواهم داشت.\nهمچنین تأکید می‌کنم که این پروژه هرگز برای کسب شهرت، درآمد یا هیچ منفعت شخصی دیگری استفاده نخواهد شد. این صرفاً یک راه‌حل موقتی برای شرایط فعلی محدودیت اینترنت است و به محض بازگشت اینترنت آزاد، این سرویس نیز متوقف خواهد شد.\nتمام امکانات فعلی و هر آنچه در آینده اضافه شود، بدون هیچ هزینه\u{200c}ای در اختیار همه خواهد بود.\nاین پروژه برای من یک سرویس نیست، بلکه کاری است که با علاقه و برای استفاده همه ساخته شده است💛";
 }
 
 function app_site_notice_admin_avatar_path() {
@@ -3421,6 +3421,27 @@ function app_chat_retention_cleanup_status() {
     return $status;
 }
 
+function app_chat_retention_exempt_emails() {
+    return [
+        normalize_email('admin@afteru.ir'),
+    ];
+}
+
+function app_chat_retention_thread_is_exempt($emails) {
+    $emails = normalize_email_list($emails);
+    if (empty($emails)) {
+        return false;
+    }
+
+    foreach (app_chat_retention_exempt_emails() as $exemptEmail) {
+        if ($exemptEmail !== '' && in_array($exemptEmail, $emails, true)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 function app_chat_retention_initialize_cleanup_state($cutoff, $trigger = 'auto') {
     $files = app_chat_retention_message_files();
     $state = [
@@ -3694,6 +3715,11 @@ function app_cleanup_expired_chat_messages_if_due($force = false) {
                 $threadAudience = is_array($group) ? app_group_member_emails($group) : app_message_storage_thread_participants_from_path($path);
             } else {
                 $threadAudience = app_message_storage_thread_participants_from_path($path);
+            }
+
+            if (app_chat_retention_thread_is_exempt($threadAudience)) {
+                $processedThisBatch += 1;
+                continue;
             }
 
             $result = app_message_storage_prune_thread_before_time($descriptor, $cutoff);
