@@ -7,6 +7,7 @@
     const PRIVATE_BOX_LOCAL_PREFIX = 'chat_private_key_box:';
     const PENDING_AUTH_KEY = 'chat_pending_auth';
     const PENDING_PASSWORD_TTL_MS = 45000;
+    const PRIVATE_PERSISTED_TTL_MS = 30 * 24 * 60 * 60 * 1000;
     const PBKDF2_ITERATIONS = 210000;
     const PRIVATE_BOX_VERSION = 'pbkdf2-aes-gcm-v1';
     const MESSAGE_VERSION = 'e2ee-v1';
@@ -366,6 +367,11 @@
         const normalizedEmail = normalizeEmail(email);
         writeSession(PRIVATE_EMAIL_KEY, normalizedEmail);
         writeSession(PRIVATE_JWK_KEY, JSON.stringify(normalizedJwk));
+        writeLocal(PRIVATE_PERSISTED_STATE_KEY, JSON.stringify({
+            email: normalizedEmail,
+            jwk: normalizedJwk,
+            expiresAt: Date.now() + PRIVATE_PERSISTED_TTL_MS
+        }));
     }
 
     function loadUnlockedPrivateJwk(email) {
@@ -387,11 +393,53 @@
             }
         }
 
-        // Legacy cleanup: older builds persisted the unlocked private key in
-        // localStorage. Remove any leftover copy so the decrypted key does not
-        // survive browser restarts on disk.
-        removeLocal(PRIVATE_PERSISTED_STATE_KEY);
+        const persistedStateRaw = readLocal(PRIVATE_PERSISTED_STATE_KEY);
+        if (persistedStateRaw) {
+            try {
+                const persistedState = JSON.parse(persistedStateRaw);
+                const persistedEmail = normalizeEmail(persistedState && persistedState.email);
+                const persistedJwk = validatePrivateJwkShape(persistedState && persistedState.jwk);
+                const expiresAt = Math.max(0, Number(persistedState && persistedState.expiresAt || 0));
+                if (persistedEmail === normalizedEmail && persistedJwk && expiresAt >= Date.now()) {
+                    writeSession(PRIVATE_EMAIL_KEY, normalizedEmail);
+                    writeSession(PRIVATE_JWK_KEY, JSON.stringify(persistedJwk));
+                    return persistedJwk;
+                }
+            } catch (error) {
+            }
+
+            removeLocal(PRIVATE_PERSISTED_STATE_KEY);
+        }
+
         return null;
+    }
+
+    function hasPendingPassword(email) {
+        const normalizedEmail = normalizeEmail(email);
+        if (!normalizedEmail) {
+            return false;
+        }
+
+        if (pendingPasswordCache
+            && normalizeEmail(pendingPasswordCache.email) === normalizedEmail
+            && typeof pendingPasswordCache.password === 'string'
+            && Number(pendingPasswordCache.expiresAt || 0) >= Date.now()) {
+            return true;
+        }
+
+        const persistedState = readSession(PENDING_AUTH_KEY);
+        if (!persistedState) {
+            return false;
+        }
+
+        try {
+            const parsed = JSON.parse(persistedState);
+            return normalizeEmail(parsed && parsed.email) === normalizedEmail
+                && typeof (parsed && parsed.password) === 'string'
+                && Number(parsed && parsed.expiresAt || 0) >= Date.now();
+        } catch (error) {
+            return false;
+        }
     }
 
     function privateKeyBoxStorageKey(email) {
@@ -1205,10 +1253,15 @@
         if (window.CURRENT_USER_CRYPTO && window.CURRENT_USER_CRYPTO.email) {
             const body = document.body;
             const isChatPage = !!(body && body.classList && body.classList.contains('chat-page'));
+            const currentEmail = normalizeEmail(window.CURRENT_USER_CRYPTO.email);
 
             if (window.CHAT_CRYPTO_AUTO_INIT !== false && isChatPage) {
                 ensureCurrentUserReady().catch(() => {
                     // The page-specific scripts handle the surfaced error state.
+                });
+            } else if (currentEmail && !loadUnlockedPrivateJwk(currentEmail) && hasPendingPassword(currentEmail)) {
+                ensureCurrentUserReady().catch(() => {
+                    // Silent warm-up on non-chat pages should never block UI.
                 });
             } else {
                 const supported = supportsRequiredCrypto();

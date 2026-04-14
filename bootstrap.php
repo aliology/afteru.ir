@@ -865,9 +865,6 @@ function app_render_site_notice($updatedDate = '', $latestAppUpdateDate = '', $a
                     <span>گروه تلگرام</span>
                 </a>
             </div>
-            <p class="site-notice-action-note">
-                برای اینکه همه بتوانند سؤال بپرسند، گزارش و درخواست بفرستند و آپدیت‌ها را زودتر ببینند، یک گروه تلگرام هم ساخته‌ام. این مسیر مخصوصاً برای کاربران خارج از ایران مفیدتر است.
-            </p>
             <p class="site-notice-text">
                 <?=nl2br(htmlspecialchars(app_site_notice_primary_text()))?>
             </p>

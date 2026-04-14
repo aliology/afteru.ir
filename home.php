@@ -356,6 +356,7 @@ document.addEventListener('DOMContentLoaded', function() {
     let recentChatsTimer = null;
     let recentChatsInFlight = false;
     let recentChatsVersion = 0;
+    let hasRenderedRecentChatsOnce = false;
 
     function currentRecentChatsInterval(hasError) {
         if (hasError) {
@@ -419,10 +420,13 @@ document.addEventListener('DOMContentLoaded', function() {
                     return;
                 }
                 recentChatsSection.innerHTML = html;
+                hasRenderedRecentChatsOnce = true;
                 scheduleRecentChatsRefresh(currentRecentChatsInterval(false));
             })
             .catch(function() {
-                recentChatsSection.innerHTML = '<div class="settings-muted" style="text-align:center; margin-top:18px;">بارگذاری گفتگوهای اخیر انجام نشد.</div>';
+                if (!hasRenderedRecentChatsOnce) {
+                    recentChatsSection.innerHTML = '<div class="settings-muted" style="text-align:center; margin-top:18px;">بارگذاری گفتگوهای اخیر انجام نشد.</div>';
+                }
                 scheduleRecentChatsRefresh(currentRecentChatsInterval(true));
             })
             .finally(function() {

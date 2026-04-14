@@ -1062,13 +1062,6 @@ body.home-page #particles-js {
     display: block;
 }
 
-.site-notice-action-note {
-    margin: 10px 0 0;
-    line-height: 1.7;
-    text-align: center;
-    color: rgba(255, 245, 230, 0.92);
-}
-
 .site-notice-list {
     margin: 10px 0 0;
     padding-right: 20px;

@@ -58,6 +58,7 @@ import java.util.HashSet;
 import java.util.Locale;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 public class MainActivity extends AppCompatActivity {
     private static final String WEBVIEW_APP_VERSION = "1.2.0";
@@ -78,6 +79,7 @@ public class MainActivity extends AppCompatActivity {
     private BroadcastReceiver downloadCompleteReceiver;
     private String pendingNavigationUrl = null;
     private final Set<Long> pendingMediaGalleryScanDownloadIds = new HashSet<>();
+    private static final Pattern SAFE_DOWNLOAD_CHARS = Pattern.compile("[^A-Za-z0-9._ -]");
 
     private void loadHomePage() {
         hideLoadError();
@@ -231,6 +233,9 @@ public class MainActivity extends AppCompatActivity {
     private void openFileChooser(FileChooserParams fileChooserParams) {
         String[] mimeTypes = normalizedAcceptTypes(fileChooserParams);
         boolean allowMultiple = allowsMultipleSelection(fileChooserParams);
+        boolean prefersDocumentPicker = acceptsMimePrefix(mimeTypes, "audio/")
+            || acceptsMimePrefix(mimeTypes, "application/pdf")
+            || acceptsMimePrefix(mimeTypes, "*/*");
 
         Intent getContentIntent = new Intent(Intent.ACTION_GET_CONTENT);
         getContentIntent.addCategory(Intent.CATEGORY_OPENABLE);
@@ -253,9 +258,15 @@ public class MainActivity extends AppCompatActivity {
             openDocumentIntent.putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes);
         }
 
-        Intent chooserIntent = Intent.createChooser(getContentIntent, null);
+        Intent primaryIntent = prefersDocumentPicker ? openDocumentIntent : getContentIntent;
+        Intent chooserIntent = Intent.createChooser(primaryIntent, null);
         ArrayList<Intent> extraIntents = new ArrayList<>();
-        extraIntents.add(openDocumentIntent);
+        if (primaryIntent != openDocumentIntent) {
+            extraIntents.add(openDocumentIntent);
+        }
+        if (primaryIntent != getContentIntent) {
+            extraIntents.add(getContentIntent);
+        }
 
         if (acceptsMimePrefix(mimeTypes, "image/")) {
             Intent imagePickerIntent = new Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
@@ -267,6 +278,12 @@ public class MainActivity extends AppCompatActivity {
             Intent videoPickerIntent = new Intent(Intent.ACTION_PICK, MediaStore.Video.Media.EXTERNAL_CONTENT_URI);
             videoPickerIntent.setType("video/*");
             extraIntents.add(videoPickerIntent);
+        }
+
+        if (acceptsMimePrefix(mimeTypes, "audio/")) {
+            Intent audioPickerIntent = new Intent(Intent.ACTION_PICK, MediaStore.Audio.Media.EXTERNAL_CONTENT_URI);
+            audioPickerIntent.setType("audio/*");
+            extraIntents.add(audioPickerIntent);
         }
 
         if (acceptsMimePrefix(mimeTypes, "application/pdf")) {
@@ -318,6 +335,8 @@ public class MainActivity extends AppCompatActivity {
 
                     if (normalized.equals(".pdf")) {
                         acceptedMimeTypes.add("application/pdf");
+                    } else if (normalized.equals(".mp3") || normalized.equals(".m4a")) {
+                        acceptedMimeTypes.add("audio/*");
                     } else if (normalized.startsWith(".")) {
                         acceptedMimeTypes.add("*/*");
                     } else {
@@ -616,12 +635,43 @@ public class MainActivity extends AppCompatActivity {
             Uri parsedUri = Uri.parse(url);
             String requestedName = parsedUri.getQueryParameter("name");
             if (requestedName != null && requestedName.matches("^[A-Za-z0-9._-]{1,64}$")) {
-                return requestedName;
+                return sanitizeDownloadFileName(requestedName, mimeType);
             }
         } catch (Exception ignored) {
         }
 
-        return URLUtil.guessFileName(url, contentDisposition, mimeType);
+        return sanitizeDownloadFileName(URLUtil.guessFileName(url, contentDisposition, mimeType), mimeType);
+    }
+
+    private String sanitizeDownloadFileName(String rawName, String mimeType) {
+        String normalized = rawName == null ? "" : rawName.trim();
+        if (normalized.isEmpty()) {
+            normalized = "download";
+        }
+
+        normalized = SAFE_DOWNLOAD_CHARS.matcher(normalized).replaceAll("_");
+        normalized = normalized.replace('/', '_').replace('\\', '_');
+        while (normalized.contains("..")) {
+            normalized = normalized.replace("..", ".");
+        }
+        normalized = normalized.trim();
+        if (normalized.isEmpty()) {
+            normalized = "download";
+        }
+
+        String lowered = normalized.toLowerCase(Locale.ROOT);
+        String normalizedMime = mimeType == null ? "" : mimeType.trim().toLowerCase(Locale.ROOT);
+        if (normalizedMime.contains("application/pdf") && !lowered.endsWith(".pdf")) {
+            normalized += ".pdf";
+        } else if (normalizedMime.startsWith("audio/") && !(lowered.endsWith(".mp3") || lowered.endsWith(".m4a") || lowered.endsWith(".aac") || lowered.endsWith(".wav") || lowered.endsWith(".ogg"))) {
+            normalized += ".mp3";
+        } else if (normalizedMime.startsWith("image/") && !(lowered.endsWith(".jpg") || lowered.endsWith(".jpeg") || lowered.endsWith(".png") || lowered.endsWith(".webp") || lowered.endsWith(".gif"))) {
+            normalized += ".jpg";
+        } else if (normalizedMime.startsWith("video/") && !(lowered.endsWith(".mp4") || lowered.endsWith(".webm") || lowered.endsWith(".mov") || lowered.endsWith(".m4v"))) {
+            normalized += ".mp4";
+        }
+
+        return normalized;
     }
 
     private boolean isApkDownloadUrl(String url, String contentDisposition, String mimeType) {
