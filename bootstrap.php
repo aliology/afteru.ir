@@ -77,6 +77,9 @@ define('APP_VOICE_TTL_SECONDS', 86400);
 define('APP_CHAT_MESSAGE_RETENTION_SECONDS', 604800); // 7 days
 define('APP_CHAT_RETENTION_CLEANUP_INTERVAL', 86400); // once per day
 define('APP_CHAT_RETENTION_BATCH_SIZE', 200);
+define('APP_CHAT_RETENTION_CLEANUP_TIME_BUDGET_SECONDS', 6);
+define('APP_CHAT_RETENTION_CLEANUP_STALE_SECONDS', 900);
+define('APP_CHAT_RETENTION_CLEANUP_CHECKPOINT_FILES', 10);
 define('APP_VOICE_MAX_DURATION_SECONDS', 90);
 define('APP_VOICE_RECORDING_BITS_PER_SECOND', 24000);
 define('APP_VOICE_AUDIO_BITRATE', '64k');
@@ -3403,7 +3406,7 @@ function app_chat_retention_cleanup_status() {
         'last_summary' => is_array($stamp['summary'] ?? null) ? $stamp['summary'] : [],
     ];
 
-    if (!is_array($state) || empty($state['is_running'])) {
+    if (!is_array($state) || empty($state['is_running']) || app_chat_retention_cleanup_state_is_stale($state)) {
         return $status;
     }
 
@@ -3419,6 +3422,84 @@ function app_chat_retention_cleanup_status() {
     $status['threads_changed'] = max(0, (int) ($state['threads_changed'] ?? 0));
     $status['threads_deleted'] = max(0, (int) ($state['threads_deleted'] ?? 0));
     return $status;
+}
+
+function app_chat_retention_cleanup_state_is_stale($state, $now = null) {
+    $state = is_array($state) ? $state : [];
+    if (empty($state['is_running'])) {
+        return false;
+    }
+
+    $now = $now === null ? time() : max(0, (int) $now);
+    $updatedAt = max(
+        0,
+        (int) ($state['updated_at'] ?? 0),
+        (int) ($state['started_at'] ?? 0)
+    );
+
+    if ($updatedAt <= 0) {
+        return true;
+    }
+
+    return $updatedAt <= ($now - APP_CHAT_RETENTION_CLEANUP_STALE_SECONDS);
+}
+
+function app_chat_retention_cleanup_group_audience_map($groups = null) {
+    $groups = is_array($groups) ? $groups : app_groups();
+    $audienceMap = [];
+
+    foreach ($groups as $groupRow) {
+        $group = app_normalize_group_record($groupRow);
+        if (!is_array($group)) {
+            continue;
+        }
+
+        $audienceMap[$group['id']] = app_group_member_emails($group);
+    }
+
+    return $audienceMap;
+}
+
+function app_chat_retention_cleanup_direct_thread_audience($descriptor, $path) {
+    $descriptor = is_array($descriptor) ? $descriptor : null;
+    $path = (string) $path;
+    if (!is_array($descriptor) || $path === '') {
+        return [];
+    }
+
+    $threadAudience = [];
+    $threadMeta = app_message_storage_read_meta($descriptor);
+    if (!empty($threadMeta['direct_users']) && is_array($threadMeta['direct_users'])) {
+        $threadAudience = normalize_email_list($threadMeta['direct_users']);
+    }
+
+    if (empty($threadAudience)) {
+        $threadAudience = app_message_storage_thread_participants_from_path($path);
+    }
+
+    $directKey = (string) ($descriptor['direct_key'] ?? '');
+    if ($directKey !== '') {
+        foreach (app_chat_retention_exempt_emails() as $exemptEmail) {
+            if ($exemptEmail === '' || in_array($exemptEmail, $threadAudience, true)) {
+                continue;
+            }
+
+            $strippedExempt = preg_replace('/[^a-z0-9]/i', '', $exemptEmail);
+            if ($strippedExempt === '') {
+                continue;
+            }
+
+            $exemptLen = strlen($strippedExempt);
+            if (
+                strncmp($directKey, $strippedExempt, $exemptLen) === 0 ||
+                substr($directKey, -$exemptLen) === $strippedExempt
+            ) {
+                $threadAudience[] = $exemptEmail;
+            }
+        }
+    }
+
+    return normalize_email_list($threadAudience);
 }
 
 function app_chat_retention_exempt_emails() {
@@ -3683,6 +3764,10 @@ function app_cleanup_expired_chat_messages_if_due($force = false) {
         $state = json_read_file($statePath, []);
         $now = time();
         $cutoff = max(0, $now - APP_CHAT_MESSAGE_RETENTION_SECONDS);
+        $stateIsStale = app_chat_retention_cleanup_state_is_stale($state, $now);
+        if ($stateIsStale) {
+            $state = [];
+        }
         $hasActiveRun = is_array($state) && !empty($state['is_running']);
 
         if (!$force && !$hasActiveRun && ($now - $lastRun) < APP_CHAT_RETENTION_CLEANUP_INTERVAL) {
@@ -3709,114 +3794,97 @@ function app_cleanup_expired_chat_messages_if_due($force = false) {
         }
 
         $files = array_values(array_filter((array) ($state['files'] ?? []), 'is_string'));
+        $totalFiles = count($files);
+        if ($totalFiles <= 0) {
+            return app_chat_retention_finish_cleanup_state($state, $now);
+        }
+
         $batchStart = max(0, (int) ($state['next_index'] ?? 0));
-        $batchFiles = array_slice($files, $batchStart, APP_CHAT_RETENTION_BATCH_SIZE);
         $processedThisBatch = 0;
         $affectedEmails = [];
+        $groupAudienceMap = app_chat_retention_cleanup_group_audience_map();
+        $runStartedAt = microtime(true);
+        $lastCheckpointAt = $runStartedAt;
+        $checkpointEvery = max(1, (int) APP_CHAT_RETENTION_CLEANUP_CHECKPOINT_FILES);
+        $timeBudget = max(1, (int) APP_CHAT_RETENTION_CLEANUP_TIME_BUDGET_SECONDS);
+        $batchLimit = min($totalFiles, $batchStart + APP_CHAT_RETENTION_BATCH_SIZE);
+        $processedBase = max($batchStart, max(0, (int) ($state['processed_files'] ?? 0)));
 
-        foreach ($batchFiles as $basename) {
+        $checkpointState = function () use (&$state, $statePath, &$lastCheckpointAt) {
+            $state['updated_at'] = time();
+            json_write_file($statePath, $state);
+            $lastCheckpointAt = microtime(true);
+        };
+
+        for ($fileIndex = $batchStart; $fileIndex < $batchLimit; $fileIndex += 1) {
+            $basename = $files[$fileIndex];
             $path = APP_STORAGE_DIR . '/messages/' . basename($basename);
-            if (!is_file($path)) {
-                $processedThisBatch += 1;
-                continue;
-            }
+            if (is_file($path)) {
+                $descriptor = app_message_storage_descriptor_from_path($path);
+                if (is_array($descriptor)) {
+                    $threadAudience = [];
+                    if (($descriptor['thread_type'] ?? '') === 'group') {
+                        $groupId = normalize_group_id($descriptor['group_id'] ?? '');
+                        $threadAudience = $groupAudienceMap[$groupId] ?? app_message_storage_thread_participants_from_path($path);
+                    } else {
+                        $threadAudience = app_chat_retention_cleanup_direct_thread_audience($descriptor, $path);
+                    }
 
-            $descriptor = app_message_storage_descriptor_from_path($path);
-            if (!is_array($descriptor)) {
-                $processedThisBatch += 1;
-                continue;
-            }
+                    if (!app_chat_retention_thread_is_exempt($threadAudience)) {
+                        $result = app_message_storage_prune_thread_before_time($descriptor, $cutoff);
+                        $removedRows = is_array($result['removed_rows'] ?? null) ? $result['removed_rows'] : [];
+                        if (!empty($removedRows)) {
+                            app_delete_images_from_messages($removedRows);
+                            app_delete_videos_from_messages($removedRows);
+                            app_delete_voices_from_messages($removedRows);
+                            app_delete_pdfs_from_messages($removedRows);
+                            app_delete_audios_from_messages($removedRows);
 
-            $threadAudience = [];
-            if (($descriptor['thread_type'] ?? '') === 'group') {
-                $group = app_group_record($descriptor['group_id'] ?? '');
-                $threadAudience = is_array($group) ? app_group_member_emails($group) : app_message_storage_thread_participants_from_path($path);
-            } else {
-                $threadAudience = app_message_storage_thread_participants_from_path($path);
+                            $state['messages_removed'] = max(0, (int) ($state['messages_removed'] ?? 0)) + max(0, (int) ($result['removed'] ?? 0));
+                            $state['threads_changed'] = max(0, (int) ($state['threads_changed'] ?? 0)) + 1;
+                            if (!empty($result['thread_deleted'])) {
+                                $state['threads_deleted'] = max(0, (int) ($state['threads_deleted'] ?? 0)) + 1;
+                            }
 
-                // server-v1 messages only record the sender ('from'), not the recipient.
-                // Layer 2: also check stored metadata for participants populated at send time.
-                $threadMeta = app_message_storage_read_meta($descriptor);
-                if (!empty($threadMeta['direct_users']) && is_array($threadMeta['direct_users'])) {
-                    foreach (normalize_email_list($threadMeta['direct_users']) as $metaEmail) {
-                        if ($metaEmail !== '' && !in_array($metaEmail, $threadAudience, true)) {
-                            $threadAudience[] = $metaEmail;
+                            foreach (normalize_email_list($threadAudience) as $email) {
+                                $affectedEmails[$email] = true;
+                            }
                         }
                     }
                 }
-
-                // Layer 3: safety net for old threads that have no metadata yet and where
-                // an exempt user was only a server-v1 recipient (so their email never appears
-                // in any message's 'from' or 'keys' fields).
-                // conversation_storage_key() sorts the two emails then strips non-alphanumeric chars
-                // and concatenates them — so an exempt user's stripped email must appear at the
-                // very start or very end of the direct_key.
-                $directKey = (string) ($descriptor['direct_key'] ?? '');
-                if ($directKey !== '') {
-                    foreach (app_chat_retention_exempt_emails() as $exemptEmail) {
-                        if ($exemptEmail === '' || in_array($exemptEmail, $threadAudience, true)) {
-                            continue;
-                        }
-                        $strippedExempt = preg_replace('/[^a-z0-9]/i', '', $exemptEmail);
-                        if ($strippedExempt === '') {
-                            continue;
-                        }
-                        $exemptLen = strlen($strippedExempt);
-                        if (
-                            strncmp($directKey, $strippedExempt, $exemptLen) === 0 ||
-                            substr($directKey, -$exemptLen) === $strippedExempt
-                        ) {
-                            $threadAudience[] = $exemptEmail;
-                        }
-                    }
-                }
-            }
-
-            if (app_chat_retention_thread_is_exempt($threadAudience)) {
-                $processedThisBatch += 1;
-                continue;
-            }
-
-            $result = app_message_storage_prune_thread_before_time($descriptor, $cutoff);
-            $removedRows = is_array($result['removed_rows'] ?? null) ? $result['removed_rows'] : [];
-            if (empty($removedRows)) {
-                $processedThisBatch += 1;
-                continue;
-            }
-
-            app_delete_images_from_messages($removedRows);
-            app_delete_videos_from_messages($removedRows);
-            app_delete_voices_from_messages($removedRows);
-            app_delete_pdfs_from_messages($removedRows);
-            app_delete_audios_from_messages($removedRows);
-
-            $state['messages_removed'] = max(0, (int) ($state['messages_removed'] ?? 0)) + max(0, (int) ($result['removed'] ?? 0));
-            $state['threads_changed'] = max(0, (int) ($state['threads_changed'] ?? 0)) + 1;
-            if (!empty($result['thread_deleted'])) {
-                $state['threads_deleted'] = max(0, (int) ($state['threads_deleted'] ?? 0)) + 1;
-            }
-
-            foreach (normalize_email_list($threadAudience) as $email) {
-                $affectedEmails[$email] = true;
             }
 
             $processedThisBatch += 1;
+            $state['next_index'] = $batchStart + $processedThisBatch;
+            $state['processed_files'] = $processedBase + $processedThisBatch;
+            $state['total_files'] = $totalFiles;
+            $state['updated_at'] = time();
+
+            $shouldCheckpoint = ($processedThisBatch % $checkpointEvery) === 0
+                || (microtime(true) - $lastCheckpointAt) >= 1.0;
+            if ($shouldCheckpoint) {
+                $checkpointState();
+            }
+
+            if ((microtime(true) - $runStartedAt) >= $timeBudget) {
+                break;
+            }
         }
 
         if (!empty($affectedEmails)) {
             app_invalidate_recent_thread_items_cache_for_emails(array_keys($affectedEmails));
         }
 
-        $state['next_index'] = $batchStart + count($batchFiles);
-        $state['processed_files'] = max(0, (int) ($state['processed_files'] ?? 0)) + $processedThisBatch;
-        $state['total_files'] = count($files);
-        $state['updated_at'] = $now;
+        $state['next_index'] = $batchStart + $processedThisBatch;
+        $state['processed_files'] = $processedBase + $processedThisBatch;
+        $state['total_files'] = $totalFiles;
+        $state['updated_at'] = time();
 
-        if ($state['next_index'] >= count($files)) {
+        if ($state['next_index'] >= $totalFiles) {
             return app_chat_retention_finish_cleanup_state($state, $now);
         }
 
-        json_write_file($statePath, $state);
+        $checkpointState();
 
         return [
             'ran' => true,
@@ -3827,7 +3895,7 @@ function app_cleanup_expired_chat_messages_if_due($force = false) {
             'threads_deleted' => max(0, (int) ($state['threads_deleted'] ?? 0)),
             'processed_files' => max(0, (int) ($state['processed_files'] ?? 0)),
             'total_files' => max(0, (int) ($state['total_files'] ?? 0)),
-            'remaining_files' => max(0, count($files) - max(0, (int) ($state['processed_files'] ?? 0))),
+            'remaining_files' => max(0, $totalFiles - max(0, (int) ($state['processed_files'] ?? 0))),
             'processed_this_batch' => $processedThisBatch,
             'cutoff' => $cutoff,
             'run_at' => $now,
