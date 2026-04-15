@@ -124,6 +124,7 @@ app_close_session_readonly();
     <div class="home-top-bar-meta">
         <span id="crypto-status" class="home-top-bar-status">رمزنگاری گفتگوها آماده است.</span>
         <div class="top-bar-group home-top-bar-actions">
+            <button type="button" class="top-link top-link-button" data-guide-target="app-guide-home">راهنما</button>
             <a href="<?=htmlspecialchars(app_url('settings'))?>" class="top-link">تنظیمات</a>
             <form method="POST" id="logout-form" style="margin:0;">
                 <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
@@ -162,6 +163,8 @@ app_close_session_readonly();
 <?php if ($searchError !== ''): ?>
     <div class="error home-search-error"><?=htmlspecialchars($searchError)?></div>
 <?php endif; ?>
+
+<?=app_render_help_guide('home', 'app-guide-home')?>
 
 <details class="group-create-panel" <?= $groupError !== '' ? 'open' : '' ?>>
     <summary class="group-create-toggle">ساخت گروه جدید</summary>
@@ -208,11 +211,32 @@ window.CURRENT_USER_CRYPTO = <?=json_encode([
 <?=app_render_page_loader_script()?>
 <script nonce="<?=app_csp_nonce()?>">
 document.addEventListener('DOMContentLoaded', function() {
+    const guideTrigger = document.querySelector('[data-guide-target="app-guide-home"]');
+    const guideDetails = document.getElementById('app-guide-home');
     const memberInput = document.getElementById('group-member-email');
     const addButton = document.getElementById('group-member-add');
     const selectedMembersNode = document.getElementById('group-selected-members');
     const hiddenMembersNode = document.getElementById('group-hidden-members');
     const feedbackNode = document.getElementById('group-create-feedback');
+
+    function revealGuideSection() {
+        if (!guideDetails) {
+            return;
+        }
+
+        guideDetails.open = true;
+        guideDetails.scrollIntoView({
+            behavior: 'smooth',
+            block: 'start',
+        });
+    }
+
+    if (guideTrigger && guideDetails) {
+        guideTrigger.addEventListener('click', revealGuideSection);
+        if (window.location.hash === '#app-guide-home') {
+            window.setTimeout(revealGuideSection, 120);
+        }
+    }
 
     if (memberInput && addButton && selectedMembersNode && hiddenMembersNode) {
         const selectedMembers = new Map();

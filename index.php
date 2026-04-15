@@ -196,6 +196,7 @@ app_close_session_readonly();
 <body class="flex items-center justify-center min-h-screen login-page">
     <?=app_render_page_loader('در حال آماده‌سازی ورود...')?>
     <div id="particles-js"></div>
+    <div class="login-page-shell">
     <div class="login-box auth-login-box">
         <div class="auth-brand">
             <img src="icon.png" alt="Afteru" class="auth-brand-logo">
@@ -252,6 +253,8 @@ app_close_session_readonly();
             <li>پس از ورود، برای شروع چت کافیست ایمیل فرد مورد نظر را در کادر جستجو وارد و جستجو کنید. اگر کاربر وجود داشت، دکمه "شروع چت" نمایش داده می‌شود.</li>
             <li>با توجه به عدم تایید ایمیل امکان بازیابی یا تغییر رمز عبور وجود ندارد؛ لطفاً رمز عبور خود را به خاطر بسپارید.</li>
         </ul>
+    </div>
+    <?=app_render_help_guide('login', 'app-guide-login')?>
     </div>
 
     <script src="assets/crypto.js?v=<?=filemtime(__DIR__.'/assets/crypto.js')?>"></script>
