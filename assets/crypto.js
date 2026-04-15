@@ -372,6 +372,13 @@
             jwk: normalizedJwk,
             expiresAt: Date.now() + PRIVATE_PERSISTED_TTL_MS
         }));
+        // Now that the private key is safely cached in both session and local storage,
+        // the pending password (stored briefly after login to allow seamless warm-up) is
+        // no longer needed. Clearing it here instead of immediately after password
+        // verification prevents a race window: if the user navigates to chat.php before
+        // PBKDF2 decryption completes, the pending password stays available so chat.php
+        // can decrypt the key without prompting again.
+        clearPendingPassword();
     }
 
     function loadUnlockedPrivateJwk(email) {
@@ -870,7 +877,6 @@
 
             const valid = await verifyAccountPassword(password);
             if (valid) {
-                clearPendingPassword();
                 return password;
             }
 
