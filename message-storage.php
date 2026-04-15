@@ -746,8 +746,12 @@ function app_message_storage_prune_thread_before_time($descriptor, $cutoffTime) 
         try {
             $writeChunk($tempHandle, '[');
             app_message_storage_stream_thread_rows_from_path($path, function ($messageRow) use ($cutoffTime, &$result, &$keptLatestCursorTime, &$firstRow, $tempHandle, $writeChunk) {
+                $messageTime = max(0, (int) ($messageRow['time'] ?? 0));
                 $cursorTime = app_message_cursor_time($messageRow);
-                if ($cursorTime > 0 && $cursorTime < $cutoffTime) {
+
+                // Retention is based on when the message was originally sent, not
+                // on later reactions or other activity attached to that row.
+                if ($messageTime > 0 && $messageTime < $cutoffTime) {
                     $result['removed'] += 1;
                     $result['removed_rows'][] = $messageRow;
                     return true;

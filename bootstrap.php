@@ -1710,7 +1710,7 @@ function app_site_notice_updated_timestamp() {
         return $timestamp;
     }
 
-    $updatedAt = new DateTimeImmutable('2026-04-14 00:20:00', new DateTimeZone('Asia/Tehran'));
+    $updatedAt = new DateTimeImmutable('2026-04-15 00:20:00', new DateTimeZone('Asia/Tehran'));
     $timestamp = $updatedAt->getTimestamp();
     return $timestamp;
 }

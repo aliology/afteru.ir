@@ -1027,7 +1027,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function isCurrentPageForThread(thread) {
-        if (!thread || !thread.url || document.hidden) {
+        if (!thread || !thread.url) {
             return false;
         }
 

@@ -415,6 +415,10 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    function shouldSuppressCurrentChatSystemNotification() {
+        return isAndroidWrapperApp() && document.hidden;
+    }
+
     function normalizeCallPayload(call) {
         if (!call || typeof call !== 'object') {
             return null;
@@ -2517,22 +2521,6 @@ document.addEventListener('DOMContentLoaded', function() {
 
             const blob = await response.blob();
             const safeName = String(downloadName || '').trim() || 'download';
-            if (typeof File === 'function' && navigator.canShare && typeof navigator.canShare === 'function' && navigator.share) {
-                try {
-                    const file = new File([blob], safeName, {
-                        type: blob.type || mimeType || 'application/octet-stream'
-                    });
-                    if (navigator.canShare({ files: [file] })) {
-                        await navigator.share({
-                            files: [file],
-                            title: safeName
-                        });
-                        return true;
-                    }
-                } catch (error) {
-                }
-            }
-
             const objectUrl = URL.createObjectURL(blob);
             createAttachmentDownloadLink(objectUrl, safeName);
             window.setTimeout(function() {
@@ -5671,6 +5659,10 @@ document.addEventListener('DOMContentLoaded', function() {
         clearCurrentThreadTabAttention();
 
         if (notify) {
+            if (shouldSuppressCurrentChatSystemNotification()) {
+                return;
+            }
+
             playNotificationChime();
             triggerNotificationVibration();
             if ((document.hidden || !chatWindowFocused || (typeof document.hasFocus === 'function' && !document.hasFocus()))
