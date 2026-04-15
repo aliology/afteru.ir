@@ -906,6 +906,7 @@ function app_render_site_notice($updatedDate = '', $latestAppUpdateDate = '', $a
 function app_help_guide_sections() {
     return [
         [
+            'id' => 'guide-start',
             'eyebrow' => 'شروع سریع',
             'title' => '🕊️ چطور afteru را نصب کنیم؟',
             'paragraphs' => [
@@ -921,6 +922,7 @@ function app_help_guide_sections() {
             ],
         ],
         [
+            'id' => 'guide-account',
             'eyebrow' => 'حساب کاربری',
             'title' => '✍️ چطور در afteru ثبت‌نام یا وارد شویم؟',
             'paragraphs' => [
@@ -935,6 +937,7 @@ function app_help_guide_sections() {
             ],
         ],
         [
+            'id' => 'guide-email',
             'eyebrow' => 'ایمیل',
             'title' => '📧 آیا ایمیلی که وارد می‌کنیم باید واقعی باشد؟',
             'paragraphs' => [
@@ -944,6 +947,7 @@ function app_help_guide_sections() {
             ],
         ],
         [
+            'id' => 'guide-password',
             'eyebrow' => 'رمز عبور',
             'title' => '🔐 برای رمز عبور چه چیزی وارد کنیم؟',
             'paragraphs' => [
@@ -957,6 +961,7 @@ function app_help_guide_sections() {
             ],
         ],
         [
+            'id' => 'guide-display-name',
             'eyebrow' => 'نام نمایشی',
             'title' => '👤 اسم حساب چه باشد؟',
             'paragraphs' => [
@@ -965,6 +970,7 @@ function app_help_guide_sections() {
             ],
         ],
         [
+            'id' => 'guide-connections',
             'eyebrow' => 'ارتباط با دیگران',
             'title' => '👨‍👩‍👧‍👦 چطور با خانواده یا دوستانم ارتباط بگیرم؟',
             'paragraphs' => [
@@ -979,10 +985,12 @@ function app_help_guide_sections() {
             ],
         ],
         [
+            'id' => 'guide-features',
             'eyebrow' => 'امکانات',
             'title' => 'امکانات afteru',
             'feature_blocks' => [
                 [
+                    'id' => 'guide-microphone',
                     'title' => '🎙️ میکروفون چه کاری انجام می‌دهد؟',
                     'paragraphs' => [
                         'با زدن روی علامت میکروفون، مرورگر از شما اجازه دسترسی به میکروفون می‌خواهد. بعد از اینکه اجازه بدهید، می‌توانید صدا ضبط و ارسال کنید.',
@@ -991,6 +999,7 @@ function app_help_guide_sections() {
                     ],
                 ],
                 [
+                    'id' => 'guide-attachment',
                     'title' => '📎 علامت گیره چیست؟',
                     'paragraphs' => [
                         'با علامت گیره می‌توانید عکس ارسال کنید.',
@@ -998,6 +1007,7 @@ function app_help_guide_sections() {
                     ],
                 ],
                 [
+                    'id' => 'guide-calls',
                     'title' => '📞 تماس صوتی و تصویری چطور کار می‌کند؟',
                     'paragraphs' => [
                         'afteru امکان تماس صوتی و تصویری دارد، اما لازم است یک نکته مهم را بدانید: به خاطر محدودیت‌های فنی سرور، تماس‌ها مثل تماس‌های عادی در واتساپ، فیس‌تایم یا گوگل میت زنده و لحظه‌ای نیستند.',
@@ -1017,6 +1027,7 @@ function app_help_guide_sections() {
                     'note' => 'اگر تاخیر دیدید یا کیفیت تماس مثل اپ‌های بزرگ نبود، این رفتار طبیعی است و به محدودیت‌های فعلی سرور برمی‌گردد.',
                 ],
                 [
+                    'id' => 'guide-notifications',
                     'title' => '🔔 چطور نوتیفیکیشن را فعال کنیم؟',
                     'bullets' => [
                         'وارد تنظیمات شوید.',
@@ -1038,6 +1049,18 @@ function app_render_help_guide($context = 'home', $id = 'app-guide') {
     }
 
     $sections = app_help_guide_sections();
+    $guideNavItems = [
+        ['label' => 'شروع سریع', 'target' => 'guide-start'],
+        ['label' => 'حساب کاربری', 'target' => 'guide-account'],
+        ['label' => 'ایمیل', 'target' => 'guide-email'],
+        ['label' => 'رمز عبور', 'target' => 'guide-password'],
+        ['label' => 'نام نمایشی', 'target' => 'guide-display-name'],
+        ['label' => 'ارتباط با دیگران', 'target' => 'guide-connections'],
+        ['label' => 'امکانات', 'target' => 'guide-features'],
+        ['label' => 'علامت گیره', 'target' => 'guide-attachment'],
+        ['label' => 'تماس', 'target' => 'guide-calls'],
+        ['label' => 'نوتیفیکیشن', 'target' => 'guide-notifications'],
+    ];
     ob_start();
     ?>
     <details id="<?=htmlspecialchars($id)?>" class="app-guide app-guide-<?=htmlspecialchars($context)?>">
@@ -1062,17 +1085,15 @@ function app_render_help_guide($context = 'home', $id = 'app-guide') {
                         این راهنما کمک می‌کند afteru را راحت‌تر نصب کنید، حساب بسازید و بدانید هر قابلیت دقیقاً چه‌طور کار می‌کند.
                     </p>
                 </div>
-                <div class="app-guide-hero-tags" aria-hidden="true">
-                    <span>نصب</span>
-                    <span>ثبت‌نام</span>
-                    <span>جستجو</span>
-                    <span>تماس</span>
-                    <span>اعلان</span>
+                <div class="app-guide-hero-tags">
+                    <?php foreach ($guideNavItems as $navItem): ?>
+                        <a href="#<?=htmlspecialchars((string) $navItem['target'])?>" class="app-guide-hero-tag"><?=htmlspecialchars((string) $navItem['label'])?></a>
+                    <?php endforeach; ?>
                 </div>
             </div>
             <div class="app-guide-grid">
                 <?php foreach ($sections as $section): ?>
-                    <section class="app-guide-card">
+                    <section id="<?=htmlspecialchars((string) ($section['id'] ?? ''))?>" class="app-guide-card">
                         <?php if (!empty($section['eyebrow'])): ?>
                             <div class="app-guide-card-eyebrow"><?=htmlspecialchars((string) $section['eyebrow'])?></div>
                         <?php endif; ?>
@@ -1097,7 +1118,7 @@ function app_render_help_guide($context = 'home', $id = 'app-guide') {
                         <?php if (!empty($section['feature_blocks'])): ?>
                             <div class="app-guide-feature-stack">
                                 <?php foreach ((array) $section['feature_blocks'] as $featureBlock): ?>
-                                    <article class="app-guide-feature-block">
+                                    <article id="<?=htmlspecialchars((string) ($featureBlock['id'] ?? ''))?>" class="app-guide-feature-block">
                                         <h4 class="app-guide-feature-title"><?=htmlspecialchars((string) ($featureBlock['title'] ?? ''))?></h4>
                                         <?php foreach ((array) ($featureBlock['paragraphs'] ?? []) as $paragraph): ?>
                                             <p class="app-guide-card-text"><?=htmlspecialchars((string) $paragraph)?></p>
