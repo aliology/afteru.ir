@@ -3409,6 +3409,8 @@ if ($action === 'message_notifications') {
             'type' => (string) ($thread['type'] ?? ''),
             'label' => (string) ($thread['label'] ?? ''),
             'url' => (string) ($thread['url'] ?? ''),
+            'avatar_url' => (string) ($thread['avatar_url'] ?? ''),
+            'avatar_initial' => (string) ($thread['avatar_initial'] ?? ''),
             'unread' => max(0, (int) ($thread['unread'] ?? 0)),
             'updated_at' => max(0, (int) ($thread['updated_at'] ?? 0)),
             'latest_unread_at' => max(0, (int) ($thread['latest_unread_at'] ?? 0)),

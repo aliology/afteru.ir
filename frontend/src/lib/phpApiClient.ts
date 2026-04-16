@@ -1,4 +1,5 @@
 import {
+  mapPhpNotificationThreadToRecentThreadItem,
   normalizePhpChatFetchPayload,
   normalizePhpIncomingCallPollResponse,
   normalizePhpMessageNotificationsResponse,
@@ -8,7 +9,8 @@ import type {
   NormalizedPhpChatFetchPayload,
   NormalizedPhpReadStateResponse,
   PhpIncomingCallPollResponse,
-  PhpMessageNotificationsResponse
+  PhpMessageNotificationsResponse,
+  RecentThreadItem
 } from "@afteru/shared";
 
 async function fetchJson(url: string, init?: RequestInit): Promise<unknown> {
@@ -44,4 +46,20 @@ export async function fetchPhpIncomingCallPoll(url: string, init?: RequestInit):
 
 export async function fetchPhpMessageNotifications(url: string, init?: RequestInit): Promise<PhpMessageNotificationsResponse> {
   return normalizePhpMessageNotificationsResponse(await fetchJson(url, init));
+}
+
+export async function fetchPhpRecentThreads(url: string, init?: RequestInit): Promise<{
+  unchanged: boolean;
+  version: number;
+  threads: RecentThreadItem[];
+}> {
+  const payload = await fetchPhpMessageNotifications(url, init);
+
+  return {
+    unchanged: payload.unchanged,
+    version: payload.version,
+    threads: payload.threads
+      .map(mapPhpNotificationThreadToRecentThreadItem)
+      .filter((thread): thread is RecentThreadItem => thread !== null)
+  };
 }

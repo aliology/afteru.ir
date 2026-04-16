@@ -120,6 +120,8 @@ export interface PhpMessageNotificationThread {
   type: ThreadType | "";
   label: string;
   url: string;
+  avatar_url?: string;
+  avatar_initial?: string;
   unread: number;
   updated_at: number;
   latest_unread_at: number;

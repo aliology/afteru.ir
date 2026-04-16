@@ -11,6 +11,7 @@ import type {
   PhpReadStateResponse,
   PhpRtcDescription
 } from "./phpApiTypes";
+import type { RecentThreadItem } from "./chatTypes";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -223,6 +224,8 @@ export function normalizePhpMessageNotificationThread(value: unknown): PhpMessag
     type: type === "direct" || type === "group" ? type : "",
     label: normalizeString(value.label),
     url: normalizeString(value.url),
+    avatar_url: normalizeString(value.avatar_url) || undefined,
+    avatar_initial: normalizeString(value.avatar_initial) || undefined,
     unread: Math.max(0, normalizeNumber(value.unread)),
     updated_at: Math.max(0, normalizeNumber(value.updated_at)),
     latest_unread_at: Math.max(0, normalizeNumber(value.latest_unread_at)),
@@ -270,6 +273,28 @@ export function normalizePhpIncomingCallPollResponse(payload: unknown): PhpIncom
     unchanged: normalizeBoolean(payload.unchanged),
     version: Math.max(0, normalizeNumber(payload.version)),
     call: normalizePhpCurrentCall(payload.call)
+  };
+}
+
+export function mapPhpNotificationThreadToRecentThreadItem(thread: PhpMessageNotificationThread): RecentThreadItem | null {
+  if (!thread.thread_id || (thread.type !== "direct" && thread.type !== "group")) {
+    return null;
+  }
+
+  return {
+    threadId: thread.thread_id,
+    type: thread.type,
+    label: thread.label,
+    url: thread.url,
+    avatarUrl: thread.avatar_url || "",
+    avatarInitial: thread.avatar_initial || "؟",
+    unread: thread.unread,
+    updatedAt: thread.updated_at,
+    latestUnreadAt: thread.latest_unread_at,
+    latestReactionAt: thread.latest_reaction_at,
+    hasUnseenReaction: thread.has_unseen_reaction,
+    notificationSenderLabel: thread.notification_sender_label,
+    notificationPreview: thread.notification_preview
   };
 }
 

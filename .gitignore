@@ -52,6 +52,10 @@ android-app/.invalid-res-backup/
 vendor/
 node_modules/
 .phpunit.result.cache
+backend/dist/
+frontend/dist/
+shared/dist/
+*.tsbuildinfo
 
 # OS metadata
 .DS_Store
