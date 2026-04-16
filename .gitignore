@@ -1,8 +1,10 @@
 # Runtime app data - never commit user data or server-side state
-storage/*
+#storage/*
 !storage/.htaccess
 
 # Extra safety for known runtime files/directories
+storage/cache/
+
 storage/recent/
 storage/read/
 storage/ratelimits/
@@ -19,6 +21,10 @@ storage/server_fallback.key
 storage/.upload-cleanup.json
 storage/.app-download-meta.json
 storage/.call-audio-cleanup.json
+
+storage/..users-zip-backup.json.lock
+storage/.push-vapid.json.lock
+storage/.users-zip-backup.json
 
 # Logs and crash output
 error_log
