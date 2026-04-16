@@ -5,12 +5,10 @@ app_bootstrap_session();
 $myEmail = require_logged_in_user_or_403();
 app_close_session_readonly();
 
-$manifestPath = __DIR__ . '/frontend/dist/manifest.json';
-$manifest = is_file($manifestPath) ? json_read_file($manifestPath, []) : [];
-$entry = is_array($manifest) ? ($manifest['index.html'] ?? null) : null;
-$assetBasePath = 'frontend/dist/';
-$entryScriptPath = is_array($entry) ? trim((string) ($entry['file'] ?? '')) : '';
-$entryStylePaths = is_array($entry) && is_array($entry['css'] ?? null) ? $entry['css'] : [];
+$frontendEntry = app_frontend_build_entry('index.html');
+$assetBasePath = (string) ($frontendEntry['asset_base_path'] ?? 'frontend/dist/');
+$entryScriptPath = (string) ($frontendEntry['script_path'] ?? '');
+$entryStylePaths = is_array($frontendEntry['style_paths'] ?? null) ? $frontendEntry['style_paths'] : [];
 $nonce = app_csp_nonce();
 ?>
 <!DOCTYPE html>
@@ -44,7 +42,9 @@ $nonce = app_csp_nonce();
 <script nonce="<?=htmlspecialchars($nonce)?>">
 window.AfteruMigrationConfig = <?=json_encode([
     'pageTitle' => 'Afteru Migration Preview',
+    'pageKind' => 'recentThreads',
     'recentThreadsApiUrl' => app_url('api'),
+    'reactChatPreviewUrl' => app_url('react-chat-preview'),
     'pollIntervalMs' => 12000,
     'currentUserEmail' => $myEmail,
 ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)?>;

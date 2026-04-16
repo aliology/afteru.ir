@@ -31,6 +31,9 @@ RewriteRule ^recent_chats\.php$ recent-chats [R=302,L]
 RewriteCond %{THE_REQUEST} \s/+(.*/)?react_recent_preview\.php(?:[\s?]|$) [NC]
 RewriteRule ^react_recent_preview\.php$ react-recent-preview [R=302,L]
 
+RewriteCond %{THE_REQUEST} \s/+(.*/)?react_chat_preview\.php(?:[\s?]|$) [NC]
+RewriteRule ^react_chat_preview\.php$ react-chat-preview [R=302,L]
+
 RewriteCond %{THE_REQUEST} \s/+(.*/)?(home|chat|settings|api)\.php(?:[\s?]|$) [NC]
 RewriteRule ^(home|chat|settings|api)\.php$ $1 [R=302,L]
 
@@ -47,4 +50,5 @@ RewriteRule ^ - [L]
 RewriteRule ^$ index.php [L,QSA]
 RewriteRule ^recent-chats/?$ recent_chats.php [L,QSA]
 RewriteRule ^react-recent-preview/?$ react_recent_preview.php [L,QSA]
+RewriteRule ^react-chat-preview/?$ react_chat_preview.php [L,QSA]
 RewriteRule ^(home|chat|settings|api)/?$ $1.php [L,QSA]

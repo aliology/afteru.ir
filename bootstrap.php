@@ -803,6 +803,7 @@ function app_route_path($route) {
         'api' => 'api',
         'recent-chats' => 'recent-chats',
         'react-recent-preview' => 'react-recent-preview',
+        'react-chat-preview' => 'react-chat-preview',
     ];
 
     return $routes[$route] ?? $route;
@@ -819,6 +820,28 @@ function app_url($route, $params = []) {
     }
 
     return $url;
+}
+
+function app_frontend_build_entry($entryName = 'index.html') {
+    $entryName = trim((string) $entryName);
+    if ($entryName === '') {
+        $entryName = 'index.html';
+    }
+
+    $manifestPath = __DIR__ . '/frontend/dist/manifest.json';
+    $manifest = is_file($manifestPath) ? json_read_file($manifestPath, []) : [];
+    $entry = is_array($manifest) ? ($manifest[$entryName] ?? null) : null;
+
+    $scriptPath = is_array($entry) ? trim((string) ($entry['file'] ?? '')) : '';
+    $stylePaths = is_array($entry) && is_array($entry['css'] ?? null) ? $entry['css'] : [];
+
+    return [
+        'asset_base_path' => 'frontend/dist/',
+        'script_path' => $scriptPath,
+        'style_paths' => array_values(array_filter($stylePaths, function ($path) {
+            return is_string($path) && trim($path) !== '';
+        })),
+    ];
 }
 
 function app_redirect($route, $params = [], $statusCode = null) {

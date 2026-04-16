@@ -3037,6 +3037,7 @@ if ($action === 'fetch') {
     }
 
     $includeMeta = (string) ($_GET['include_meta'] ?? '') === '1';
+    $peekOnly = (string) ($_GET['peek'] ?? '') === '1';
     $beforeTime = max(0, (int) ($_GET['before'] ?? 0));
     $historyLimit = app_api_message_fetch_limit($_GET['limit'] ?? 150, 150, 200);
     $groupId = normalize_group_id($_GET['gid'] ?? '');
@@ -3138,7 +3139,7 @@ if ($action === 'fetch') {
                 $oldestLoadedCursorTime = $rowCursorTime;
             }
         }
-        if ($readKey !== '' && $latestSeenTime > 0) {
+        if (!$peekOnly && $readKey !== '' && $latestSeenTime > 0) {
             app_update_thread_read_timestamp($myEmail, $readKey, $latestSeenTime);
         }
         $hasOlder = $oldestLoadedCursorTime > 0
@@ -3265,7 +3266,7 @@ if ($action === 'fetch') {
         $result[] = app_append_attachment_fields_to_row($row, $msg, $messageId, ['cid' => $_GET['cid'] ?? ''], $myEmail);
     }
 
-    if (!empty($voiceSeenMessageIds)) {
+    if (!$peekOnly && !empty($voiceSeenMessageIds)) {
         app_message_storage_mark_voice_seen_many($descriptor, $voiceSeenMessageIds, $myEmail);
     }
 
@@ -3282,7 +3283,7 @@ if ($action === 'fetch') {
             $oldestLoadedCursorTime = $rowCursorTime;
         }
     }
-    if ($latestSeenTime > 0) {
+    if (!$peekOnly && $latestSeenTime > 0) {
         app_update_thread_read_timestamp($myEmail, $cidValue, $latestSeenTime);
     }
     $hasOlder = $oldestLoadedCursorTime > 0
