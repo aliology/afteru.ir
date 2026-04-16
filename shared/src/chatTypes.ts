@@ -1,3 +1,5 @@
+import type { ChatPrivateKeyBox, ChatPublicKeyJwk } from "./authTypes";
+
 export type MessageVersion = "server-v1" | "e2ee-v1";
 
 export type ThreadType = "direct" | "group";
@@ -9,19 +11,10 @@ export interface UserSummary {
   avatarInitial: string;
 }
 
-export interface AttachmentState {
-  url: string;
-  downloadUrl: string;
-  downloadName: string;
-  expired: boolean;
-}
-
-export interface VoiceAttachmentState {
-  url: string;
-  mime: string;
-  durationMs: number;
-  expired: boolean;
-  needsRecipientPlayAcknowledgement: boolean;
+export interface ChatReactionSummaryItem {
+  emoji: string;
+  count: number;
+  reacted: boolean;
 }
 
 export interface ChatMessage {
@@ -29,14 +22,35 @@ export interface ChatMessage {
   from: string;
   time: number;
   cursorTime: number;
-  version: MessageVersion;
+  version: MessageVersion | "";
   text: string;
-  image: AttachmentState | null;
-  video: AttachmentState | null;
-  audio: AttachmentState | null;
-  pdf: AttachmentState | null;
-  voice: VoiceAttachmentState | null;
+  imageUrl: string;
+  imageDownloadUrl: string;
+  imageDownloadName: string;
+  imageExpired: boolean;
+  videoUrl: string;
+  videoDownloadUrl: string;
+  videoDownloadName: string;
+  videoExpired: boolean;
+  voiceUrl: string;
+  voiceMime: string;
+  voiceDurationMs: number;
+  voiceExpired: boolean;
+  voiceNeedsRecipientPlayAck: boolean;
+  audioUrl: string;
+  audioDownloadUrl: string;
+  audioDownloadName: string;
+  audioSize: number;
+  audioMime: string;
+  audioExpired: boolean;
+  pdfUrl: string;
+  pdfDownloadUrl: string;
+  pdfDownloadName: string;
+  pdfSize: number;
+  pdfExpired: boolean;
   replyToId: string;
+  reactions: ChatReactionSummaryItem[];
+  ownReaction: string;
   canDelete: boolean;
   canEdit: boolean;
   seenByPeer: boolean;
@@ -49,16 +63,20 @@ export interface RecentThreadItem {
   url: string;
   avatarUrl: string;
   avatarInitial: string;
-  lastMessagePreview: string;
-  lastActivityTime: number;
-  unreadCount: number;
+  unread: number;
+  updatedAt: number;
+  latestUnreadAt: number;
+  latestReactionAt: number;
+  hasUnseenReaction: boolean;
+  notificationSenderLabel: string;
+  notificationPreview: string;
 }
 
 export interface CurrentUserCryptoState {
   email: string;
   cryptoVersion: string | null;
-  publicKey: Record<string, unknown> | null;
-  privateKeyBox: Record<string, unknown> | null;
+  publicKey: ChatPublicKeyJwk | null;
+  privateKeyBox: ChatPrivateKeyBox | null;
 }
 
 export interface ChatBootstrapPayload {

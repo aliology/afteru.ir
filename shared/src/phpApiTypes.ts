@@ -1,0 +1,137 @@
+import type { MessageVersion, ThreadType } from "./chatTypes";
+
+export interface PhpChatReactionSummaryItem {
+  emoji: string;
+  count: number;
+  reacted: boolean;
+}
+
+export interface PhpRtcDescription {
+  type: "offer" | "answer";
+  sdp: string;
+}
+
+export interface PhpCurrentCall {
+  session_id: string;
+  initiator: string;
+  recipient: string;
+  status: string;
+  media_mode: string;
+  offer: PhpRtcDescription | null;
+  answer: PhpRtcDescription | null;
+  created_at: number;
+  updated_at: number;
+  answered_at: number;
+  ended_at: number;
+  ended_by: string;
+  end_reason: string;
+}
+
+export interface PhpChatMessageRow {
+  id: string;
+  from: string;
+  time: number;
+  cursor_time?: number;
+  version?: MessageVersion;
+  text?: string;
+  ciphertext?: string;
+  iv?: string;
+  keys?: Record<string, string>;
+  can_delete?: boolean;
+  can_edit?: boolean;
+  seen_by_peer?: boolean;
+  reply_to_id?: string;
+  reactions?: PhpChatReactionSummaryItem[];
+  own_reaction?: string;
+  image_url?: string;
+  image_download_url?: string;
+  image_download_name?: string;
+  image_expires_at?: number;
+  image_mime?: string;
+  image_expired?: boolean;
+  video_url?: string;
+  video_download_url?: string;
+  video_download_name?: string;
+  video_expires_at?: number;
+  video_mime?: string;
+  video_expired?: boolean;
+  voice_url?: string;
+  voice_mime?: string;
+  voice_duration_ms?: number;
+  voice_delete_after?: number;
+  voice_needs_recipient_play_ack?: boolean;
+  voice_expired?: boolean;
+  pdf_url?: string;
+  pdf_download_url?: string;
+  pdf_download_name?: string;
+  pdf_expires_at?: number;
+  pdf_size?: number;
+  pdf_expired?: boolean;
+  audio_url?: string;
+  audio_download_url?: string;
+  audio_download_name?: string;
+  audio_expires_at?: number;
+  audio_size?: number;
+  audio_mime?: string;
+  audio_expired?: boolean;
+}
+
+export interface PhpChatSendResponse {
+  ok: true;
+  message: PhpChatMessageRow;
+}
+
+export interface PhpChatFetchEnvelope {
+  ok: true;
+  messages: PhpChatMessageRow[];
+  has_older?: boolean;
+  peer_last_read?: number;
+  current_call?: PhpCurrentCall | null;
+}
+
+export type PhpChatFetchPayload = PhpChatMessageRow[] | PhpChatFetchEnvelope;
+
+export interface NormalizedPhpChatFetchPayload {
+  messages: PhpChatMessageRow[];
+  hasOlder: boolean;
+  peerLastRead: number | null;
+  currentCall: PhpCurrentCall | null | undefined;
+}
+
+export interface PhpReadStateResponse {
+  peer_last_read: number;
+  current_call: PhpCurrentCall | null;
+}
+
+export interface NormalizedPhpReadStateResponse {
+  peerLastRead: number;
+  currentCall: PhpCurrentCall | null;
+}
+
+export interface PhpIncomingCallPollResponse {
+  ok: boolean;
+  unchanged: boolean;
+  version: number;
+  call: PhpCurrentCall | null;
+}
+
+export interface PhpMessageNotificationThread {
+  thread_id: string;
+  type: ThreadType | "";
+  label: string;
+  url: string;
+  unread: number;
+  updated_at: number;
+  latest_unread_at: number;
+  latest_reaction_at: number;
+  has_unseen_reaction: boolean;
+  notification_sender_label: string;
+  notification_preview: string;
+}
+
+export interface PhpMessageNotificationsResponse {
+  ok: boolean;
+  unchanged: boolean;
+  version: number;
+  threads: PhpMessageNotificationThread[];
+}

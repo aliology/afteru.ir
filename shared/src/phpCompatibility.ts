@@ -1,0 +1,282 @@
+import type {
+  NormalizedPhpChatFetchPayload,
+  NormalizedPhpReadStateResponse,
+  PhpChatFetchPayload,
+  PhpChatMessageRow,
+  PhpChatReactionSummaryItem,
+  PhpCurrentCall,
+  PhpIncomingCallPollResponse,
+  PhpMessageNotificationThread,
+  PhpMessageNotificationsResponse,
+  PhpReadStateResponse,
+  PhpRtcDescription
+} from "./phpApiTypes";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function normalizeString(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function normalizeNumber(value: unknown): number {
+  return Number.isFinite(Number(value)) ? Number(value) : 0;
+}
+
+function normalizeBoolean(value: unknown): boolean {
+  return !!value;
+}
+
+function normalizeWrappedKeys(value: unknown): Record<string, string> | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+
+  const normalizedKeys = Object.entries(value).reduce<Record<string, string>>((nextKeys, [email, wrappedKey]) => {
+    if (typeof wrappedKey === "string" && wrappedKey) {
+      nextKeys[email] = wrappedKey;
+    }
+    return nextKeys;
+  }, {});
+
+  return Object.keys(normalizedKeys).length > 0 ? normalizedKeys : undefined;
+}
+
+export function normalizePhpRtcDescription(value: unknown): PhpRtcDescription | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const type = normalizeString(value.type);
+  if (type !== "offer" && type !== "answer") {
+    return null;
+  }
+
+  const sdp = normalizeString(value.sdp);
+  if (!sdp) {
+    return null;
+  }
+
+  return {
+    type,
+    sdp
+  };
+}
+
+export function normalizePhpCurrentCall(value: unknown): PhpCurrentCall | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const sessionId = normalizeString(value.session_id);
+  const status = normalizeString(value.status);
+  if (!sessionId || !status) {
+    return null;
+  }
+
+  return {
+    session_id: sessionId,
+    initiator: normalizeString(value.initiator),
+    recipient: normalizeString(value.recipient),
+    status,
+    media_mode: normalizeString(value.media_mode) || "voice_relay",
+    offer: normalizePhpRtcDescription(value.offer),
+    answer: normalizePhpRtcDescription(value.answer),
+    created_at: normalizeNumber(value.created_at),
+    updated_at: normalizeNumber(value.updated_at),
+    answered_at: normalizeNumber(value.answered_at),
+    ended_at: normalizeNumber(value.ended_at),
+    ended_by: normalizeString(value.ended_by),
+    end_reason: normalizeString(value.end_reason)
+  };
+}
+
+export function normalizePhpReactionSummaryItems(value: unknown): PhpChatReactionSummaryItem[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value
+    .filter(isRecord)
+    .map((item) => ({
+      emoji: normalizeString(item.emoji),
+      count: normalizeNumber(item.count),
+      reacted: normalizeBoolean(item.reacted)
+    }))
+    .filter((item) => item.emoji !== "");
+}
+
+export function normalizePhpChatMessageRow(value: unknown): PhpChatMessageRow {
+  if (!isRecord(value)) {
+    return {
+      id: "",
+      from: "",
+      time: 0
+    };
+  }
+
+  return {
+    id: normalizeString(value.id),
+    from: normalizeString(value.from),
+    time: normalizeNumber(value.time),
+    cursor_time: normalizeNumber(value.cursor_time) || undefined,
+    version: value.version === "server-v1" || value.version === "e2ee-v1" ? value.version : undefined,
+    text: normalizeString(value.text) || undefined,
+    ciphertext: normalizeString(value.ciphertext) || undefined,
+    iv: normalizeString(value.iv) || undefined,
+    keys: normalizeWrappedKeys(value.keys),
+    can_delete: normalizeBoolean(value.can_delete),
+    can_edit: normalizeBoolean(value.can_edit),
+    seen_by_peer: normalizeBoolean(value.seen_by_peer),
+    reply_to_id: normalizeString(value.reply_to_id) || undefined,
+    reactions: normalizePhpReactionSummaryItems(value.reactions),
+    own_reaction: normalizeString(value.own_reaction) || undefined,
+    image_url: normalizeString(value.image_url) || undefined,
+    image_download_url: normalizeString(value.image_download_url) || undefined,
+    image_download_name: normalizeString(value.image_download_name) || undefined,
+    image_expires_at: normalizeNumber(value.image_expires_at) || undefined,
+    image_mime: normalizeString(value.image_mime) || undefined,
+    image_expired: normalizeBoolean(value.image_expired),
+    video_url: normalizeString(value.video_url) || undefined,
+    video_download_url: normalizeString(value.video_download_url) || undefined,
+    video_download_name: normalizeString(value.video_download_name) || undefined,
+    video_expires_at: normalizeNumber(value.video_expires_at) || undefined,
+    video_mime: normalizeString(value.video_mime) || undefined,
+    video_expired: normalizeBoolean(value.video_expired),
+    voice_url: normalizeString(value.voice_url) || undefined,
+    voice_mime: normalizeString(value.voice_mime) || undefined,
+    voice_duration_ms: normalizeNumber(value.voice_duration_ms) || undefined,
+    voice_delete_after: normalizeNumber(value.voice_delete_after) || undefined,
+    voice_needs_recipient_play_ack: normalizeBoolean(value.voice_needs_recipient_play_ack),
+    voice_expired: normalizeBoolean(value.voice_expired),
+    pdf_url: normalizeString(value.pdf_url) || undefined,
+    pdf_download_url: normalizeString(value.pdf_download_url) || undefined,
+    pdf_download_name: normalizeString(value.pdf_download_name) || undefined,
+    pdf_expires_at: normalizeNumber(value.pdf_expires_at) || undefined,
+    pdf_size: normalizeNumber(value.pdf_size) || undefined,
+    pdf_expired: normalizeBoolean(value.pdf_expired),
+    audio_url: normalizeString(value.audio_url) || undefined,
+    audio_download_url: normalizeString(value.audio_download_url) || undefined,
+    audio_download_name: normalizeString(value.audio_download_name) || undefined,
+    audio_expires_at: normalizeNumber(value.audio_expires_at) || undefined,
+    audio_size: normalizeNumber(value.audio_size) || undefined,
+    audio_mime: normalizeString(value.audio_mime) || undefined,
+    audio_expired: normalizeBoolean(value.audio_expired)
+  };
+}
+
+export function normalizePhpChatFetchPayload(payload: unknown): NormalizedPhpChatFetchPayload {
+  if (Array.isArray(payload)) {
+    return {
+      messages: payload.map(normalizePhpChatMessageRow),
+      hasOlder: false,
+      peerLastRead: null,
+      currentCall: undefined
+    };
+  }
+
+  if (!isRecord(payload)) {
+    return {
+      messages: [],
+      hasOlder: false,
+      peerLastRead: null,
+      currentCall: undefined
+    };
+  }
+
+  return {
+    messages: Array.isArray(payload.messages) ? payload.messages.map(normalizePhpChatMessageRow) : [],
+    hasOlder: normalizeBoolean(payload.has_older),
+    peerLastRead: Object.prototype.hasOwnProperty.call(payload, "peer_last_read")
+      ? Math.max(0, normalizeNumber(payload.peer_last_read))
+      : null,
+    currentCall: Object.prototype.hasOwnProperty.call(payload, "current_call")
+      ? normalizePhpCurrentCall(payload.current_call)
+      : undefined
+  };
+}
+
+export function normalizePhpReadStateResponse(payload: unknown): NormalizedPhpReadStateResponse {
+  if (!isRecord(payload)) {
+    return {
+      peerLastRead: 0,
+      currentCall: null
+    };
+  }
+
+  return {
+    peerLastRead: Math.max(0, normalizeNumber(payload.peer_last_read)),
+    currentCall: normalizePhpCurrentCall(payload.current_call)
+  };
+}
+
+export function normalizePhpMessageNotificationThread(value: unknown): PhpMessageNotificationThread | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const type = normalizeString(value.type);
+
+  return {
+    thread_id: normalizeString(value.thread_id),
+    type: type === "direct" || type === "group" ? type : "",
+    label: normalizeString(value.label),
+    url: normalizeString(value.url),
+    unread: Math.max(0, normalizeNumber(value.unread)),
+    updated_at: Math.max(0, normalizeNumber(value.updated_at)),
+    latest_unread_at: Math.max(0, normalizeNumber(value.latest_unread_at)),
+    latest_reaction_at: Math.max(0, normalizeNumber(value.latest_reaction_at)),
+    has_unseen_reaction: normalizeBoolean(value.has_unseen_reaction),
+    notification_sender_label: normalizeString(value.notification_sender_label),
+    notification_preview: normalizeString(value.notification_preview)
+  };
+}
+
+export function normalizePhpMessageNotificationsResponse(payload: unknown): PhpMessageNotificationsResponse {
+  if (!isRecord(payload)) {
+    return {
+      ok: false,
+      unchanged: false,
+      version: 0,
+      threads: []
+    };
+  }
+
+  return {
+    ok: normalizeBoolean(payload.ok),
+    unchanged: normalizeBoolean(payload.unchanged),
+    version: Math.max(0, normalizeNumber(payload.version)),
+    threads: Array.isArray(payload.threads)
+      ? payload.threads
+          .map(normalizePhpMessageNotificationThread)
+          .filter((thread): thread is PhpMessageNotificationThread => thread !== null)
+      : []
+  };
+}
+
+export function normalizePhpIncomingCallPollResponse(payload: unknown): PhpIncomingCallPollResponse {
+  if (!isRecord(payload)) {
+    return {
+      ok: false,
+      unchanged: false,
+      version: 0,
+      call: null
+    };
+  }
+
+  return {
+    ok: normalizeBoolean(payload.ok),
+    unchanged: normalizeBoolean(payload.unchanged),
+    version: Math.max(0, normalizeNumber(payload.version)),
+    call: normalizePhpCurrentCall(payload.call)
+  };
+}
+
+export function isPhpChatFetchEnvelope(payload: unknown): payload is Exclude<PhpChatFetchPayload, PhpChatMessageRow[]> {
+  return isRecord(payload) && Array.isArray(payload.messages);
+}
+
+export function isPhpReadStateResponse(payload: unknown): payload is PhpReadStateResponse {
+  return isRecord(payload) && Object.prototype.hasOwnProperty.call(payload, "peer_last_read");
+}
