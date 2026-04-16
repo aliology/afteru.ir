@@ -224,11 +224,19 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
 
-        guideDetails.open = true;
-        guideDetails.scrollIntoView({
-            behavior: 'smooth',
-            block: 'start',
-        });
+        const guideSummary = guideDetails.querySelector('.app-guide-summary');
+        if (!guideDetails.open && guideSummary) {
+            guideSummary.click();
+        } else {
+            guideDetails.open = true;
+        }
+
+        window.setTimeout(function() {
+            guideDetails.scrollIntoView({
+                behavior: 'smooth',
+                block: 'start',
+            });
+        }, 120);
     }
 
     if (guideTrigger && guideDetails) {

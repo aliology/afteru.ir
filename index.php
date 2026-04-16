@@ -257,6 +257,7 @@ app_close_session_readonly();
     <?=app_render_help_guide('login', 'app-guide-login')?>
     </div>
 
+    <script src="assets/site.js?v=<?=filemtime(__DIR__.'/assets/site.js')?>"></script>
     <script src="assets/crypto.js?v=<?=filemtime(__DIR__.'/assets/crypto.js')?>"></script>
     <?=app_render_page_loader_script()?>
     <script nonce="<?=app_csp_nonce()?>">

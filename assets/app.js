@@ -206,6 +206,73 @@ document.addEventListener('DOMContentLoaded', function() {
         window.SiteTabAttention.markThreadRead(threadId);
     }
 
+    function messageLoaderNode() {
+        let loader = document.getElementById('chat-message-loader');
+        if (loader || !chatBox || !chatBox.parentNode) {
+            return loader;
+        }
+
+        loader = document.createElement('div');
+        loader.id = 'chat-message-loader';
+        loader.className = 'chat-message-loader';
+        loader.hidden = true;
+        loader.setAttribute('aria-live', 'polite');
+        loader.innerHTML = [
+            '<div class="app-page-loader-spinner" aria-hidden="true"></div>',
+            '<div class="app-page-loader-text">در حال بارگذاری پیام‌ها...</div>'
+        ].join('');
+        chatBox.parentNode.insertBefore(loader, chatBox);
+        return loader;
+    }
+
+    function showMessageLoader(message) {
+        const loader = messageLoaderNode();
+        if (!loader) {
+            return;
+        }
+
+        const textNode = loader.querySelector('.app-page-loader-text');
+        if (textNode && message) {
+            textNode.textContent = String(message);
+        }
+
+        loader.hidden = false;
+        loader.classList.remove('is-hidden');
+        messageLoaderVisible = true;
+    }
+
+    function hideMessageLoader() {
+        if (messageLoaderTimer) {
+            window.clearTimeout(messageLoaderTimer);
+            messageLoaderTimer = null;
+        }
+
+        const loader = document.getElementById('chat-message-loader');
+        if (!loader) {
+            messageLoaderVisible = false;
+            return;
+        }
+
+        loader.classList.add('is-hidden');
+        messageLoaderVisible = false;
+        window.setTimeout(function() {
+            if (!messageLoaderVisible) {
+                loader.hidden = true;
+            }
+        }, 220);
+    }
+
+    function queueMessageLoader(message, delayMs) {
+        if (messageLoaderTimer) {
+            window.clearTimeout(messageLoaderTimer);
+        }
+
+        messageLoaderTimer = window.setTimeout(function() {
+            messageLoaderTimer = null;
+            showMessageLoader(message);
+        }, Math.max(0, Number(delayMs || 0)));
+    }
+
     let currentCallAudioSessionId = '';
     let callPlaybackQueue = [];
     let playedCallChunkIds = new Set();
@@ -238,6 +305,8 @@ document.addEventListener('DOMContentLoaded', function() {
     let hasFrozenRemoteFrame = false;
     let localVideoDragState = null;
     let stickerPickerCloseTimer = null;
+    let messageLoaderTimer = null;
+    let messageLoaderVisible = false;
     const quickReactionEmojis = ['❤️', '👍', '😂', '🔥', '😮', '😢'];
     const stickerPack = [
         { emoji: '😀', label: 'خنده' },
@@ -5576,23 +5645,32 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     async function loadAllMessages(forceScroll) {
-        const response = await pollingFetch(buildFetchUrl(0, 0, 150), {
-            cache: 'no-store'
-        }, document.hidden ? 30000 : 20000);
-        if (!response.ok) {
-            throw new Error('بارگذاری پیام‌ها انجام نشد.');
+        const shouldShowLoader = !chatReady || renderedMessageIds.size === 0 || chatBox.childElementCount === 0;
+        if (shouldShowLoader) {
+            queueMessageLoader('در حال بارگذاری پیام‌ها...', 180);
         }
-        const payload = normalizeFetchPayload(await response.json());
-        const messages = await decryptRows(payload.messages);
-        chatBox.innerHTML = '';
-        lastMsgTime = 0;
-        oldestLoadedCursorTime = 0;
-        hasOlderHistory = !!payload.hasOlder;
-        renderedMessageIds = new Set();
-        messageLookup = new Map();
-        appendMessages(messages, forceScroll, false);
-        await applyFetchMeta(payload);
-        clearCurrentThreadTabAttention();
+
+        try {
+            const response = await pollingFetch(buildFetchUrl(0, 0, 150), {
+                cache: 'no-store'
+            }, document.hidden ? 30000 : 20000);
+            if (!response.ok) {
+                throw new Error('بارگذاری پیام‌ها انجام نشد.');
+            }
+            const payload = normalizeFetchPayload(await response.json());
+            const messages = await decryptRows(payload.messages);
+            chatBox.innerHTML = '';
+            lastMsgTime = 0;
+            oldestLoadedCursorTime = 0;
+            hasOlderHistory = !!payload.hasOlder;
+            renderedMessageIds = new Set();
+            messageLookup = new Map();
+            appendMessages(messages, forceScroll, false);
+            await applyFetchMeta(payload);
+            clearCurrentThreadTabAttention();
+        } finally {
+            hideMessageLoader();
+        }
     }
 
     async function loadOlderMessages() {

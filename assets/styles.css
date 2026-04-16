@@ -718,15 +718,27 @@ body.home-page #particles-js {
 }
 
 .app-guide-panel {
-    display: none;
-    padding: 0 18px 18px;
+    height: 0;
+    overflow: hidden;
+    opacity: 0;
+    padding: 0 18px;
+    transition: height 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease, padding 0.34s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.app-guide[open] .app-guide-panel {
+.app-guide.is-open .app-guide-panel,
+.app-guide.is-opening .app-guide-panel,
+.app-guide.is-closing .app-guide-panel {
     display: block;
 }
 
-.app-guide[open] .app-guide-summary-icon {
+.app-guide.is-open .app-guide-panel,
+.app-guide.is-opening .app-guide-panel {
+    opacity: 1;
+    padding-bottom: 18px;
+}
+
+.app-guide.is-open .app-guide-summary-icon,
+.app-guide.is-opening .app-guide-summary-icon {
     transform: rotate(180deg);
 }
 
@@ -2848,6 +2860,7 @@ form {
 }
 
 .chat-container {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-height: 95vh;
@@ -4408,6 +4421,37 @@ body.chat-page::before {
     padding: 150px 18px 108px;
     background: transparent;
     border-radius: 0;
+}
+
+.chat-page .chat-message-loader {
+    position: absolute;
+    top: 7.6rem;
+    right: 18px;
+    left: 18px;
+    z-index: 6;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    min-height: clamp(180px, 34vh, 320px);
+    padding: 24px 18px;
+    border-radius: 24px;
+    background:
+        radial-gradient(circle at top left, rgba(71, 111, 156, 0.22), transparent 28%),
+        radial-gradient(circle at top right, rgba(48, 85, 128, 0.16), transparent 30%),
+        linear-gradient(180deg, rgba(13, 23, 34, 0.94) 0%, rgba(19, 32, 45, 0.93) 50%, rgba(23, 38, 53, 0.92) 100%);
+    color: #f7f1e6;
+    border: 1px solid rgba(214, 186, 130, 0.14);
+    box-shadow: 0 20px 46px rgba(0, 0, 0, 0.28);
+    backdrop-filter: blur(10px);
+    transition: opacity 0.22s ease, visibility 0.22s ease;
+}
+
+.chat-page .chat-message-loader.is-hidden {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
 }
 
 .chat-page.chat-group .chat-box {

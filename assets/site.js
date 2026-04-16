@@ -564,6 +564,90 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 document.addEventListener('DOMContentLoaded', function() {
+    const guides = document.querySelectorAll('.app-guide');
+
+    guides.forEach(function(guide) {
+        const summary = guide.querySelector('.app-guide-summary');
+        const panel = guide.querySelector('.app-guide-panel');
+
+        if (!summary || !panel) {
+            return;
+        }
+
+        panel.style.height = guide.open ? 'auto' : '0px';
+        summary.setAttribute('aria-expanded', guide.open ? 'true' : 'false');
+        guide.classList.remove('is-opening', 'is-closing');
+        if (guide.open) {
+            guide.classList.add('is-open');
+        }
+
+        function isExpanded() {
+            return guide.classList.contains('is-open') || guide.classList.contains('is-opening');
+        }
+
+        function finishOpen() {
+            panel.style.height = 'auto';
+            guide.classList.remove('is-opening');
+            guide.classList.add('is-open');
+            delete guide.dataset.animating;
+            summary.setAttribute('aria-expanded', 'true');
+        }
+
+        function finishClose() {
+            guide.open = false;
+            guide.classList.remove('is-closing', 'is-open');
+            panel.style.height = '0px';
+            delete guide.dataset.animating;
+            summary.setAttribute('aria-expanded', 'false');
+        }
+
+        function openGuide() {
+            if (guide.dataset.animating === '1' || isExpanded()) {
+                return;
+            }
+
+            guide.dataset.animating = '1';
+            guide.open = true;
+            guide.classList.remove('is-closing');
+            guide.classList.add('is-opening');
+            panel.style.height = '0px';
+
+            window.requestAnimationFrame(function() {
+                panel.style.height = panel.scrollHeight + 'px';
+            });
+
+            window.setTimeout(finishOpen, 340);
+        }
+
+        function closeGuide() {
+            if (guide.dataset.animating === '1' || !isExpanded()) {
+                return;
+            }
+
+            guide.dataset.animating = '1';
+            panel.style.height = panel.scrollHeight + 'px';
+            guide.classList.remove('is-opening', 'is-open');
+            guide.classList.add('is-closing');
+
+            window.requestAnimationFrame(function() {
+                panel.style.height = '0px';
+            });
+
+            window.setTimeout(finishClose, 340);
+        }
+
+        summary.addEventListener('click', function(event) {
+            event.preventDefault();
+            if (isExpanded()) {
+                closeGuide();
+                return;
+            }
+            openGuide();
+        });
+    });
+});
+
+document.addEventListener('DOMContentLoaded', function() {
     const groupPanels = document.querySelectorAll('.group-create-panel');
 
     groupPanels.forEach(function(panel) {
