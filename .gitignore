@@ -3,7 +3,6 @@ storage/*
 !storage/.htaccess
 
 # Extra safety for known runtime files/directories
-#storage/messages/
 storage/recent/
 storage/read/
 storage/ratelimits/
