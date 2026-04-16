@@ -748,10 +748,13 @@ function app_message_storage_prune_thread_before_time($descriptor, $cutoffTime) 
             app_message_storage_stream_thread_rows_from_path($path, function ($messageRow) use ($cutoffTime, &$result, &$keptLatestCursorTime, &$firstRow, $tempHandle, $writeChunk) {
                 $messageTime = max(0, (int) ($messageRow['time'] ?? 0));
                 $cursorTime = app_message_cursor_time($messageRow);
+                $retentionTime = $messageTime > 0 ? $messageTime : $cursorTime;
 
                 // Retention is based on when the message was originally sent, not
                 // on later reactions or other activity attached to that row.
-                if ($messageTime > 0 && $messageTime < $cutoffTime) {
+                // For legacy rows that do not have a usable `time`, fall back to
+                // the best available cursor timestamp so they do not become immortal.
+                if ($retentionTime > 0 && $retentionTime < $cutoffTime) {
                     $result['removed'] += 1;
                     $result['removed_rows'][] = $messageRow;
                     return true;
@@ -782,15 +785,6 @@ function app_message_storage_prune_thread_before_time($descriptor, $cutoffTime) 
 
         $result['changed'] = true;
         app_clear_json_read_cache($path);
-
-        if (($descriptor['thread_type'] ?? '') === 'direct' && $result['kept'] === 0) {
-            @unlink($tempPath);
-            @unlink($path);
-            app_message_storage_delete_meta($descriptor);
-            $result['thread_deleted'] = true;
-            clearstatcache(false, $path);
-            return $result;
-        }
 
         if (!rename($tempPath, $path)) {
             @unlink($tempPath);
@@ -843,7 +837,12 @@ function app_message_storage_resolve_reply_to_message_id($descriptor, $candidate
 
 function app_message_storage_direct_has_storage($chatPair) {
     $descriptor = app_message_storage_direct_descriptor($chatPair);
-    return is_array($descriptor) && app_message_storage_thread_has_messages($descriptor);
+    if (!is_array($descriptor)) {
+        return false;
+    }
+
+    $path = app_message_storage_thread_path($descriptor);
+    return $path !== '' && is_file($path);
 }
 
 function app_message_storage_thread_participants_from_path($path) {

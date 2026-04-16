@@ -4041,10 +4041,15 @@ function app_cleanup_expired_chat_messages_if_due($force = false) {
 
         if (
             !$hasActiveRun
-            || max(0, (int) ($state['cutoff'] ?? 0)) !== $cutoff
             || !is_array($state['files'] ?? null)
         ) {
             $state = app_chat_retention_initialize_cleanup_state($cutoff, $force ? 'manual' : 'auto');
+        }
+
+        $runCutoff = max(0, (int) ($state['cutoff'] ?? 0));
+        if ($runCutoff <= 0) {
+            $runCutoff = $cutoff;
+            $state['cutoff'] = $runCutoff;
         }
 
         $files = array_values(array_filter((array) ($state['files'] ?? []), 'is_string'));
@@ -4061,7 +4066,8 @@ function app_cleanup_expired_chat_messages_if_due($force = false) {
         $lastCheckpointAt = $runStartedAt;
         $checkpointEvery = max(1, (int) APP_CHAT_RETENTION_CLEANUP_CHECKPOINT_FILES);
         $timeBudget = max(1, (int) APP_CHAT_RETENTION_CLEANUP_TIME_BUDGET_SECONDS);
-        $batchLimit = min($totalFiles, $batchStart + APP_CHAT_RETENTION_BATCH_SIZE);
+        $batchSizeLimit = $force ? $totalFiles : APP_CHAT_RETENTION_BATCH_SIZE;
+        $batchLimit = min($totalFiles, $batchStart + max(1, (int) $batchSizeLimit));
         $processedBase = max($batchStart, max(0, (int) ($state['processed_files'] ?? 0)));
 
         $checkpointState = function () use (&$state, $statePath, &$lastCheckpointAt) {
@@ -4085,7 +4091,7 @@ function app_cleanup_expired_chat_messages_if_due($force = false) {
                     }
 
                     if (!app_chat_retention_thread_is_exempt($threadAudience)) {
-                        $result = app_message_storage_prune_thread_before_time($descriptor, $cutoff);
+                        $result = app_message_storage_prune_thread_before_time($descriptor, $runCutoff);
                         $removedRows = is_array($result['removed_rows'] ?? null) ? $result['removed_rows'] : [];
                         if (!empty($removedRows)) {
                             app_delete_images_from_messages($removedRows);
@@ -4151,7 +4157,7 @@ function app_cleanup_expired_chat_messages_if_due($force = false) {
             'total_files' => max(0, (int) ($state['total_files'] ?? 0)),
             'remaining_files' => max(0, $totalFiles - max(0, (int) ($state['processed_files'] ?? 0))),
             'processed_this_batch' => $processedThisBatch,
-            'cutoff' => $cutoff,
+            'cutoff' => $runCutoff,
             'run_at' => $now,
         ];
     } finally {
@@ -6190,7 +6196,7 @@ function app_recent_direct_emails_for_user($myEmail, $users = null) {
         if (!empty($normalizedRecentDirectEmails)) {
             $activeRecentDirectEmails = [];
             foreach ($normalizedRecentDirectEmails as $candidateEmail) {
-                if (app_message_storage_direct_has_storage([$myEmail, $candidateEmail])) {
+                if (app_user_exists($candidateEmail, $users) || app_message_storage_direct_has_storage([$myEmail, $candidateEmail])) {
                     $activeRecentDirectEmails[] = $candidateEmail;
                 }
             }
