@@ -2,7 +2,32 @@ import { useEffect, useRef, useState } from "react";
 import type { RecentThreadItem } from "@afteru/shared";
 import { fetchPhpRecentThreads } from "./lib/phpApiClient";
 
-function buildRecentThreadsUrl(version: number) {
+declare global {
+  interface Window {
+    AfteruMigrationConfig?: {
+      pageTitle?: string;
+      recentThreadsApiUrl?: string;
+      pollIntervalMs?: number;
+    };
+  }
+}
+
+const migrationRuntimeConfig = {
+  pageTitle:
+    typeof window !== "undefined" && typeof window.AfteruMigrationConfig?.pageTitle === "string"
+      ? window.AfteruMigrationConfig.pageTitle
+      : "Afteru Migration Preview",
+  recentThreadsApiUrl:
+    typeof window !== "undefined" && typeof window.AfteruMigrationConfig?.recentThreadsApiUrl === "string"
+      ? window.AfteruMigrationConfig.recentThreadsApiUrl
+      : "api",
+  pollIntervalMs:
+    typeof window !== "undefined" && Number(window.AfteruMigrationConfig?.pollIntervalMs) >= 3000
+      ? Number(window.AfteruMigrationConfig?.pollIntervalMs)
+      : 12000
+};
+
+function buildRecentThreadsUrl(apiUrl: string, version: number) {
   const params = new URLSearchParams({
     action: "message_notifications"
   });
@@ -11,7 +36,7 @@ function buildRecentThreadsUrl(version: number) {
     params.set("since", String(version));
   }
 
-  return `api?${params.toString()}`;
+  return `${apiUrl}?${params.toString()}`;
 }
 
 function ThreadBadge({ thread }: { thread: RecentThreadItem }) {
@@ -134,12 +159,16 @@ export function App() {
   const versionRef = useRef(0);
 
   useEffect(() => {
+    document.title = migrationRuntimeConfig.pageTitle;
+  }, []);
+
+  useEffect(() => {
     let isDisposed = false;
     let pollTimer = 0;
 
     async function loadThreads() {
       try {
-        const response = await fetchPhpRecentThreads(buildRecentThreadsUrl(versionRef.current), {
+        const response = await fetchPhpRecentThreads(buildRecentThreadsUrl(migrationRuntimeConfig.recentThreadsApiUrl, versionRef.current), {
           credentials: "same-origin",
           cache: "no-store"
         });
@@ -164,7 +193,7 @@ export function App() {
         setIsLoading(false);
       } finally {
         if (!isDisposed) {
-          pollTimer = window.setTimeout(loadThreads, 12000);
+          pollTimer = window.setTimeout(loadThreads, migrationRuntimeConfig.pollIntervalMs);
         }
       }
     }

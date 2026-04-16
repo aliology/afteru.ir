@@ -1,0 +1,57 @@
+<?php
+require_once __DIR__ . '/bootstrap.php';
+
+app_bootstrap_session();
+$myEmail = require_logged_in_user_or_403();
+app_close_session_readonly();
+
+$manifestPath = __DIR__ . '/frontend/dist/manifest.json';
+$manifest = is_file($manifestPath) ? json_read_file($manifestPath, []) : [];
+$entry = is_array($manifest) ? ($manifest['index.html'] ?? null) : null;
+$assetBasePath = 'frontend/dist/';
+$entryScriptPath = is_array($entry) ? trim((string) ($entry['file'] ?? '')) : '';
+$entryStylePaths = is_array($entry) && is_array($entry['css'] ?? null) ? $entry['css'] : [];
+$nonce = app_csp_nonce();
+?>
+<!DOCTYPE html>
+<html lang="en" class="home-page">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Afteru Migration Preview</title>
+    <?=app_render_pwa_head_tags()?>
+    <?php foreach ($entryStylePaths as $stylePath): ?>
+        <?php if (is_string($stylePath) && $stylePath !== ''): ?>
+            <link rel="stylesheet" href="<?=htmlspecialchars($assetBasePath . ltrim($stylePath, '/'))?>">
+        <?php endif; ?>
+    <?php endforeach; ?>
+</head>
+<body class="home-page">
+<?=app_render_page_loader('Loading migration preview...')?>
+<div id="root">
+    <?php if ($entryScriptPath === ''): ?>
+        <main style="min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box;">
+            <section style="width:min(720px,100%);padding:32px;border-radius:28px;background:rgba(15,23,32,.82);border:1px solid rgba(148,163,184,.2);box-shadow:0 24px 60px rgba(0,0,0,.28);backdrop-filter:blur(14px);color:#f8fafc;">
+                <h1 style="margin:0 0 12px;font-size:2rem;">Migration preview build is missing</h1>
+                <p style="margin:0;color:#cbd5e1;line-height:1.7;">
+                    The React preview route is ready, but <code>frontend/dist/manifest.json</code> is not available on this host yet.
+                    Run <code>npm run build</code> locally and upload the generated <code>frontend/dist</code> folder.
+                </p>
+            </section>
+        </main>
+    <?php endif; ?>
+</div>
+<script nonce="<?=htmlspecialchars($nonce)?>">
+window.AfteruMigrationConfig = <?=json_encode([
+    'pageTitle' => 'Afteru Migration Preview',
+    'recentThreadsApiUrl' => app_url('api'),
+    'pollIntervalMs' => 12000,
+    'currentUserEmail' => $myEmail,
+], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)?>;
+</script>
+<?php if ($entryScriptPath !== ''): ?>
+    <script type="module" src="<?=htmlspecialchars($assetBasePath . ltrim($entryScriptPath, '/'))?>"></script>
+<?php endif; ?>
+<?=app_render_page_loader_script()?>
+</body>
+</html>

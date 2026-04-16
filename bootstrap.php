@@ -802,6 +802,7 @@ function app_route_path($route) {
         'settings' => 'settings',
         'api' => 'api',
         'recent-chats' => 'recent-chats',
+        'react-recent-preview' => 'react-recent-preview',
     ];
 
     return $routes[$route] ?? $route;
