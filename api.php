@@ -1672,11 +1672,40 @@ if ($action === 'voice') {
         exit('VOICE');
     }
 
+    $streamPath = $path;
+    $streamMime = (string) ($voice['mime'] ?? 'audio/mp4');
+    $temporaryStreamPath = '';
+
+    if ($streamMime !== 'audio/mp4') {
+        $tempBase = tempnam(sys_get_temp_dir(), 'afteru-voice-');
+        if ($tempBase !== false) {
+            $temporaryStreamPath = $tempBase . '.m4a';
+            @unlink($tempBase);
+
+            $transcodeLock = app_acquire_ffmpeg_transcode_lock();
+            if (is_resource($transcodeLock)) {
+                try {
+                    if (app_optimize_uploaded_voice($path, $temporaryStreamPath)) {
+                        $streamPath = $temporaryStreamPath;
+                        $streamMime = 'audio/mp4';
+                    }
+                } finally {
+                    app_release_ffmpeg_transcode_lock($transcodeLock);
+                }
+            }
+
+            if ($streamPath !== $temporaryStreamPath && is_file($temporaryStreamPath)) {
+                @unlink($temporaryStreamPath);
+                $temporaryStreamPath = '';
+            }
+        }
+    }
+
     app_send_security_headers();
     app_send_no_cache_headers();
     if (!headers_sent()) {
-        header('Content-Type: ' . $voice['mime']);
-        header('Content-Length: ' . filesize($path));
+        header('Content-Type: ' . $streamMime);
+        header('Content-Length: ' . filesize($streamPath));
         // Voice messages are keyed by unique message ID. The file is auto-deleted
         // after 6 hours server-side; matching browser cache TTL avoids re-fetches
         // on page reload or when the user opens the chat again.
@@ -1684,7 +1713,10 @@ if ($action === 'voice') {
         header('Cross-Origin-Resource-Policy: same-origin');
         header('Content-Disposition: inline');
     }
-    readfile($path);
+    readfile($streamPath);
+    if ($temporaryStreamPath !== '' && is_file($temporaryStreamPath)) {
+        @unlink($temporaryStreamPath);
+    }
     exit;
 }
 

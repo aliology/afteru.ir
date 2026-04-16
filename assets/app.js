@@ -2424,13 +2424,13 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         const androidCandidates = [
+            'audio/mp4',
             'audio/webm;codecs=opus',
             'audio/webm',
             'video/webm;codecs=opus',
             'video/webm',
             'audio/ogg;codecs=opus',
-            'audio/ogg',
-            'audio/mp4'
+            'audio/ogg'
         ];
         const otherCandidates = [
             'audio/mp4',

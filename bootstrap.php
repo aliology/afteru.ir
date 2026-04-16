@@ -3549,12 +3549,7 @@ function app_optimize_uploaded_video($sourcePath, $destinationPath) {
 
 function app_should_optimize_uploaded_voice($mime) {
     $mime = strtolower(trim((string) $mime));
-    return in_array($mime, [
-        'audio/webm',
-        'video/webm',
-        'audio/ogg',
-        'application/ogg',
-    ], true);
+    return $mime !== '' && isset(app_allowed_voice_upload_types()[$mime]);
 }
 
 function app_optimize_uploaded_voice($sourcePath, $destinationPath) {

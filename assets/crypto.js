@@ -145,6 +145,12 @@
         pendingPasswordCache = null;
     }
 
+    function clearUnlockedPrivateKeyState() {
+        removeSession(PRIVATE_JWK_KEY);
+        removeSession(PRIVATE_EMAIL_KEY);
+        removeLocal(PRIVATE_PERSISTED_STATE_KEY);
+    }
+
     function createCryptoError(code, message) {
         const error = new Error(message);
         error.code = String(code || 'crypto-error');
@@ -231,6 +237,21 @@
             .toUpperCase()
             .match(/.{1,4}/g)
             .join(' ');
+    }
+
+    async function publicKeyMatchesPrivateKey(publicJwk, privateJwk) {
+        const normalizedPublicJwk = validatePublicJwkShape(publicJwk);
+        const derivedPublicJwk = derivePublicJwkFromPrivate(privateJwk);
+        if (!normalizedPublicJwk || !derivedPublicJwk) {
+            return false;
+        }
+
+        const [publicFingerprint, derivedFingerprint] = await Promise.all([
+            getPublicKeyFingerprintRaw(normalizedPublicJwk),
+            getPublicKeyFingerprintRaw(derivedPublicJwk)
+        ]);
+
+        return publicFingerprint === derivedFingerprint;
     }
 
     function validatePrivateJwkShape(jwk) {
@@ -494,6 +515,19 @@
             } catch (storageError) {
             }
             return null;
+        }
+    }
+
+    function clearPrivateKeyBoxLocally(email) {
+        const storageKey = privateKeyBoxStorageKey(email);
+        if (!storageKey) {
+            return;
+        }
+
+        try {
+            window.localStorage.removeItem(storageKey);
+        } catch (error) {
+            // Ignore storage failures.
         }
     }
 
@@ -935,12 +969,12 @@
                 throw new Error('اطلاعات کاربر برای راه‌اندازی رمزنگاری در دسترس نیست.');
             }
 
-            let privateJwk = loadUnlockedPrivateJwk(email);
             const storedPublicJwk = validatePublicJwkShape(currentUser.publicKey);
-            const localPrivateKeyBox = loadPrivateKeyBoxLocally(email);
             const remotePrivateKeyBox = validatePrivateKeyBoxShape(currentUser.privateKeyBox);
-            const storedPrivateKeyBox = localPrivateKeyBox || remotePrivateKeyBox;
-            const hasAnyStoredKeyMaterial = !!(currentUser.publicKey || currentUser.privateKeyBox || localPrivateKeyBox);
+            const localPrivateKeyBox = loadPrivateKeyBoxLocally(email);
+            let privateJwk = loadUnlockedPrivateJwk(email);
+            const storedPrivateKeyBox = remotePrivateKeyBox || localPrivateKeyBox;
+            const hasAnyStoredKeyMaterial = !!(storedPublicJwk || remotePrivateKeyBox || localPrivateKeyBox);
 
             if (!hasAnyStoredKeyMaterial) {
                 setStatus('در حال ساخت کلیدهای رمزنگاری گفتگوها...');
@@ -970,8 +1004,18 @@
                 throw new Error('کلید خصوصی ذخیره‌شده این حساب معتبر نیست. برای جلوگیری از از دست رفتن پیام‌های قبلی، بازسازی خودکار متوقف شد.');
             }
 
-            if (remotePrivateKeyBox && !localPrivateKeyBox) {
+            if (remotePrivateKeyBox) {
                 savePrivateKeyBoxLocally(email, remotePrivateKeyBox);
+            }
+
+            if (privateJwk && storedPublicJwk) {
+                const cachedKeyMatchesCurrentPublicKey = await publicKeyMatchesPrivateKey(storedPublicJwk, privateJwk);
+                if (!cachedKeyMatchesCurrentPublicKey) {
+                    // Another device may have rotated this account's E2EE keys.
+                    // Discard the stale unlocked key so we reopen the current box.
+                    clearUnlockedPrivateKeyState();
+                    privateJwk = null;
+                }
             }
 
             if (!privateJwk) {
@@ -992,6 +1036,15 @@
 
                     setStatus('در حال بازسازی کلیدهای رمزنگاری...');
                     return regenerateKeysWithPassword(email, password);
+                }
+
+                if (storedPublicJwk) {
+                    const openedKeyMatchesCurrentPublicKey = await publicKeyMatchesPrivateKey(storedPublicJwk, privateJwk);
+                    if (!openedKeyMatchesCurrentPublicKey) {
+                        clearUnlockedPrivateKeyState();
+                        clearPrivateKeyBoxLocally(email);
+                        throw new Error('کلیدهای رمزنگاری این دستگاه قدیمی شده‌اند. صفحه را دوباره باز کنید و دوباره وارد شوید.');
+                    }
                 }
 
                 saveUnlockedPrivateJwk(email, privateJwk);
