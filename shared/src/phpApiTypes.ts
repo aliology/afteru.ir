@@ -1,4 +1,4 @@
-import type { MessageVersion, ThreadType } from "./chatTypes";
+import type { CurrentUserCryptoState, MessageVersion, ThreadType } from "./chatTypes";
 
 export interface PhpChatReactionSummaryItem {
   emoji: string;
@@ -136,4 +136,37 @@ export interface PhpMessageNotificationsResponse {
   unchanged: boolean;
   version: number;
   threads: PhpMessageNotificationThread[];
+}
+
+export interface PhpPreviewAvatarEntry {
+  url: string;
+  initial: string;
+}
+
+export interface PhpRecentPreviewBootstrapResponse {
+  ok: boolean;
+  page_title: string;
+  recent_threads_api_url: string;
+  current_user_email: string;
+  poll_interval_ms: number;
+}
+
+export interface PhpChatPreviewBootstrapResponse {
+  ok: boolean;
+  page_title: string;
+  chat_fetch_api_url: string;
+  poll_interval_ms: number;
+  thread_type: ThreadType | "";
+  thread_title: string;
+  thread_subtitle: string;
+  thread_avatar_url: string;
+  thread_avatar_initial: string;
+  cid: string;
+  gid: string;
+  my_email: string;
+  api_url: string;
+  csrf_token: string;
+  email_name_map: Record<string, string>;
+  email_avatar_map: Record<string, PhpPreviewAvatarEntry>;
+  current_user_crypto: CurrentUserCryptoState | null;
 }

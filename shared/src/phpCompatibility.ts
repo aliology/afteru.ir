@@ -1,6 +1,7 @@
 import type {
   NormalizedPhpChatFetchPayload,
   NormalizedPhpReadStateResponse,
+  PhpChatPreviewBootstrapResponse,
   PhpChatFetchPayload,
   PhpChatMessageRow,
   PhpChatReactionSummaryItem,
@@ -8,10 +9,12 @@ import type {
   PhpIncomingCallPollResponse,
   PhpMessageNotificationThread,
   PhpMessageNotificationsResponse,
+  PhpPreviewAvatarEntry,
+  PhpRecentPreviewBootstrapResponse,
   PhpReadStateResponse,
   PhpRtcDescription
 } from "./phpApiTypes";
-import type { RecentThreadItem } from "./chatTypes";
+import type { CurrentUserCryptoState, RecentThreadItem } from "./chatTypes";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -42,6 +45,60 @@ function normalizeWrappedKeys(value: unknown): Record<string, string> | undefine
   }, {});
 
   return Object.keys(normalizedKeys).length > 0 ? normalizedKeys : undefined;
+}
+
+function normalizeStringMap(value: unknown): Record<string, string> {
+  if (!isRecord(value)) {
+    return {};
+  }
+
+  return Object.entries(value).reduce<Record<string, string>>((nextEntries, [key, entryValue]) => {
+    const normalizedValue = normalizeString(entryValue);
+    if (normalizedValue) {
+      nextEntries[key] = normalizedValue;
+    }
+    return nextEntries;
+  }, {});
+}
+
+function normalizePreviewAvatarEntry(value: unknown): PhpPreviewAvatarEntry | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  return {
+    url: normalizeString(value.url),
+    initial: normalizeString(value.initial) || "؟"
+  };
+}
+
+function normalizePreviewAvatarMap(value: unknown): Record<string, PhpPreviewAvatarEntry> {
+  if (!isRecord(value)) {
+    return {};
+  }
+
+  return Object.entries(value).reduce<Record<string, PhpPreviewAvatarEntry>>((nextEntries, [key, entryValue]) => {
+    const normalizedEntry = normalizePreviewAvatarEntry(entryValue);
+    if (normalizedEntry !== null) {
+      nextEntries[key] = normalizedEntry;
+    }
+    return nextEntries;
+  }, {});
+}
+
+function normalizeCurrentUserCryptoState(value: unknown): CurrentUserCryptoState | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  return {
+    email: normalizeString(value.email),
+    cryptoVersion: normalizeString(value.cryptoVersion) || null,
+    publicKey: isRecord(value.publicKey) ? (value.publicKey as unknown as CurrentUserCryptoState["publicKey"]) : null,
+    privateKeyBox: isRecord(value.privateKeyBox)
+      ? (value.privateKeyBox as unknown as CurrentUserCryptoState["privateKeyBox"])
+      : null
+  };
 }
 
 export function normalizePhpRtcDescription(value: unknown): PhpRtcDescription | null {
@@ -255,6 +312,72 @@ export function normalizePhpMessageNotificationsResponse(payload: unknown): PhpM
           .map(normalizePhpMessageNotificationThread)
           .filter((thread): thread is PhpMessageNotificationThread => thread !== null)
       : []
+  };
+}
+
+export function normalizePhpRecentPreviewBootstrapResponse(payload: unknown): PhpRecentPreviewBootstrapResponse {
+  if (!isRecord(payload)) {
+    return {
+      ok: false,
+      page_title: "",
+      recent_threads_api_url: "",
+      current_user_email: "",
+      poll_interval_ms: 12000
+    };
+  }
+
+  return {
+    ok: normalizeBoolean(payload.ok),
+    page_title: normalizeString(payload.page_title),
+    recent_threads_api_url: normalizeString(payload.recent_threads_api_url),
+    current_user_email: normalizeString(payload.current_user_email),
+    poll_interval_ms: Math.max(3000, normalizeNumber(payload.poll_interval_ms) || 12000)
+  };
+}
+
+export function normalizePhpChatPreviewBootstrapResponse(payload: unknown): PhpChatPreviewBootstrapResponse {
+  if (!isRecord(payload)) {
+    return {
+      ok: false,
+      page_title: "",
+      chat_fetch_api_url: "",
+      poll_interval_ms: 8000,
+      thread_type: "",
+      thread_title: "",
+      thread_subtitle: "",
+      thread_avatar_url: "",
+      thread_avatar_initial: "؟",
+      cid: "",
+      gid: "",
+      my_email: "",
+      api_url: "",
+      csrf_token: "",
+      email_name_map: {},
+      email_avatar_map: {},
+      current_user_crypto: null
+    };
+  }
+
+  const threadType = normalizeString(payload.thread_type);
+
+  return {
+    ok: normalizeBoolean(payload.ok),
+    page_title: normalizeString(payload.page_title),
+    chat_fetch_api_url: normalizeString(payload.chat_fetch_api_url),
+    poll_interval_ms: Math.max(3000, normalizeNumber(payload.poll_interval_ms) || 8000),
+    thread_type: threadType === "direct" || threadType === "group" ? threadType : "",
+    thread_title: normalizeString(payload.thread_title),
+    thread_subtitle: normalizeString(payload.thread_subtitle),
+    thread_avatar_url: normalizeString(payload.thread_avatar_url),
+    thread_avatar_initial: normalizeString(payload.thread_avatar_initial) || "؟",
+    cid: normalizeString(payload.cid),
+    gid: normalizeString(payload.gid),
+    my_email: normalizeString(payload.my_email),
+    api_url: normalizeString(payload.api_url),
+    csrf_token: normalizeString(payload.csrf_token),
+    email_name_map: normalizeStringMap(payload.email_name_map),
+    email_avatar_map: normalizePreviewAvatarMap(payload.email_avatar_map),
+    current_user_crypto: normalizeCurrentUserCryptoState(payload.current_user_crypto)
   };
 }
 

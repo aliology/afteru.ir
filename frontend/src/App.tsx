@@ -1,6 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { ChatMessage, CurrentUserCryptoState, PhpChatMessageRow, RecentThreadItem, ThreadType } from "@afteru/shared";
-import { fetchPhpChatMessages, fetchPhpRecentThreads } from "./lib/phpApiClient";
+import { useEffect, useRef, useState } from "react";
+import type {
+  ChatMessage,
+  CurrentUserCryptoState,
+  PhpChatMessageRow,
+  PhpChatPreviewBootstrapResponse,
+  PhpRecentPreviewBootstrapResponse,
+  RecentThreadItem,
+  ThreadType
+} from "@afteru/shared";
+import {
+  fetchPhpChatMessages,
+  fetchPhpChatPreviewBootstrap,
+  fetchPhpRecentPreviewBootstrap,
+  fetchPhpRecentThreads
+} from "./lib/phpApiClient";
 
 type PageKind = "recentThreads" | "chatPreview";
 
@@ -9,22 +22,28 @@ interface MigrationAvatarEntry {
   initial: string;
 }
 
-interface MigrationRuntimeConfig {
+interface MigrationPageConfig {
   pageTitle: string;
   pageKind: PageKind;
-  recentThreadsApiUrl: string;
+  bootstrapApiUrl: string;
   reactChatPreviewUrl: string;
   reactRecentPreviewUrl: string;
   pollIntervalMs: number;
+  cid: string;
+  gid: string;
+}
+
+interface MigrationRuntimeConfig extends MigrationPageConfig {
+  recentThreadsApiUrl: string;
   chatFetchApiUrl: string;
   threadType: ThreadType;
   threadTitle: string;
   threadSubtitle: string;
   threadAvatarUrl: string;
   threadAvatarInitial: string;
-  cid: string;
-  gid: string;
   myEmail: string;
+  apiUrl: string;
+  csrfToken: string;
   emailNameMap: Record<string, string>;
   emailAvatarMap: Record<string, MigrationAvatarEntry>;
   currentUserCrypto: CurrentUserCryptoState | null;
@@ -32,7 +51,9 @@ interface MigrationRuntimeConfig {
 
 declare global {
   interface Window {
-    AfteruMigrationConfig?: Partial<MigrationRuntimeConfig>;
+    AfteruMigrationConfig?: Partial<MigrationPageConfig & MigrationRuntimeConfig>;
+    API_URL?: string;
+    CSRF_TOKEN?: string;
     ChatCrypto?: {
       cryptoUnavailableMessage: () => string;
       decryptMessage: (row: unknown) => Promise<string>;
@@ -40,6 +61,8 @@ declare global {
       setStatus: (message: string, isError?: boolean) => void;
       supportsRequiredCrypto: () => boolean;
     };
+    CURRENT_USER_CRYPTO?: CurrentUserCryptoState | null;
+    MY_EMAIL?: string;
   }
 }
 
@@ -52,42 +75,86 @@ function normalizeNumber(value: unknown, fallbackValue: number): number {
   return Number.isFinite(nextValue) ? nextValue : fallbackValue;
 }
 
-function readMigrationRuntimeConfig(): MigrationRuntimeConfig {
+function readMigrationPageConfig(): MigrationPageConfig {
   const runtimeConfig = window.AfteruMigrationConfig || {};
-  const pageKind = runtimeConfig.pageKind === "chatPreview" ? "chatPreview" : "recentThreads";
-  const threadType = runtimeConfig.threadType === "group" ? "group" : "direct";
-  const emailNameMap =
-    runtimeConfig.emailNameMap && typeof runtimeConfig.emailNameMap === "object" ? runtimeConfig.emailNameMap : {};
-  const emailAvatarMap =
-    runtimeConfig.emailAvatarMap && typeof runtimeConfig.emailAvatarMap === "object" ? runtimeConfig.emailAvatarMap : {};
-  const currentUserCrypto =
-    runtimeConfig.currentUserCrypto && typeof runtimeConfig.currentUserCrypto === "object"
-      ? (runtimeConfig.currentUserCrypto as CurrentUserCryptoState)
-      : null;
 
   return {
     pageTitle: normalizeString(runtimeConfig.pageTitle) || "Afteru Migration Preview",
-    pageKind,
-    recentThreadsApiUrl: normalizeString(runtimeConfig.recentThreadsApiUrl) || "api",
+    pageKind: runtimeConfig.pageKind === "chatPreview" ? "chatPreview" : "recentThreads",
+    bootstrapApiUrl: normalizeString(runtimeConfig.bootstrapApiUrl) || "api",
     reactChatPreviewUrl: normalizeString(runtimeConfig.reactChatPreviewUrl) || "react-chat-preview",
     reactRecentPreviewUrl: normalizeString(runtimeConfig.reactRecentPreviewUrl) || "react-recent-preview",
     pollIntervalMs: Math.max(3000, normalizeNumber(runtimeConfig.pollIntervalMs, 12000)),
-    chatFetchApiUrl: normalizeString(runtimeConfig.chatFetchApiUrl) || "api",
-    threadType,
-    threadTitle: normalizeString(runtimeConfig.threadTitle) || "Chat preview",
-    threadSubtitle: normalizeString(runtimeConfig.threadSubtitle),
-    threadAvatarUrl: normalizeString(runtimeConfig.threadAvatarUrl),
-    threadAvatarInitial: normalizeString(runtimeConfig.threadAvatarInitial) || "؟",
     cid: normalizeString(runtimeConfig.cid),
-    gid: normalizeString(runtimeConfig.gid),
-    myEmail: normalizeString(runtimeConfig.myEmail),
-    emailNameMap,
-    emailAvatarMap,
-    currentUserCrypto
+    gid: normalizeString(runtimeConfig.gid)
   };
 }
 
-const migrationRuntimeConfig = typeof window !== "undefined" ? readMigrationRuntimeConfig() : null;
+const migrationPageConfig = typeof window !== "undefined" ? readMigrationPageConfig() : null;
+
+function buildPreviewBootstrapUrl(config: MigrationPageConfig) {
+  const params = new URLSearchParams({
+    action: config.pageKind === "chatPreview" ? "react_chat_preview_bootstrap" : "react_recent_preview_bootstrap"
+  });
+
+  if (config.pageKind === "chatPreview") {
+    if (config.gid) {
+      params.set("gid", config.gid);
+    } else if (config.cid) {
+      params.set("cid", config.cid);
+    }
+  }
+
+  return `${config.bootstrapApiUrl}?${params.toString()}`;
+}
+
+function buildRuntimeConfigFromRecentBootstrap(
+  pageConfig: MigrationPageConfig,
+  bootstrap: PhpRecentPreviewBootstrapResponse
+): MigrationRuntimeConfig {
+  return {
+    ...pageConfig,
+    pageTitle: bootstrap.page_title || pageConfig.pageTitle,
+    recentThreadsApiUrl: bootstrap.recent_threads_api_url || pageConfig.bootstrapApiUrl,
+    chatFetchApiUrl: pageConfig.bootstrapApiUrl,
+    threadType: "direct",
+    threadTitle: "",
+    threadSubtitle: "",
+    threadAvatarUrl: "",
+    threadAvatarInitial: "؟",
+    myEmail: bootstrap.current_user_email,
+    apiUrl: pageConfig.bootstrapApiUrl,
+    csrfToken: "",
+    emailNameMap: {},
+    emailAvatarMap: {},
+    currentUserCrypto: null
+  };
+}
+
+function buildRuntimeConfigFromChatBootstrap(
+  pageConfig: MigrationPageConfig,
+  bootstrap: PhpChatPreviewBootstrapResponse
+): MigrationRuntimeConfig {
+  return {
+    ...pageConfig,
+    pageTitle: bootstrap.page_title || pageConfig.pageTitle,
+    recentThreadsApiUrl: pageConfig.bootstrapApiUrl,
+    chatFetchApiUrl: bootstrap.chat_fetch_api_url || pageConfig.bootstrapApiUrl,
+    threadType: bootstrap.thread_type === "group" ? "group" : "direct",
+    threadTitle: bootstrap.thread_title || "Chat preview",
+    threadSubtitle: bootstrap.thread_subtitle,
+    threadAvatarUrl: bootstrap.thread_avatar_url,
+    threadAvatarInitial: bootstrap.thread_avatar_initial || "؟",
+    cid: bootstrap.cid || pageConfig.cid,
+    gid: bootstrap.gid || pageConfig.gid,
+    myEmail: bootstrap.my_email,
+    apiUrl: bootstrap.api_url || pageConfig.bootstrapApiUrl,
+    csrfToken: bootstrap.csrf_token,
+    emailNameMap: bootstrap.email_name_map,
+    emailAvatarMap: bootstrap.email_avatar_map,
+    currentUserCrypto: bootstrap.current_user_crypto
+  };
+}
 
 function buildRecentThreadsUrl(apiUrl: string, version: number) {
   const params = new URLSearchParams({
@@ -554,14 +621,6 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     chatBoxRef.current.scrollTop = chatBoxRef.current.scrollHeight;
   }, [messages]);
 
-  const headerAvatar = useMemo(
-    () => ({
-      url: config.threadAvatarUrl,
-      initial: config.threadAvatarInitial || "؟"
-    }),
-    [config.threadAvatarInitial, config.threadAvatarUrl]
-  );
-
   return (
     <main className="chat-container migrationChatPreviewRoot">
       <div className="top-bar chat-top-bar">
@@ -569,12 +628,12 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
           &#8592; Back to migration previews
         </a>
         <span className="chat-top-avatar chat-top-avatar-static" aria-hidden="true">
-          {headerAvatar.url ? (
+          {config.threadAvatarUrl ? (
             <span className="app-avatar">
-              <img src={headerAvatar.url} alt="" className="app-avatar-image" />
+              <img src={config.threadAvatarUrl} alt="" className="app-avatar-image" />
             </span>
           ) : (
-            <span className="app-avatar app-avatar-placeholder">{headerAvatar.initial}</span>
+            <span className="app-avatar app-avatar-placeholder">{config.threadAvatarInitial || "؟"}</span>
           )}
         </span>
         <span className="chat-top-title">{config.threadTitle}</span>
@@ -691,18 +750,106 @@ function RecentThreadsPreview({ config }: { config: MigrationRuntimeConfig }) {
 }
 
 export function App() {
-  const config = migrationRuntimeConfig;
+  const pageConfig = migrationPageConfig;
+  const [config, setConfig] = useState<MigrationRuntimeConfig | null>(null);
+  const [bootstrapError, setBootstrapError] = useState("");
+  const [isBootstrapping, setIsBootstrapping] = useState(true);
 
   useEffect(() => {
-    if (!config) {
+    if (!pageConfig) {
       return;
     }
 
-    document.title = config.pageTitle;
-  }, [config]);
+    const currentPageConfig = pageConfig;
+    let isDisposed = false;
+
+    async function loadBootstrap() {
+      try {
+        const bootstrapUrl = buildPreviewBootstrapUrl(currentPageConfig);
+        let nextConfig: MigrationRuntimeConfig;
+
+        if (currentPageConfig.pageKind === "chatPreview") {
+          const bootstrap = await fetchPhpChatPreviewBootstrap(bootstrapUrl, {
+            credentials: "same-origin",
+            cache: "no-store"
+          });
+          if (!bootstrap.ok) {
+            throw new Error("Chat preview bootstrap failed.");
+          }
+          nextConfig = buildRuntimeConfigFromChatBootstrap(currentPageConfig, bootstrap);
+        } else {
+          const bootstrap = await fetchPhpRecentPreviewBootstrap(bootstrapUrl, {
+            credentials: "same-origin",
+            cache: "no-store"
+          });
+          if (!bootstrap.ok) {
+            throw new Error("Recent preview bootstrap failed.");
+          }
+          nextConfig = buildRuntimeConfigFromRecentBootstrap(currentPageConfig, bootstrap);
+        }
+
+        if (isDisposed) {
+          return;
+        }
+
+        document.title = nextConfig.pageTitle;
+        if (currentPageConfig.pageKind === "chatPreview") {
+          window.API_URL = new URL(nextConfig.apiUrl, window.location.origin).toString();
+          window.CSRF_TOKEN = nextConfig.csrfToken;
+          window.MY_EMAIL = nextConfig.myEmail;
+          window.CURRENT_USER_CRYPTO = nextConfig.currentUserCrypto;
+        }
+
+        setConfig(nextConfig);
+        setBootstrapError("");
+      } catch (error) {
+        if (isDisposed) {
+          return;
+        }
+
+        setBootstrapError(error instanceof Error ? error.message : "Preview bootstrap failed.");
+      } finally {
+        if (!isDisposed) {
+          setIsBootstrapping(false);
+        }
+      }
+    }
+
+    loadBootstrap();
+
+    return () => {
+      isDisposed = true;
+    };
+  }, [pageConfig]);
+
+  if (!pageConfig) {
+    return null;
+  }
+
+  if (isBootstrapping) {
+    return (
+      <main className="migrationAppShell">
+        <section className="migrationThreadsSection">
+          <div className="migrationInlineLoader" aria-live="polite">
+            <div className="app-page-loader-spinner" aria-hidden="true"></div>
+            <div className="app-page-loader-text">Loading migration preview bootstrap...</div>
+          </div>
+        </section>
+      </main>
+    );
+  }
 
   if (!config) {
-    return null;
+    return (
+      <main className="migrationAppShell">
+        <section className="migrationThreadsSection">
+          <div className="migrationStateCard migrationStateCardError">
+            <h1 className="migrationStateTitle">Migration preview could not start</h1>
+            <p className="migrationStateCopy">{bootstrapError || "Preview bootstrap returned no usable data."}</p>
+          </div>
+        </section>
+      </main>
+    );
   }
 
   if (config.pageKind === "chatPreview") {

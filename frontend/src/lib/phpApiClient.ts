@@ -1,15 +1,19 @@
 import {
   mapPhpNotificationThreadToRecentThreadItem,
+  normalizePhpChatPreviewBootstrapResponse,
   normalizePhpChatFetchPayload,
   normalizePhpIncomingCallPollResponse,
   normalizePhpMessageNotificationsResponse,
+  normalizePhpRecentPreviewBootstrapResponse,
   normalizePhpReadStateResponse
 } from "@afteru/shared";
 import type {
+  PhpChatPreviewBootstrapResponse,
   NormalizedPhpChatFetchPayload,
   NormalizedPhpReadStateResponse,
   PhpIncomingCallPollResponse,
   PhpMessageNotificationsResponse,
+  PhpRecentPreviewBootstrapResponse,
   RecentThreadItem
 } from "@afteru/shared";
 
@@ -62,4 +66,18 @@ export async function fetchPhpRecentThreads(url: string, init?: RequestInit): Pr
       .map(mapPhpNotificationThreadToRecentThreadItem)
       .filter((thread): thread is RecentThreadItem => thread !== null)
   };
+}
+
+export async function fetchPhpRecentPreviewBootstrap(
+  url: string,
+  init?: RequestInit
+): Promise<PhpRecentPreviewBootstrapResponse> {
+  return normalizePhpRecentPreviewBootstrapResponse(await fetchJson(url, init));
+}
+
+export async function fetchPhpChatPreviewBootstrap(
+  url: string,
+  init?: RequestInit
+): Promise<PhpChatPreviewBootstrapResponse> {
+  return normalizePhpChatPreviewBootstrapResponse(await fetchJson(url, init));
 }

@@ -2,7 +2,7 @@
 require_once __DIR__ . '/bootstrap.php';
 
 app_bootstrap_session();
-$myEmail = require_logged_in_user_or_403();
+require_logged_in_user_or_403();
 app_close_session_readonly();
 
 $frontendEntry = app_frontend_build_entry('index.html');
@@ -43,10 +43,10 @@ $nonce = app_csp_nonce();
 window.AfteruMigrationConfig = <?=json_encode([
     'pageTitle' => 'Afteru Migration Preview',
     'pageKind' => 'recentThreads',
-    'recentThreadsApiUrl' => app_url('api'),
+    'bootstrapApiUrl' => app_url('api'),
     'reactChatPreviewUrl' => app_url('react-chat-preview'),
+    'reactRecentPreviewUrl' => app_url('react-recent-preview'),
     'pollIntervalMs' => 12000,
-    'currentUserEmail' => $myEmail,
 ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)?>;
 </script>
 <?php if ($entryScriptPath !== ''): ?>

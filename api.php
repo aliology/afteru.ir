@@ -3372,6 +3372,134 @@ if ($action === 'incoming_calls') {
     exit;
 }
 
+if ($action === 'react_recent_preview_bootstrap') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        http_response_code(405);
+        echo json_encode(['ok' => false], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    echo json_encode([
+        'ok' => true,
+        'page_title' => 'Afteru Migration Preview',
+        'recent_threads_api_url' => app_url('api'),
+        'current_user_email' => $myEmail,
+        'poll_interval_ms' => 12000,
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+if ($action === 'react_chat_preview_bootstrap') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        http_response_code(405);
+        echo json_encode(['ok' => false], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    $groupId = normalize_group_id($_GET['gid'] ?? '');
+    $chatType = $groupId !== '' ? 'group' : 'direct';
+    $emailAvatarMap = [];
+    $emailMap = [];
+    $threadTitle = '';
+    $threadSubtitle = '';
+    $threadAvatarUrl = '';
+    $threadAvatarInitial = '';
+    $chatCid = '';
+    $currentUser = app_user_record($myEmail);
+
+    if ($chatType === 'group') {
+        $group = app_group_record($groupId);
+        if (!is_array($group) || !app_group_has_member($group, $myEmail)) {
+            http_response_code(404);
+            echo json_encode(['ok' => false, 'error' => 'GROUP'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            exit;
+        }
+
+        $memberEmails = app_group_member_emails($group);
+        foreach ($memberEmails as $memberEmail) {
+            if (!app_user_exists($memberEmail)) {
+                http_response_code(404);
+                echo json_encode(['ok' => false, 'error' => 'MEMBER'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                exit;
+            }
+        }
+
+        $emailMap = app_email_name_map_for_emails($memberEmails);
+        foreach ($memberEmails as $memberEmail) {
+            $memberLabel = $emailMap[$memberEmail] ?? email_local_part($memberEmail);
+            $memberUser = app_user_summary_record($memberEmail);
+            $emailAvatarMap[$memberEmail] = [
+                'url' => app_user_profile_image_url($memberUser),
+                'initial' => app_avatar_initial($memberLabel),
+            ];
+        }
+
+        $threadTitle = (string) ($group['name'] ?? 'Group');
+        $threadSubtitle = 'Group preview';
+        $threadAvatarUrl = app_group_avatar_url($group);
+        $threadAvatarInitial = app_avatar_initial($threadTitle, 'گ');
+    } else {
+        $chatPair = normalize_chat_pair_from_cid($_GET['cid'] ?? '');
+        if ($chatPair === null) {
+            http_response_code(404);
+            echo json_encode(['ok' => false, 'error' => 'CHAT'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            exit;
+        }
+
+        [$userOne, $userTwo] = $chatPair;
+        $otherEmail = $myEmail === $userOne ? $userTwo : ($myEmail === $userTwo ? $userOne : '');
+        if ($otherEmail === '' || !app_direct_chat_is_accessible($chatPair)) {
+            http_response_code(404);
+            echo json_encode(['ok' => false, 'error' => 'CHAT'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            exit;
+        }
+
+        $emailMap = app_email_name_map_for_emails([$userOne, $userTwo]);
+        foreach ([$userOne, $userTwo] as $participantEmail) {
+            $participantLabel = $emailMap[$participantEmail] ?? email_local_part($participantEmail);
+            $participantUser = app_user_summary_record($participantEmail);
+            $emailAvatarMap[$participantEmail] = [
+                'url' => app_user_profile_image_url($participantUser),
+                'initial' => app_avatar_initial($participantLabel),
+            ];
+        }
+
+        $threadTitle = $emailMap[$otherEmail] ?? email_local_part($otherEmail);
+        $threadSubtitle = 'Direct chat preview';
+        $threadAvatarUrl = app_user_profile_image_url(app_user_summary_record($otherEmail));
+        $threadAvatarInitial = app_avatar_initial($threadTitle);
+        $chatCid = build_cid($userOne, $userTwo);
+    }
+
+    echo json_encode([
+        'ok' => true,
+        'page_title' => $threadTitle,
+        'chat_fetch_api_url' => app_url('api'),
+        'poll_interval_ms' => 8000,
+        'thread_type' => $chatType,
+        'thread_title' => $threadTitle,
+        'thread_subtitle' => $threadSubtitle,
+        'thread_avatar_url' => $threadAvatarUrl,
+        'thread_avatar_initial' => $threadAvatarInitial,
+        'cid' => $chatCid,
+        'gid' => $groupId,
+        'my_email' => $myEmail,
+        'api_url' => app_url('api'),
+        'csrf_token' => csrf_token(),
+        'email_name_map' => $emailMap,
+        'email_avatar_map' => $emailAvatarMap,
+        'current_user_crypto' => [
+            'email' => $myEmail,
+            'cryptoVersion' => is_array($currentUser) ? ($currentUser['crypto_version'] ?? null) : null,
+            'publicKey' => is_array($currentUser) ? ($currentUser['public_key'] ?? null) : null,
+            'privateKeyBox' => is_array($currentUser) ? ($currentUser['private_key_box'] ?? null) : null,
+        ],
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
 if ($action === 'message_notifications') {
     app_send_json_headers();
     if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
