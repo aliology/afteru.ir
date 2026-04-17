@@ -24,6 +24,19 @@ interface MigrationAvatarEntry {
   initial: string;
 }
 
+interface MigrationUploadLimits {
+  imageMaxBytes: number;
+  imageMaxLabel: string;
+  enableVideoUploads: boolean;
+  videoMaxBytes: number;
+  videoMaxLabel: string;
+  audioMaxBytes: number;
+  audioMaxLabel: string;
+  pdfMaxBytes: number;
+  pdfMaxLabel: string;
+  mediaRetentionHours: number;
+}
+
 interface MigrationPageConfig {
   pageTitle: string;
   pageKind: PageKind;
@@ -51,6 +64,7 @@ interface MigrationRuntimeConfig extends MigrationPageConfig {
   otherEmail: string;
   otherPublicKey: ChatPublicKeyJwk | null;
   groupMemberKeys: Record<string, ChatPublicKeyJwk | null>;
+  uploadLimits: MigrationUploadLimits;
   currentUserCrypto: CurrentUserCryptoState | null;
 }
 
@@ -139,6 +153,18 @@ function buildRuntimeConfigFromRecentBootstrap(
     otherEmail: "",
     otherPublicKey: null,
     groupMemberKeys: {},
+    uploadLimits: {
+      imageMaxBytes: 0,
+      imageMaxLabel: "",
+      enableVideoUploads: false,
+      videoMaxBytes: 0,
+      videoMaxLabel: "",
+      audioMaxBytes: 0,
+      audioMaxLabel: "",
+      pdfMaxBytes: 0,
+      pdfMaxLabel: "",
+      mediaRetentionHours: 24
+    },
     currentUserCrypto: null
   };
 }
@@ -167,6 +193,18 @@ function buildRuntimeConfigFromChatBootstrap(
     otherEmail: bootstrap.other_email,
     otherPublicKey: bootstrap.other_public_key,
     groupMemberKeys: bootstrap.group_member_keys,
+    uploadLimits: {
+      imageMaxBytes: bootstrap.upload_limits.image_max_bytes,
+      imageMaxLabel: bootstrap.upload_limits.image_max_label,
+      enableVideoUploads: bootstrap.upload_limits.enable_video_uploads,
+      videoMaxBytes: bootstrap.upload_limits.video_max_bytes,
+      videoMaxLabel: bootstrap.upload_limits.video_max_label,
+      audioMaxBytes: bootstrap.upload_limits.audio_max_bytes,
+      audioMaxLabel: bootstrap.upload_limits.audio_max_label,
+      pdfMaxBytes: bootstrap.upload_limits.pdf_max_bytes,
+      pdfMaxLabel: bootstrap.upload_limits.pdf_max_label,
+      mediaRetentionHours: bootstrap.upload_limits.media_retention_hours
+    },
     currentUserCrypto: bootstrap.current_user_crypto
   };
 }
@@ -205,6 +243,126 @@ function buildChatFetchUrl(config: MigrationRuntimeConfig, lastCursorTime: numbe
 
 function buildChatSendUrl(config: MigrationRuntimeConfig) {
   return config.apiUrl;
+}
+
+function uploadAcceptValue(config: MigrationRuntimeConfig) {
+  return config.uploadLimits.enableVideoUploads
+    ? "image/*,video/*,audio/*,audio/mpeg,audio/mp3,audio/mp4,audio/x-m4a,.mp3,.m4a,application/pdf,.pdf"
+    : "image/*,audio/*,audio/mpeg,audio/mp3,audio/mp4,audio/x-m4a,.mp3,.m4a,application/pdf,.pdf";
+}
+
+function looksLikePdfFile(file: File | null) {
+  if (!file) {
+    return false;
+  }
+
+  return file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+}
+
+function looksLikeAudioAttachmentFile(file: File | null) {
+  if (!file) {
+    return false;
+  }
+
+  const fileName = file.name.toLowerCase();
+  return file.type.startsWith("audio/") || fileName.endsWith(".mp3") || fileName.endsWith(".m4a");
+}
+
+function looksLikeVideoFile(file: File | null) {
+  return !!file && file.type.startsWith("video/");
+}
+
+function looksLikeImageFile(file: File | null) {
+  return !!file && file.type.startsWith("image/");
+}
+
+function uploadLimitLabel(label: string, bytes: number) {
+  if (label.trim() !== "") {
+    return label;
+  }
+
+  if (bytes <= 0) {
+    return "unknown";
+  }
+
+  const sizeUnits = ["B", "KB", "MB", "GB"];
+  let value = bytes;
+  let unitIndex = 0;
+  while (value >= 1024 && unitIndex < sizeUnits.length - 1) {
+    value /= 1024;
+    unitIndex += 1;
+  }
+
+  const roundedValue = value >= 10 || unitIndex === 0 ? Math.round(value) : Math.round(value * 10) / 10;
+  return `${roundedValue} ${sizeUnits[unitIndex]}`;
+}
+
+function attachmentLimitNoteText(config: MigrationRuntimeConfig) {
+  const parts = [
+    `Max image: ${uploadLimitLabel(config.uploadLimits.imageMaxLabel, config.uploadLimits.imageMaxBytes)}`
+  ];
+
+  if (config.uploadLimits.enableVideoUploads) {
+    parts.push(`Max video: ${uploadLimitLabel(config.uploadLimits.videoMaxLabel, config.uploadLimits.videoMaxBytes)}`);
+  }
+
+  parts.push(`Max audio: ${uploadLimitLabel(config.uploadLimits.audioMaxLabel, config.uploadLimits.audioMaxBytes)}`);
+  parts.push(`Max PDF: ${uploadLimitLabel(config.uploadLimits.pdfMaxLabel, config.uploadLimits.pdfMaxBytes)}`);
+  parts.push(`Files are removed after ${config.uploadLimits.mediaRetentionHours} hours`);
+  return parts.join(" | ");
+}
+
+function validateSelectedAttachment(file: File | null, config: MigrationRuntimeConfig) {
+  if (!file) {
+    return "No file was selected.";
+  }
+
+  if (looksLikeAudioAttachmentFile(file)) {
+    if (config.uploadLimits.audioMaxBytes > 0 && file.size > config.uploadLimits.audioMaxBytes) {
+      return `Audio file is too large. Max ${uploadLimitLabel(config.uploadLimits.audioMaxLabel, config.uploadLimits.audioMaxBytes)}.`;
+    }
+    return "";
+  }
+
+  if (looksLikePdfFile(file)) {
+    if (config.uploadLimits.pdfMaxBytes > 0 && file.size > config.uploadLimits.pdfMaxBytes) {
+      return `PDF file is too large. Max ${uploadLimitLabel(config.uploadLimits.pdfMaxLabel, config.uploadLimits.pdfMaxBytes)}.`;
+    }
+    return "";
+  }
+
+  if (looksLikeVideoFile(file)) {
+    if (!config.uploadLimits.enableVideoUploads) {
+      return "Video uploads are not enabled for this account.";
+    }
+    if (config.uploadLimits.videoMaxBytes > 0 && file.size > config.uploadLimits.videoMaxBytes) {
+      return `Video file is too large. Max ${uploadLimitLabel(config.uploadLimits.videoMaxLabel, config.uploadLimits.videoMaxBytes)}.`;
+    }
+    return "";
+  }
+
+  if (!looksLikeImageFile(file)) {
+    return "The selected file type is not supported yet.";
+  }
+
+  if (config.uploadLimits.imageMaxBytes > 0 && file.size > config.uploadLimits.imageMaxBytes) {
+    return `Image file is too large. Max ${uploadLimitLabel(config.uploadLimits.imageMaxLabel, config.uploadLimits.imageMaxBytes)}.`;
+  }
+
+  return "";
+}
+
+function attachmentKind(file: File | null) {
+  if (looksLikePdfFile(file)) {
+    return "pdf";
+  }
+  if (looksLikeAudioAttachmentFile(file)) {
+    return "audio";
+  }
+  if (looksLikeVideoFile(file)) {
+    return "video";
+  }
+  return "image";
 }
 
 function resolveChatPreviewUrl(config: MigrationRuntimeConfig, thread: RecentThreadItem) {
@@ -561,7 +719,7 @@ function ChatPreviewTopBar({ config }: { config: MigrationRuntimeConfig }) {
         </div>
       </div>
       <div className="migrationPreviewBanner" role="note">
-        This preview renders the live thread safely. Text messages now post through the live PHP endpoint, while attachments and advanced actions stay on the PHP page for now.
+        This preview renders the live thread safely. Text and standard file attachments now post through the live PHP endpoint, while reply, edit, emoji, and upload progress still stay on the PHP page for now.
       </div>
     </div>
   );
@@ -618,9 +776,12 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
   const [composerText, setComposerText] = useState("");
   const [composerError, setComposerError] = useState("");
   const [isSending, setIsSending] = useState(false);
+  const [selectedAttachment, setSelectedAttachment] = useState<File | null>(null);
   const chatBoxRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const attachmentInputRef = useRef<HTMLInputElement | null>(null);
   const lastCursorTimeRef = useRef(0);
+  const selectedAttachmentPreviewUrlRef = useRef("");
 
   useEffect(() => {
     let isDisposed = false;
@@ -698,11 +859,79 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     chatBoxRef.current.scrollTop = chatBoxRef.current.scrollHeight;
   }, [messages]);
 
+  useEffect(() => {
+    return () => {
+      if (selectedAttachmentPreviewUrlRef.current) {
+        URL.revokeObjectURL(selectedAttachmentPreviewUrlRef.current);
+      }
+    };
+  }, []);
+
+  function clearSelectedAttachment() {
+    if (selectedAttachmentPreviewUrlRef.current) {
+      URL.revokeObjectURL(selectedAttachmentPreviewUrlRef.current);
+      selectedAttachmentPreviewUrlRef.current = "";
+    }
+    if (attachmentInputRef.current) {
+      attachmentInputRef.current.value = "";
+    }
+    setSelectedAttachment(null);
+  }
+
+  function selectedAttachmentPreviewUrl() {
+    if (!selectedAttachment || (!looksLikeImageFile(selectedAttachment) && !looksLikeVideoFile(selectedAttachment))) {
+      return "";
+    }
+
+    if (!selectedAttachmentPreviewUrlRef.current) {
+      selectedAttachmentPreviewUrlRef.current = URL.createObjectURL(selectedAttachment);
+    }
+
+    return selectedAttachmentPreviewUrlRef.current;
+  }
+
+  function handleAttachmentButtonClick() {
+    if (isSending || isLoading || !!errorMessage) {
+      return;
+    }
+
+    attachmentInputRef.current?.click();
+  }
+
+  function handleAttachmentChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0] || null;
+    if (!file) {
+      clearSelectedAttachment();
+      return;
+    }
+
+    const attachmentError = validateSelectedAttachment(file, config);
+    if (attachmentError) {
+      clearSelectedAttachment();
+      setComposerError(attachmentError);
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+        window.ChatCrypto.setStatus(attachmentError, true);
+      }
+      return;
+    }
+
+    if (selectedAttachmentPreviewUrlRef.current) {
+      URL.revokeObjectURL(selectedAttachmentPreviewUrlRef.current);
+      selectedAttachmentPreviewUrlRef.current = "";
+    }
+
+    setComposerError("");
+    setSelectedAttachment(file);
+    if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+      window.ChatCrypto.setStatus("Attachment is ready to send.", false);
+    }
+  }
+
   async function handleComposerSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     const messageText = composerText.trim();
-    if (!messageText || isSending || isLoading || !!errorMessage) {
+    if ((!messageText && !selectedAttachment) || isSending || isLoading || !!errorMessage) {
       return;
     }
 
@@ -716,6 +945,18 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     try {
       setIsSending(true);
       setComposerError("");
+
+      if (selectedAttachment) {
+        if (attachmentKind(selectedAttachment) === "pdf") {
+          body.set("pdf", selectedAttachment);
+        } else if (attachmentKind(selectedAttachment) === "audio") {
+          body.set("audio", selectedAttachment);
+        } else if (attachmentKind(selectedAttachment) === "video") {
+          body.set("video", selectedAttachment);
+        } else {
+          body.set("image", selectedAttachment);
+        }
+      }
 
       if (config.threadType === "group") {
         body.set("gid", config.gid);
@@ -780,10 +1021,13 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         return mergedMessages;
       });
       setComposerText("");
+      clearSelectedAttachment();
 
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
         window.ChatCrypto.setStatus(
-          sentSecurely ? "Message sent with end-to-end encryption." : "Message sent using PHP compatibility mode.",
+          sentSecurely
+            ? (selectedAttachment ? "Attachment and message sent with end-to-end encryption." : "Message sent with end-to-end encryption.")
+            : (selectedAttachment ? "Attachment sent using PHP compatibility mode." : "Message sent using PHP compatibility mode."),
           false
         );
       }
@@ -808,7 +1052,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     }
 
     event.preventDefault();
-    if (!composerText.trim() || isSending || isLoading || !!errorMessage) {
+    if ((!composerText.trim() && !selectedAttachment) || isSending || isLoading || !!errorMessage) {
       return;
     }
 
@@ -855,14 +1099,38 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
           </div>
           <button type="button" className="chat-reply-cancel" disabled>Cancel</button>
         </div>
-        <div className="chat-attachment-preview migrationComposerOverlay" hidden>
+        <div className="chat-attachment-preview migrationComposerOverlay" hidden={!selectedAttachment}>
+          {selectedAttachment && looksLikeImageFile(selectedAttachment) ? (
+            <img
+              className="chat-attachment-thumb migrationAttachmentThumb"
+              src={selectedAttachmentPreviewUrl()}
+              alt=""
+            />
+          ) : null}
+          {selectedAttachment && looksLikeVideoFile(selectedAttachment) ? (
+            <video
+              className="chat-attachment-thumb chat-attachment-video migrationAttachmentThumb"
+              src={selectedAttachmentPreviewUrl()}
+              muted
+              playsInline
+            />
+          ) : null}
           <div className="chat-attachment-meta">
-            <span className="chat-attachment-name">Attachment preview shell</span>
-            <span className="chat-attachment-note">Uploads stay on the live PHP chat until the send step lands.</span>
+            <span className="chat-attachment-name">
+              {selectedAttachment?.name || "Selected attachment"}
+            </span>
+            <span className="chat-attachment-note">{attachmentLimitNoteText(config)}</span>
           </div>
-          <button type="button" className="chat-attachment-remove" disabled aria-label="Remove file">×</button>
+          <button type="button" className="chat-attachment-remove" onClick={clearSelectedAttachment} aria-label="Remove file">×</button>
         </div>
         <div id="chat-bar" className="migrationChatComposer">
+          <input
+            ref={attachmentInputRef}
+            type="file"
+            hidden
+            accept={uploadAcceptValue(config)}
+            onChange={handleAttachmentChange}
+          />
           <button
             type="button"
             className="chat-attach-button migrationComposerButton"
@@ -886,9 +1154,10 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
           <button
             type="button"
             className="chat-attach-button migrationComposerButton"
-            aria-label="Attachments come next"
-            title="Attachments come next"
-            disabled
+            aria-label="Add attachment"
+            title={config.uploadLimits.enableVideoUploads ? "Add image, video, audio file, or PDF" : "Add image, audio file, or PDF"}
+            onClick={handleAttachmentButtonClick}
+            disabled={isSending || isLoading || !!errorMessage}
           >
             <span aria-hidden="true">📎</span>
           </button>
@@ -898,14 +1167,14 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
             className="migrationComposerSendButton"
             aria-label="Send message"
             title="Send message"
-            disabled={!composerText.trim() || isSending || isLoading || !!errorMessage}
+            disabled={(!composerText.trim() && !selectedAttachment) || isSending || isLoading || !!errorMessage}
           >
             <span aria-hidden="true">➤</span>
           </button>
         </div>
         {composerError ? <div className="migrationComposerError">{composerError}</div> : null}
         <div className="migrationComposerHint">
-          Text sending is now using the current PHP `send` endpoint. Attachments, reply, edit, and emoji are still queued for the next step.
+          Text and file attachments now use the current PHP `send` endpoint. Reply, edit, emoji, upload progress, and image optimization are still queued for the next step.
         </div>
       </form>
     </main>

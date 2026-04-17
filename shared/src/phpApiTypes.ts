@@ -146,6 +146,19 @@ export interface PhpPreviewAvatarEntry {
 
 export type PhpPreviewPublicKeyMap = Record<string, ChatPublicKeyJwk | null>;
 
+export interface PhpChatUploadLimits {
+  image_max_bytes: number;
+  image_max_label: string;
+  enable_video_uploads: boolean;
+  video_max_bytes: number;
+  video_max_label: string;
+  audio_max_bytes: number;
+  audio_max_label: string;
+  pdf_max_bytes: number;
+  pdf_max_label: string;
+  media_retention_hours: number;
+}
+
 export interface PhpRecentPreviewBootstrapResponse {
   ok: boolean;
   page_title: string;
@@ -174,5 +187,6 @@ export interface PhpChatPreviewBootstrapResponse {
   other_email: string;
   other_public_key: ChatPublicKeyJwk | null;
   group_member_keys: PhpPreviewPublicKeyMap;
+  upload_limits: PhpChatUploadLimits;
   current_user_crypto: CurrentUserCryptoState | null;
 }

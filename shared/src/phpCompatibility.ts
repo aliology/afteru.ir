@@ -2,6 +2,7 @@ import type {
   NormalizedPhpChatFetchPayload,
   NormalizedPhpReadStateResponse,
   PhpChatPreviewBootstrapResponse,
+  PhpChatUploadLimits,
   PhpChatFetchPayload,
   PhpChatMessageRow,
   PhpChatReactionSummaryItem,
@@ -120,6 +121,36 @@ function normalizePreviewPublicKeyMap(value: unknown): Record<string, ChatPublic
     nextEntries[key] = normalizePublicKeyJwk(entryValue);
     return nextEntries;
   }, {});
+}
+
+function normalizePhpChatUploadLimits(value: unknown): PhpChatUploadLimits {
+  if (!isRecord(value)) {
+    return {
+      image_max_bytes: 0,
+      image_max_label: "",
+      enable_video_uploads: false,
+      video_max_bytes: 0,
+      video_max_label: "",
+      audio_max_bytes: 0,
+      audio_max_label: "",
+      pdf_max_bytes: 0,
+      pdf_max_label: "",
+      media_retention_hours: 24
+    };
+  }
+
+  return {
+    image_max_bytes: Math.max(0, normalizeNumber(value.image_max_bytes)),
+    image_max_label: normalizeString(value.image_max_label),
+    enable_video_uploads: normalizeBoolean(value.enable_video_uploads),
+    video_max_bytes: Math.max(0, normalizeNumber(value.video_max_bytes)),
+    video_max_label: normalizeString(value.video_max_label),
+    audio_max_bytes: Math.max(0, normalizeNumber(value.audio_max_bytes)),
+    audio_max_label: normalizeString(value.audio_max_label),
+    pdf_max_bytes: Math.max(0, normalizeNumber(value.pdf_max_bytes)),
+    pdf_max_label: normalizeString(value.pdf_max_label),
+    media_retention_hours: Math.max(1, normalizeNumber(value.media_retention_hours) || 24)
+  };
 }
 
 function normalizeCurrentUserCryptoState(value: unknown): CurrentUserCryptoState | null {
@@ -393,6 +424,7 @@ export function normalizePhpChatPreviewBootstrapResponse(payload: unknown): PhpC
       other_email: "",
       other_public_key: null,
       group_member_keys: {},
+      upload_limits: normalizePhpChatUploadLimits(null),
       current_user_crypto: null
     };
   }
@@ -419,6 +451,7 @@ export function normalizePhpChatPreviewBootstrapResponse(payload: unknown): PhpC
     other_email: normalizeString(payload.other_email),
     other_public_key: normalizePublicKeyJwk(payload.other_public_key),
     group_member_keys: normalizePreviewPublicKeyMap(payload.group_member_keys),
+    upload_limits: normalizePhpChatUploadLimits(payload.upload_limits),
     current_user_crypto: normalizeCurrentUserCryptoState(payload.current_user_crypto)
   };
 }

@@ -3501,6 +3501,18 @@ if ($action === 'react_chat_preview_bootstrap') {
         'other_email' => $otherEmail,
         'other_public_key' => $otherPublicKey,
         'group_member_keys' => $groupMemberKeys,
+        'upload_limits' => [
+            'image_max_bytes' => app_effective_image_upload_max_bytes($myEmail),
+            'image_max_label' => app_format_upload_limit_label(app_effective_image_upload_max_bytes($myEmail)),
+            'enable_video_uploads' => app_can_user_upload_video($myEmail),
+            'video_max_bytes' => app_effective_video_upload_max_bytes($myEmail),
+            'video_max_label' => app_format_upload_limit_label(app_effective_video_upload_max_bytes($myEmail)),
+            'audio_max_bytes' => APP_AUDIO_UPLOAD_MAX_BYTES,
+            'audio_max_label' => app_format_upload_limit_label(APP_AUDIO_UPLOAD_MAX_BYTES),
+            'pdf_max_bytes' => APP_PDF_UPLOAD_MAX_BYTES,
+            'pdf_max_label' => app_format_upload_limit_label(APP_PDF_UPLOAD_MAX_BYTES),
+            'media_retention_hours' => app_effective_media_retention_hours($myEmail),
+        ],
         'current_user_crypto' => [
             'email' => $myEmail,
             'cryptoVersion' => is_array($currentUser) ? ($currentUser['crypto_version'] ?? null) : null,
