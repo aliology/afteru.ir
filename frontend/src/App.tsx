@@ -4559,7 +4559,7 @@ function RecentThreadsPreview({ config }: { config: MigrationRuntimeConfig }) {
       </details>
 
       {config.noticeAdminChatUrl ? (
-        <div style={{ textAlign: "center", marginTop: "10px" }}>
+        <div className="tw-text-center tw-mt-4">
           <a href={config.noticeAdminChatUrl} className="top-link">گفت‌وگو با ادمین</a>
         </div>
       ) : null}

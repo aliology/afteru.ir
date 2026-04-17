@@ -1,8 +1,5 @@
 :root {
   color-scheme: light;
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  background: #0f1720;
-  color: #f8fafc;
 }
 
 * {
@@ -12,25 +9,16 @@
 html,
 body,
 #root {
-  margin: 0;
   min-height: 100%;
 }
 
 body {
   min-height: 100vh;
-  background:
-    radial-gradient(circle at top left, rgba(59, 130, 246, 0.16), transparent 30%),
-    radial-gradient(circle at top right, rgba(249, 115, 22, 0.12), transparent 28%),
-    linear-gradient(180deg, #0f1720 0%, #172431 100%);
 }
 
 .migrationAppShell {
   min-height: 100vh;
-  display: grid;
-  align-content: start;
-  justify-items: center;
-  gap: 24px;
-  padding: 24px;
+  padding: 0 0 24px;
 }
 
 .migrationCard {
@@ -1259,191 +1247,6 @@ body {
   line-height: 1.45;
 }
 
-.app-page-loader-spinner {
-  width: 3rem;
-  height: 3rem;
-  border-radius: 50%;
-  border: 3px solid rgba(255, 255, 255, 0.18);
-  border-top-color: #ffffff;
-  animation: migrationLoaderSpin 0.85s linear infinite;
-}
-
-.app-page-loader-text {
-  font-size: 0.95rem;
-  font-weight: 700;
-  text-align: center;
-  line-height: 1.6;
-}
-
-.start-chat-btn {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  z-index: 1;
-  backdrop-filter: blur(6px);
-  background-color: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  border-radius: 0.5rem;
-  width: 92%;
-  max-width: 350px;
-  margin: 30px auto 0;
-  padding: 15px 0;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.25);
-  color: #fff;
-  direction: ltr;
-  text-decoration: none;
-  font-size: 1.15rem;
-  cursor: pointer;
-  transition: background 0.18s, box-shadow 0.18s;
-}
-
-.start-chat-btn:active,
-.start-chat-btn:focus {
-  background: #0077bb;
-  outline: none;
-}
-
-.app-avatar {
-  width: 2.75rem;
-  height: 2.75rem;
-  border-radius: 999px;
-  overflow: hidden;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  background: rgba(255, 255, 255, 0.14);
-  border: 1px solid rgba(214, 186, 130, 0.3);
-  box-shadow: 0 8px 20px rgba(5, 10, 18, 0.22);
-}
-
-.app-avatar-image {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.app-avatar-placeholder {
-  color: #f7f1e6;
-  font-weight: 800;
-  font-size: 1rem;
-}
-
-.recent-chat-thread {
-  width: min(80%, 350px);
-  margin-top: 8px;
-  padding: 12px 16px;
-}
-
-.recent-chat-thread-group {
-  background-color: rgba(232, 193, 112, 0.1);
-  border-color: rgba(232, 193, 112, 0.34);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.25), inset 0 0 0 1px rgba(232, 193, 112, 0.08);
-}
-
-.recent-chat-thread-unread {
-  background: linear-gradient(135deg, rgba(127, 29, 29, 0.38), rgba(220, 38, 38, 0.28));
-  border-color: rgba(254, 202, 202, 0.56);
-  box-shadow: 0 10px 30px rgba(127, 29, 29, 0.28), inset 0 0 0 1px rgba(254, 202, 202, 0.12);
-}
-
-.recent-chat-thread-unread:hover {
-  background: linear-gradient(135deg, rgba(127, 29, 29, 0.46), rgba(220, 38, 38, 0.34));
-  box-shadow: 0 12px 32px rgba(127, 29, 29, 0.32), inset 0 0 0 1px rgba(254, 202, 202, 0.16);
-}
-
-.recent-chat-thread-reacted {
-  background: linear-gradient(135deg, rgba(95, 33, 76, 0.32), rgba(190, 24, 93, 0.2));
-  border-color: rgba(253, 164, 175, 0.42);
-  box-shadow: 0 10px 30px rgba(136, 19, 55, 0.2), inset 0 0 0 1px rgba(253, 164, 175, 0.08);
-}
-
-.recent-chat-thread-reacted:hover {
-  background: linear-gradient(135deg, rgba(95, 33, 76, 0.4), rgba(190, 24, 93, 0.26));
-  box-shadow: 0 12px 32px rgba(136, 19, 55, 0.24), inset 0 0 0 1px rgba(253, 164, 175, 0.12);
-}
-
-.recent-chat-thread-content {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-width: 0;
-}
-
-.recent-chat-thread-avatar {
-  width: 3rem;
-  height: 3rem;
-  font-size: 1.05rem;
-}
-
-.recent-chat-thread-label {
-  flex: 1 1 auto;
-  min-width: 0;
-  direction: rtl;
-  text-align: right;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  padding-right: 6px;
-}
-
-.recent-chat-thread-kind {
-  flex: 0 0 auto;
-  margin-right: 10px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: rgba(232, 193, 112, 0.18);
-  border: 1px solid rgba(232, 193, 112, 0.3);
-  color: #f6e6bf;
-  font-size: 0.78rem;
-  line-height: 1;
-}
-
-.recent-chats {
-  color: #fff;
-  font-size: 1.5rem;
-}
-
-.unread-badge {
-  position: absolute;
-  top: -15px;
-  left: 2px;
-  background: #ee2345;
-  color: #fff;
-  border-radius: 50%;
-  min-width: 24px;
-  height: 24px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.7rem;
-  font-weight: bold;
-  z-index: 3;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.13);
-  border: 2px solid #fff;
-}
-
-.reaction-badge {
-  position: absolute;
-  top: -15px;
-  left: 2px;
-  background: linear-gradient(135deg, #be185d, #e11d48);
-  color: #fff;
-  border-radius: 999px;
-  min-width: 24px;
-  height: 24px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.9rem;
-  z-index: 3;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.13);
-  border: 2px solid #fff;
-}
-
 @keyframes migrationLoaderSpin {
   to {
     transform: rotate(360deg);
@@ -1468,12 +1271,6 @@ body {
   .migrationCard {
     padding: 24px;
     border-radius: 22px;
-  }
-
-  .recent-chat-thread,
-  .start-chat-btn {
-    width: 100%;
-    max-width: none;
   }
 
   .migrationChatHeaderRow {
