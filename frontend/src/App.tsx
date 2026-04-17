@@ -11,6 +11,7 @@ import type {
   ThreadType
 } from "@afteru/shared";
 import {
+  clearPhpChatForMe,
   fetchPhpCallAudioChunks,
   deletePhpMessageForMe,
   editPhpOwnMessage,
@@ -1208,12 +1209,16 @@ function ChatPreviewTopBar({
   config,
   currentCall,
   isCallActionBusy,
-  onStartVoiceCall
+  isChatActionsOpen,
+  onStartVoiceCall,
+  onToggleChatActions
 }: {
   config: MigrationRuntimeConfig;
   currentCall: PhpCurrentCall | null;
   isCallActionBusy: boolean;
+  isChatActionsOpen: boolean;
   onStartVoiceCall: () => void;
+  onToggleChatActions: () => void;
 }) {
   const hasLiveCall = !!currentCall && (currentCall.status === "ringing" || currentCall.status === "active");
 
@@ -1259,13 +1264,63 @@ function ChatPreviewTopBar({
           </div>
         </div>
         <div className="migrationChatHeaderActions migrationChatHeaderActionsEnd">
-          <PreviewActionButton label="Chat actions preview" icon="⋯" />
+          <PreviewActionButton
+            label={isChatActionsOpen ? "Close chat actions" : "Open chat actions"}
+            icon="⋯"
+            onClick={onToggleChatActions}
+          />
         </div>
       </div>
       <div className="migrationPreviewBanner" role="note">
         This preview renders the live thread safely. Text, voice messages, replies, reactions, edits, deletes, older-history paging, live seen-state updates, and voice-call relay controls now run through the live PHP chat actions, while full UI parity still stays on the PHP page for now.
       </div>
     </div>
+  );
+}
+
+function ChatPreviewActionsPanel({
+  isOpen,
+  isClearingChat,
+  onClose,
+  onClearChat
+}: {
+  isOpen: boolean;
+  isClearingChat: boolean;
+  onClose: () => void;
+  onClearChat: () => void;
+}) {
+  return (
+    <>
+      <div
+        className={`migrationChatActionsBackdrop${isOpen ? " is-open" : ""}`}
+        hidden={!isOpen}
+        onClick={onClose}
+      />
+      <div className={`migrationChatActionsPanel${isOpen ? " is-open" : ""}`} hidden={!isOpen}>
+        <div className="migrationChatActionsTitle">Chat actions</div>
+        <div className="migrationChatActionsCopy">
+          This menu now uses the live PHP chat action instead of a placeholder. Clearing only affects your own chat visibility.
+        </div>
+        <div className="migrationChatActionsButtons">
+          <button
+            type="button"
+            className="migrationChatActionsButton is-danger"
+            onClick={onClearChat}
+            disabled={isClearingChat}
+          >
+            {isClearingChat ? "Clearing..." : "Clear chat for me"}
+          </button>
+          <button
+            type="button"
+            className="migrationChatActionsButton"
+            onClick={onClose}
+            disabled={isClearingChat}
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -1500,6 +1555,8 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
   const [reactionPickerMessageId, setReactionPickerMessageId] = useState("");
   const [reactingMessageId, setReactingMessageId] = useState("");
   const [deletingMessageId, setDeletingMessageId] = useState("");
+  const [isChatActionsOpen, setIsChatActionsOpen] = useState(false);
+  const [isClearingChat, setIsClearingChat] = useState(false);
   const [selectedAttachment, setSelectedAttachment] = useState<File | null>(null);
   const chatBoxRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
@@ -2049,6 +2106,10 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     setEditingMessageId("");
   }
 
+  function closeChatActions() {
+    setIsChatActionsOpen(false);
+  }
+
   function closeStickerPicker() {
     setIsStickerPickerOpen(false);
   }
@@ -2081,6 +2142,12 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
 
   function toggleReactionPicker(messageId: string) {
     setReactionPickerMessageId((currentMessageId) => currentMessageId === messageId ? "" : messageId);
+  }
+
+  function toggleChatActions() {
+    setReactionPickerMessageId("");
+    closeStickerPicker();
+    setIsChatActionsOpen((currentValue) => !currentValue);
   }
 
   function highlightMessage(messageId: string) {
@@ -2380,6 +2447,47 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       }
     } finally {
       setIsEndingCall(false);
+    }
+  }
+
+  async function handleClearChatForMe() {
+    if (isClearingChat) {
+      return;
+    }
+
+    const body = new URLSearchParams({
+      action: "clear_chat_for_me",
+      csrf_token: config.csrfToken
+    });
+
+    if (config.threadType === "group") {
+      body.set("gid", config.gid);
+    } else {
+      body.set("cid", config.cid);
+    }
+
+    try {
+      setIsClearingChat(true);
+      await clearPhpChatForMe(buildChatSendUrl(config), body);
+      shouldScrollToBottomRef.current = false;
+      setMessages([]);
+      setHasOlderHistory(false);
+      closeChatActions();
+      clearReplyState();
+      clearEditingState();
+      setComposerText("");
+      setReactionPickerMessageId("");
+      closeStickerPicker();
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+        window.ChatCrypto.setStatus("Chat was cleared for this account using the PHP action.", false);
+      }
+    } catch (error) {
+      const nextMessage = error instanceof Error ? error.message : "Chat clear failed.";
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+        window.ChatCrypto.setStatus(nextMessage, true);
+      }
+    } finally {
+      setIsClearingChat(false);
     }
   }
 
@@ -3070,7 +3178,17 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         config={config}
         currentCall={currentCall}
         isCallActionBusy={isCallActionBusy}
+        isChatActionsOpen={isChatActionsOpen}
         onStartVoiceCall={startVoiceCall}
+        onToggleChatActions={toggleChatActions}
+      />
+      <ChatPreviewActionsPanel
+        isOpen={isChatActionsOpen}
+        isClearingChat={isClearingChat}
+        onClose={closeChatActions}
+        onClearChat={() => {
+          void handleClearChatForMe();
+        }}
       />
       {config.threadType === "direct" ? (
         <ChatPreviewCallBanner

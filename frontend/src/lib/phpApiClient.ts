@@ -242,6 +242,15 @@ export async function deletePhpMessageForMe(url: string, body: URLSearchParams):
   }, "Message delete failed.");
 }
 
+export async function clearPhpChatForMe(url: string, body: URLSearchParams): Promise<void> {
+  await expectOkTextResponse(url, {
+    method: "POST",
+    body,
+    credentials: "same-origin",
+    cache: "no-store"
+  }, "Chat clear failed.");
+}
+
 export async function markPhpVoicePlayed(url: string, body: URLSearchParams): Promise<number> {
   const payload = await fetchJson(url, {
     method: "POST",
