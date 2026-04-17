@@ -779,6 +779,53 @@ function formatMessageTime(timestamp: number) {
   });
 }
 
+function formatAttachmentSize(sizeBytes: number) {
+  if (sizeBytes <= 0) {
+    return "";
+  }
+
+  const sizeInKilobytes = Math.round(sizeBytes / 1024);
+  return sizeInKilobytes > 1024
+    ? `${(sizeInKilobytes / 1024).toFixed(1)} MB`
+    : `${sizeInKilobytes} KB`;
+}
+
+function audioAttachmentTypeLabel(fileName: string, mimeType: string) {
+  const normalizedMimeType = mimeType.trim().toLowerCase();
+  const normalizedFileName = fileName.trim().toLowerCase();
+
+  if (
+    normalizedMimeType.includes("m4a") ||
+    normalizedMimeType.includes("mp4") ||
+    normalizedFileName.endsWith(".m4a")
+  ) {
+    return "M4A";
+  }
+
+  if (
+    normalizedMimeType.includes("mpeg") ||
+    normalizedMimeType.includes("mp3") ||
+    normalizedFileName.endsWith(".mp3")
+  ) {
+    return "MP3";
+  }
+
+  return "AUDIO";
+}
+
+function MessageReadReceipt({ seenByPeer }: { seenByPeer: boolean }) {
+  return (
+    <span className={`chat-message-receipt${seenByPeer ? " is-seen" : ""}`} aria-label={seenByPeer ? "دیده شده" : "ارسال شده"}>
+      <svg viewBox="0 0 16 16" aria-hidden="true" className="chat-message-tick tick-primary">
+        <path d="M6.2 11.6 2.9 8.3l1-1 2.3 2.3L12 3.8l1 1z" />
+      </svg>
+      <svg viewBox="0 0 16 16" aria-hidden="true" className="chat-message-tick tick-secondary">
+        <path d="M6.2 11.6 2.9 8.3l1-1 2.3 2.3L12 3.8l1 1z" />
+      </svg>
+    </span>
+  );
+}
+
 function callMediaModeLabel(call: PhpCurrentCall | null) {
   if (!call) {
     return "";
@@ -1304,28 +1351,86 @@ function MessageAttachments({
   return (
     <>
       {message.imageUrl ? (
-        <a className="chat-message-image-link migrationMediaLink" href={message.imageUrl} target="_blank" rel="noreferrer">
-          <img className="chat-image migrationImagePreview" src={message.imageUrl} alt="" />
+        <a className="chat-message-image-link" href={message.imageUrl} target="_blank" rel="noreferrer">
+          <img className="chat-image" src={message.imageUrl} alt="" />
         </a>
       ) : null}
       {message.videoUrl ? (
-        <video className="migrationMediaPreview" controls preload="metadata" src={message.videoUrl} />
+        <a className="chat-video-thumb" href={message.videoUrl} target="_blank" rel="noreferrer" aria-label="باز کردن ویدیو">
+          <video className="chat-video-thumb-el" preload="metadata" playsInline muted src={message.videoUrl} />
+          <span className="chat-video-thumb-overlay" aria-hidden="true">
+            <span className="chat-video-thumb-play-icon">
+              <svg viewBox="0 0 24 24" fill="#fff" width="26" height="26">
+                <path d="M8 5v14l11-7z" />
+              </svg>
+            </span>
+          </span>
+        </a>
       ) : null}
       {message.voiceUrl ? (
-        <audio
-          className="migrationAudioPreview"
-          controls
-          preload="none"
-          src={message.voiceUrl}
-          onPlay={() => onVoicePlay(message)}
-        />
+        <div className="chat-voice-card">
+          <div className="chat-voice-meta">
+            <span className="chat-voice-title">پیام صوتی</span>
+            <span className="chat-voice-duration">{formatVoiceDuration(message.voiceDurationMs)}</span>
+          </div>
+          <audio
+            className="chat-audio-element"
+            controls
+            preload="none"
+            src={message.voiceUrl}
+            onPlay={() => onVoicePlay(message)}
+          />
+        </div>
       ) : null}
       {message.audioUrl ? (
-        <audio className="migrationAudioPreview" controls preload="none" src={message.audioUrl} />
+        <div className="chat-audio-card">
+          <div className="chat-audio-header">
+            <span className="chat-pdf-icon" aria-hidden="true">
+              {audioAttachmentTypeLabel(message.audioDownloadName, message.audioMime)}
+            </span>
+            <span className="chat-pdf-info">
+              <span className="chat-pdf-name">{message.audioDownloadName || "فایل صوتی"}</span>
+              {message.audioSize > 0 ? (
+                <span className="chat-pdf-meta">{formatAttachmentSize(message.audioSize)}</span>
+              ) : null}
+            </span>
+          </div>
+          <audio className="chat-audio-element" controls preload="none" src={message.audioUrl} />
+          {(message.audioDownloadUrl || message.audioUrl) ? (
+            <div className="chat-audio-actions">
+              <a
+                className="chat-audio-download-button"
+                href={message.audioDownloadUrl || message.audioUrl}
+                target="_blank"
+                rel="noreferrer"
+                download={message.audioDownloadName || undefined}
+              >
+                دانلود فایل صوتی
+              </a>
+            </div>
+          ) : null}
+        </div>
       ) : null}
       {message.pdfUrl ? (
-        <a className="migrationFileLink" href={message.pdfUrl} target="_blank" rel="noreferrer">
-          {message.pdfDownloadName || "فایل PDF"}
+        <a
+          className="chat-pdf-card"
+          href={message.pdfDownloadUrl || message.pdfUrl}
+          target="_blank"
+          rel="noreferrer"
+          download={message.pdfDownloadName || undefined}
+          aria-label={`دانلود PDF: ${message.pdfDownloadName || "فایل PDF"}`}
+        >
+          <span className="chat-pdf-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <path d="M20 2H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-8.5 7.5c0 .83-.67 1.5-1.5 1.5H9v2H7.5V7H10c.83 0 1.5.67 1.5 1.5v1zm5 2c0 .83-.67 1.5-1.5 1.5h-2.5V7H15c.83 0 1.5.67 1.5 1.5v3zm4-3H19v1h1.5V11H19v2h-1.5V7h3v1.5zM9 9.5h1v-1H9v1zM4 6H2v14a2 2 0 0 0 2 2h14v-2H4V6zm10 5.5h1v-3h-1v3z" />
+            </svg>
+          </span>
+          <span className="chat-pdf-info">
+            <span className="chat-pdf-name">{message.pdfDownloadName || "فایل PDF"}</span>
+            {message.pdfSize > 0 ? (
+              <span className="chat-pdf-meta">{formatAttachmentSize(message.pdfSize)}</span>
+            ) : null}
+          </span>
         </a>
       ) : null}
     </>
@@ -1686,6 +1791,8 @@ function ChatPreviewMessage({
   const authorLabel = getDisplayName(config, message.from);
   const authorAvatar = getAvatarEntry(config, message.from);
   const hasVisualMedia = !!(message.imageUrl || message.videoUrl);
+  const hasAnyAttachment = !!(message.imageUrl || message.videoUrl || message.voiceUrl || message.audioUrl || message.pdfUrl);
+  const isMediaOnly = !message.text && !message.replyToId && hasAnyAttachment;
   const isHighlighted = highlightedMessageId !== "" && highlightedMessageId === message.id;
 
   return (
@@ -1699,16 +1806,16 @@ function ChatPreviewMessage({
           )}
         </span>
       ) : null}
-      <div className={`chat-bubble${hasVisualMedia ? " has-visual-media" : ""}`}>
+      <div className={`chat-bubble${hasVisualMedia ? " has-visual-media" : ""}${isMediaOnly ? " is-media-only" : ""}`}>
         {config.threadType === "group" && !isMine ? <div className="chat-message-label">{authorLabel}</div> : null}
         {message.replyToId ? (
           <button
             type="button"
-            className={`migrationReplyReference${replyMessage ? "" : " is-missing"}`}
+            className={`chat-reply-reference${replyMessage ? "" : " is-missing"}`}
             onClick={() => onReplyReferenceClick(message.replyToId)}
           >
-            <span className="migrationReplyReferenceAuthor">{replyAuthorLabel(config, replyMessage)}</span>
-            <span className="migrationReplyReferenceText">{buildReplyPreviewText(replyMessage)}</span>
+            <span className="chat-reply-reference-author">{replyAuthorLabel(config, replyMessage)}</span>
+            <span className="chat-reply-reference-text">{buildReplyPreviewText(replyMessage)}</span>
           </button>
         ) : null}
         {message.text ? (
@@ -1751,11 +1858,7 @@ function ChatPreviewMessage({
             </button>
           ) : null}
           <span className="chat-message-time">{formatMessageTime(message.time)}</span>
-          {isMine ? (
-            <span className={`migrationSeenState${message.seenByPeer ? " is-seen" : ""}`}>
-              {message.seenByPeer ? "دیده شد" : "ارسال شد"}
-            </span>
-          ) : null}
+          {isMine ? <MessageReadReceipt seenByPeer={message.seenByPeer} /> : null}
         </div>
       </div>
     </div>
