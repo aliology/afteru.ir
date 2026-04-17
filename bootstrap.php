@@ -822,6 +822,14 @@ function app_url($route, $params = []) {
     return $url;
 }
 
+function app_react_recent_url($params = []) {
+    return app_url('react-recent-preview', $params);
+}
+
+function app_react_chat_url($params = []) {
+    return app_url('react-chat-preview', $params);
+}
+
 function app_frontend_build_entry($entryName = 'index.html') {
     $entryName = trim((string) $entryName);
     if ($entryName === '') {
@@ -6335,7 +6343,7 @@ function app_push_direct_message_event($senderEmail, $recipientEmail, $messageRo
     return app_push_notification_event(
         'پیام جدید از ' . $senderLabel,
         $preview,
-        app_url('chat', ['cid' => build_cid($recipientEmail, $senderEmail)]),
+        app_react_chat_url(['cid' => build_cid($recipientEmail, $senderEmail)]),
         'direct:' . $senderEmail,
         'message'
     );
@@ -6356,7 +6364,7 @@ function app_push_group_message_event($senderEmail, $recipientEmail, $group, $me
     return app_push_notification_event(
         'پیام جدید در ' . $group['name'],
         $senderLabel . ': ' . $preview,
-        app_url('chat', ['gid' => $group['id']]),
+        app_react_chat_url(['gid' => $group['id']]),
         'group:' . $group['id'],
         'message'
     );
@@ -6378,7 +6386,7 @@ function app_push_call_event($callerEmail, $recipientEmail, $cid, $sessionId, $m
     return app_push_notification_event(
         $isVideo ? 'تماس تصویری ورودی' : 'تماس صوتی ورودی',
         $callerLabel . ' در حال تماس با شماست.',
-        app_url('chat', ['cid' => $cid, 'answer_call' => $sessionId]),
+        app_react_chat_url(['cid' => $cid, 'answer_call' => $sessionId]),
         'call:' . $sessionId,
         'call'
     );
@@ -6698,7 +6706,7 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
             'thread_id' => 'direct:' . $recent,
             'type' => 'direct',
             'label' => 'چت با ' . $label,
-            'url' => app_url('chat', ['cid' => build_cid($myEmail, $recent)]),
+            'url' => app_react_chat_url(['cid' => build_cid($myEmail, $recent)]),
             'avatar_url' => app_user_profile_image_url($userRecord),
             'avatar_initial' => app_avatar_initial($label),
             'unread' => (int) $stats['unread_count'],
@@ -6742,7 +6750,7 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
             'thread_id' => 'group:' . $group['id'],
             'type' => 'group',
             'label' => $group['name'],
-            'url' => app_url('chat', ['gid' => $group['id']]),
+            'url' => app_react_chat_url(['gid' => $group['id']]),
             'avatar_url' => app_group_avatar_url($group),
             'avatar_initial' => app_avatar_initial($group['name'], 'گ'),
             'unread' => (int) $stats['unread_count'],

@@ -372,7 +372,7 @@ $latestAppUpdateText = app_format_persian_datetime($latestAppUpdateTimestamp);
 $latestAppUpdateParts = $latestAppUpdateText !== '' ? preg_split('/\s+/', trim($latestAppUpdateText), 2) : [];
 $latestAppUpdateDate = $latestAppUpdateParts[0] ?? '';
 $noticeAdminAvatarUrl = app_site_notice_admin_avatar_url();
-$noticeAdminChatUrl = app_url('chat', ['cid' => build_cid($myEmail, 'admin@afteru.ir')]);
+$noticeAdminChatUrl = app_react_chat_url(['cid' => build_cid($myEmail, 'admin@afteru.ir')]);
 
 app_close_session_readonly();
 ?>
@@ -506,7 +506,7 @@ app_close_session_readonly();
                                                         <?php if ($isSelf): ?>
                                                             <span class="group-member-link">من</span>
                                                         <?php else: ?>
-                                                            <a class="group-member-link" href="<?=htmlspecialchars(app_url('chat', ['cid' => build_cid($myEmail, $memberEmail)]))?>"><?=htmlspecialchars($label)?></a>
+                                                            <a class="group-member-link" href="<?=htmlspecialchars(app_react_chat_url(['cid' => build_cid($myEmail, $memberEmail)]))?>"><?=htmlspecialchars($label)?></a>
                                                         <?php endif; ?>
                                                         <?php if ($isAdmin): ?>
                                                             <span class="group-role-badge">مدیر</span>

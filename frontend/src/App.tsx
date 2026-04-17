@@ -68,6 +68,7 @@ interface MigrationPageConfig {
   pollIntervalMs: number;
   cid: string;
   gid: string;
+  autoAnswerCallSessionId: string;
 }
 
 interface MigrationRuntimeConfig extends MigrationPageConfig {
@@ -140,14 +141,15 @@ function readMigrationPageConfig(): MigrationPageConfig {
   const runtimeConfig = window.AfteruMigrationConfig || {};
 
   return {
-    pageTitle: normalizeString(runtimeConfig.pageTitle) || "Afteru Migration Preview",
+    pageTitle: normalizeString(runtimeConfig.pageTitle) || "Afteru",
     pageKind: runtimeConfig.pageKind === "chatPreview" ? "chatPreview" : "recentThreads",
     bootstrapApiUrl: normalizeString(runtimeConfig.bootstrapApiUrl) || "api",
     reactChatPreviewUrl: normalizeString(runtimeConfig.reactChatPreviewUrl) || "react-chat-preview",
     reactRecentPreviewUrl: normalizeString(runtimeConfig.reactRecentPreviewUrl) || "react-recent-preview",
     pollIntervalMs: Math.max(3000, normalizeNumber(runtimeConfig.pollIntervalMs, 12000)),
     cid: normalizeString(runtimeConfig.cid),
-    gid: normalizeString(runtimeConfig.gid)
+    gid: normalizeString(runtimeConfig.gid),
+    autoAnswerCallSessionId: normalizeString(runtimeConfig.autoAnswerCallSessionId).trim().toLowerCase()
   };
 }
 
@@ -297,7 +299,7 @@ function buildRuntimeConfigFromChatBootstrap(
     recentThreadsApiUrl: pageConfig.bootstrapApiUrl,
     chatFetchApiUrl: bootstrap.chat_fetch_api_url || pageConfig.bootstrapApiUrl,
     threadType: bootstrap.thread_type === "group" ? "group" : "direct",
-    threadTitle: bootstrap.thread_title || "Chat preview",
+    threadTitle: bootstrap.thread_title || "Chat",
     threadSubtitle: bootstrap.thread_subtitle,
     threadAvatarUrl: bootstrap.thread_avatar_url,
     threadAvatarInitial: bootstrap.thread_avatar_initial || "؟",
@@ -709,6 +711,9 @@ function resolveChatPreviewUrl(config: MigrationRuntimeConfig, thread: RecentThr
 
   try {
     const threadUrl = new URL(thread.url, window.location.origin);
+    if (threadUrl.pathname === new URL(config.reactChatPreviewUrl, window.location.origin).pathname) {
+      return threadUrl.toString();
+    }
     const previewUrl = new URL(config.reactChatPreviewUrl, window.location.origin);
     const cid = threadUrl.searchParams.get("cid");
     const gid = threadUrl.searchParams.get("gid");
@@ -1164,7 +1169,7 @@ function RecentThreadsSection({
       <section className="migrationThreadsSection">
         <div className="migrationInlineLoader" aria-live="polite">
           <div className="app-page-loader-spinner" aria-hidden="true"></div>
-          <div className="app-page-loader-text">Loading recent chats from the live PHP app...</div>
+          <div className="app-page-loader-text">Loading recent chats...</div>
         </div>
       </section>
     );
@@ -1174,7 +1179,7 @@ function RecentThreadsSection({
     return (
       <section className="migrationThreadsSection">
         <div className="migrationStateCard migrationStateCardError">
-          <h2 className="migrationStateTitle">Recent thread sync could not start</h2>
+          <h2 className="migrationStateTitle">Recent chats could not load</h2>
           <p className="migrationStateCopy">{errorMessage}</p>
         </div>
       </section>
@@ -1186,9 +1191,7 @@ function RecentThreadsSection({
       <section className="migrationThreadsSection">
         <div className="migrationStateCard">
           <h2 className="migrationStateTitle">No recent chats returned yet</h2>
-          <p className="migrationStateCopy">
-            This read-only React slice is using the live session and current PHP notification endpoint.
-          </p>
+          <p className="migrationStateCopy">Your recent chats will appear here as soon as the live thread list returns data.</p>
         </div>
       </section>
     );
@@ -1198,7 +1201,7 @@ function RecentThreadsSection({
     <section className="migrationThreadsSection">
       <div className="migrationThreadsHeader">
         <b className="recent-chats">گفتگوهای اخیر شما:</b>
-        <p className="migrationThreadsHint">Read-only React rendering backed by the current PHP endpoint.</p>
+        <p className="migrationThreadsHint">Live thread list backed by the current PHP endpoint.</p>
       </div>
       <ul className="user-list migrationRecentThreadsList">
         {threads.map((thread) => (
@@ -1340,7 +1343,7 @@ function ChatPreviewTopBar({
   return (
     <div className="top-bar chat-top-bar migrationChatTopBar">
       <a href={config.reactRecentPreviewUrl || "react-recent-preview"} className="chat-top-link migrationChatBackLink">
-        &#8592; Back to migration previews
+        &#8592; Back to chats
       </a>
       <div className="migrationChatHeaderRow">
         <div className="migrationChatHeaderActions migrationChatHeaderActionsStart">
@@ -1373,7 +1376,7 @@ function ChatPreviewTopBar({
           </span>
           <div className="migrationChatHeaderText">
             <span className="chat-top-title">{config.threadTitle}</span>
-            <span className="migrationChatHeaderSubtitle">{config.threadSubtitle || "Read-only migration preview"}</span>
+            <span className="migrationChatHeaderSubtitle">{config.threadSubtitle || "Live chat"}</span>
             <span className="chat-top-status" id="crypto-status">
               Preparing encryption...
             </span>
@@ -1388,7 +1391,7 @@ function ChatPreviewTopBar({
         </div>
       </div>
       <div className="migrationPreviewBanner" role="note">
-        This preview renders the live thread safely. Text, voice messages, replies, reactions, edits, deletes, older-history paging, live seen-state updates, and direct-call voice/video relay controls now run through the live PHP chat actions, while full UI parity still stays on the PHP page for now.
+        This React chat now uses the live PHP chat flow for messaging, attachments, replies, reactions, edits, deletes, read-state updates, and direct-call voice/video relay controls.
       </div>
     </div>
   );
@@ -1443,7 +1446,7 @@ function ChatPreviewVideoStage({
         <div className="migrationVideoStagePlaceholder">
           <div className="migrationVideoStagePlaceholderTitle">{remotePlaceholder}</div>
           <div className="migrationVideoStagePlaceholderText">
-            {callLiveStatus || "Short video clips are exchanged through the current PHP relay endpoints."}
+            {callLiveStatus || "Short video clips are exchanged through the live PHP relay endpoints."}
           </div>
         </div>
         <video
@@ -1455,7 +1458,7 @@ function ChatPreviewVideoStage({
         />
       </div>
       <div className="migrationVideoStageMeta">
-        <span className="migrationVideoStageNote">Relay mode keeps this migration aligned with the existing PHP video-call flow.</span>
+        <span className="migrationVideoStageNote">Relay mode keeps the React chat aligned with the existing PHP video-call flow.</span>
         {call.status === "active" ? (
           <span className="migrationVideoStageSignal">
             {isRecordingCallVideo ? "Capturing camera..." : isSendingCallVideo ? "Sending latest clip..." : "Live relay is active."}
@@ -1487,7 +1490,7 @@ function ChatPreviewActionsPanel({
       <div className={`migrationChatActionsPanel${isOpen ? " is-open" : ""}`} hidden={!isOpen}>
         <div className="migrationChatActionsTitle">Chat actions</div>
         <div className="migrationChatActionsCopy">
-          This menu now uses the live PHP chat action instead of a placeholder. Clearing only affects your own chat visibility.
+          These actions run on the live PHP chat state. Clearing only affects your own chat visibility.
         </div>
         <div className="migrationChatActionsButtons">
           <button
@@ -1824,7 +1827,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       try {
         if (isInitialLoad) {
           if (!window.ChatCrypto || typeof window.ChatCrypto.ensureCurrentUserReady !== "function") {
-            throw new Error("ChatCrypto is not available on this preview page.");
+            throw new Error("ChatCrypto is not available on this page.");
           }
 
           if (!window.ChatCrypto.supportsRequiredCrypto()) {
@@ -1878,7 +1881,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
           return;
         }
 
-        const nextMessage = error instanceof Error ? error.message : "Chat preview failed to load.";
+        const nextMessage = error instanceof Error ? error.message : "Chat could not load.";
         setErrorMessage(nextMessage);
         setIsLoading(false);
         if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
@@ -2678,6 +2681,37 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     callLocalVideoRef.current.muted = true;
     void callLocalVideoRef.current.play().catch(() => {});
   }, [currentCall]);
+
+  const pendingAutoAnswerCallSessionIdRef = useRef(config.autoAnswerCallSessionId);
+
+  useEffect(() => {
+    pendingAutoAnswerCallSessionIdRef.current = config.autoAnswerCallSessionId;
+  }, [config.autoAnswerCallSessionId]);
+
+  useEffect(() => {
+    const pendingSessionId = pendingAutoAnswerCallSessionIdRef.current;
+    if (
+      pendingSessionId === "" ||
+      !currentCall ||
+      currentCall.session_id !== pendingSessionId ||
+      currentCall.status !== "ringing" ||
+      currentCall.recipient.trim().toLowerCase() !== config.myEmail.trim().toLowerCase() ||
+      isAnsweringCall ||
+      isStartingVoiceCall ||
+      isStartingVideoCall
+    ) {
+      return;
+    }
+
+    pendingAutoAnswerCallSessionIdRef.current = "";
+    if (currentCall.media_mode === "video_relay") {
+      void answerIncomingVideoCall();
+      return;
+    }
+    if (currentCall.media_mode === "voice_relay") {
+      void answerIncomingCall();
+    }
+  }, [currentCall, config.myEmail, isAnsweringCall, isStartingVideoCall, isStartingVoiceCall]);
 
   function focusComposer() {
     window.setTimeout(() => {
@@ -3960,21 +3994,19 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         {isLoading ? (
           <div className="chat-message-loader" aria-live="polite">
             <div className="app-page-loader-spinner" aria-hidden="true"></div>
-            <div className="app-page-loader-text">Loading chat preview messages...</div>
+            <div className="app-page-loader-text">Loading chat messages...</div>
           </div>
         ) : null}
         {!isLoading && errorMessage ? (
           <div className="migrationChatErrorCard">
-            <h2 className="migrationStateTitle">Chat preview could not load</h2>
+            <h2 className="migrationStateTitle">Chat could not load</h2>
             <p className="migrationStateCopy">{errorMessage}</p>
           </div>
         ) : null}
         {!isLoading && !errorMessage && messages.length === 0 ? (
           <div className="migrationChatEmptyCard">
             <h2 className="migrationStateTitle">No messages returned yet</h2>
-            <p className="migrationStateCopy">
-              This preview uses the live fetch endpoint in read-only mode and does not affect unread state.
-            </p>
+            <p className="migrationStateCopy">This chat will populate as soon as the live thread returns messages.</p>
           </div>
         ) : null}
         {!errorMessage ? messages.map((message) => (
@@ -4008,7 +4040,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
             <div className="migrationVoiceModalStatus" id="migration-voice-modal-title">Recording is in progress...</div>
             <div className="migrationVoiceModalTimer">{formatVoiceDuration(recordingDurationMs)}</div>
             <div className="migrationVoiceModalNote">
-              React now records voice locally, then sends it through the existing PHP <code>send</code> action with the same limits as the legacy page.
+              React records voice locally, then sends it through the existing PHP <code>send</code> action with the same limits as the legacy page.
             </div>
             <div className="migrationVoiceModalActions">
               <button
@@ -4141,12 +4173,12 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
                 : isVoiceCapturePending
                   ? "Preparing voice recording..."
                 : isSending
-                  ? "Sending message..."
+                    ? "Sending message..."
                   : replyingToMessage
-                    ? "Write your reply in the React migration preview..."
+                    ? "Write your reply..."
                     : editingMessageId !== ""
-                      ? "Edit your message in the React migration preview..."
-                    : "Write a message in the React migration preview..."
+                      ? "Edit your message..."
+                    : "Write a message..."
             }
             rows={1}
             value={composerText}
@@ -4207,7 +4239,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         ) : null}
         {composerError ? <div className="migrationComposerError">{composerError}</div> : null}
         <div className="migrationComposerHint">
-          Text, replies, reactions, edits, emoji insertion, older-history paging, live read receipts, file attachments, voice recording, and direct-chat voice/video relay calls now use the current PHP chat flow. Images are still optimized in the browser before upload, and attachment uploads report progress.
+          Text, replies, reactions, edits, emoji insertion, older-history paging, live read receipts, file attachments, voice recording, and direct-chat voice/video relay calls all run through the current PHP chat flow. Images are still optimized in the browser before upload, and attachment uploads report progress.
         </div>
       </form>
     </main>
@@ -4267,24 +4299,23 @@ function RecentThreadsPreview({ config }: { config: MigrationRuntimeConfig }) {
   return (
     <>
       <section className="migrationCard">
-        <span className="migrationEyebrow">Safe Migration Track</span>
-        <h1 className="migrationTitle">React recent chats reading the live PHP app</h1>
+        <span className="migrationEyebrow">Afteru</span>
+        <h1 className="migrationTitle">Recent chats in React</h1>
         <p className="migrationCopy">
-          This is the first real compatibility slice. It does not replace the current page yet, but it
-          is already reading the live session and recent-thread data from the existing PHP backend.
+          This page reads your live session and recent-thread data directly from the current PHP backend.
         </p>
         <dl className="migrationFacts">
           <div>
-            <dt>Migration step</dt>
-            <dd>Read-only recent thread list</dd>
+            <dt>Source</dt>
+            <dd>Live recent-thread data</dd>
           </div>
           <div>
-            <dt>Traffic source</dt>
+            <dt>Endpoint</dt>
             <dd>Current `message_notifications` PHP endpoint</dd>
           </div>
           <div>
-            <dt>Risk posture</dt>
-            <dd>No account, message, or decryption cutover yet.</dd>
+            <dt>Behavior</dt>
+            <dd>Opens chats on the React route by default.</dd>
           </div>
         </dl>
       </section>
@@ -4318,7 +4349,7 @@ export function App() {
             cache: "no-store"
           });
           if (!bootstrap.ok) {
-            throw new Error("Chat preview bootstrap failed.");
+            throw new Error("Chat bootstrap failed.");
           }
           nextConfig = buildRuntimeConfigFromChatBootstrap(currentPageConfig, bootstrap);
         } else {
@@ -4327,7 +4358,7 @@ export function App() {
             cache: "no-store"
           });
           if (!bootstrap.ok) {
-            throw new Error("Recent preview bootstrap failed.");
+            throw new Error("Recent chats bootstrap failed.");
           }
           nextConfig = buildRuntimeConfigFromRecentBootstrap(currentPageConfig, bootstrap);
         }
@@ -4351,7 +4382,7 @@ export function App() {
           return;
         }
 
-        setBootstrapError(error instanceof Error ? error.message : "Preview bootstrap failed.");
+        setBootstrapError(error instanceof Error ? error.message : "Bootstrap failed.");
       } finally {
         if (!isDisposed) {
           setIsBootstrapping(false);
@@ -4376,7 +4407,7 @@ export function App() {
         <section className="migrationThreadsSection">
           <div className="migrationInlineLoader" aria-live="polite">
             <div className="app-page-loader-spinner" aria-hidden="true"></div>
-            <div className="app-page-loader-text">Loading migration preview bootstrap...</div>
+            <div className="app-page-loader-text">Loading app bootstrap...</div>
           </div>
         </section>
       </main>
@@ -4388,8 +4419,8 @@ export function App() {
       <main className="migrationAppShell">
         <section className="migrationThreadsSection">
           <div className="migrationStateCard migrationStateCardError">
-            <h1 className="migrationStateTitle">Migration preview could not start</h1>
-            <p className="migrationStateCopy">{bootstrapError || "Preview bootstrap returned no usable data."}</p>
+            <h1 className="migrationStateTitle">App could not start</h1>
+            <p className="migrationStateCopy">{bootstrapError || "Bootstrap returned no usable data."}</p>
           </div>
         </section>
       </main>

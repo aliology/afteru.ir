@@ -430,7 +430,7 @@ function app_build_incoming_call_payload($state, $users = null) {
     return [
         'session_id' => (string) ($state['session_id'] ?? ''),
         'cid' => build_cid($participants[0], $participants[1]),
-        'chat_url' => app_url('chat', [
+        'chat_url' => app_react_chat_url([
             'cid' => build_cid($participants[0], $participants[1]),
             'auto_answer_call' => (string) ($state['session_id'] ?? ''),
         ]),
@@ -3382,7 +3382,7 @@ if ($action === 'react_recent_preview_bootstrap') {
 
     echo json_encode([
         'ok' => true,
-        'page_title' => 'Afteru Migration Preview',
+        'page_title' => 'Afteru',
         'recent_threads_api_url' => app_url('api'),
         'current_user_email' => $myEmail,
         'poll_interval_ms' => 12000,
@@ -3443,7 +3443,7 @@ if ($action === 'react_chat_preview_bootstrap') {
         }
 
         $threadTitle = (string) ($group['name'] ?? 'Group');
-        $threadSubtitle = 'Group preview';
+        $threadSubtitle = 'Group chat';
         $threadAvatarUrl = app_group_avatar_url($group);
         $threadAvatarInitial = app_avatar_initial($threadTitle, 'گ');
     } else {
@@ -3473,7 +3473,7 @@ if ($action === 'react_chat_preview_bootstrap') {
         }
 
         $threadTitle = $emailMap[$otherEmail] ?? email_local_part($otherEmail);
-        $threadSubtitle = 'Direct chat preview';
+        $threadSubtitle = 'Direct chat';
         $threadAvatarUrl = app_user_profile_image_url(app_user_summary_record($otherEmail));
         $threadAvatarInitial = app_avatar_initial($threadTitle);
         $chatCid = build_cid($userOne, $userTwo);

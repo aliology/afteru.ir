@@ -21,7 +21,7 @@ $latestAppUpdateText = app_format_persian_datetime($latestAppUpdateTimestamp);
 $latestAppUpdateParts = $latestAppUpdateText !== '' ? preg_split('/\s+/', trim($latestAppUpdateText), 2) : [];
 $latestAppUpdateDate = $latestAppUpdateParts[0] ?? '';
 $noticeAdminAvatarUrl = app_site_notice_admin_avatar_url();
-$noticeAdminChatUrl = app_url('chat', ['cid' => build_cid($myEmail, 'admin@afteru.ir')]);
+$noticeAdminChatUrl = app_react_chat_url(['cid' => build_cid($myEmail, 'admin@afteru.ir')]);
 $groupStorageErrorMessage = 'فایل گروه‌ها در وضعیت امنی برای بروزرسانی نیست. لطفاً بکاپ را بررسی کنید.';
 
 $myUser = app_user_record($myEmail);
