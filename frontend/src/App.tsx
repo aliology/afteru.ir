@@ -173,7 +173,7 @@ function readMigrationPageConfig(): MigrationPageConfig {
 }
 
 const migrationPageConfig = typeof window !== "undefined" ? readMigrationPageConfig() : null;
-const quickReactionEmojis = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+const quickReactionEmojis = ["❤️", "👍", "😂", "🔥", "😮", "😢"];
 const voiceWaveformHeights = [30, 52, 42, 68, 47, 58, 35, 72, 50, 76, 45, 64, 34, 57, 41, 70, 54, 78, 49, 60, 37, 66, 43, 74, 46, 62, 33, 56];
 const stickerPack = [
   { emoji: "😀", label: "خنده" },
@@ -1318,29 +1318,13 @@ function MessageReactions({ message }: { message: ChatMessage }) {
   );
 }
 
-function MessageReactionPicker({
-  message,
-  onReactMessage,
-  reactingMessageId
-}: {
-  message: ChatMessage;
-  onReactMessage: (message: ChatMessage, emoji: string) => void;
-  reactingMessageId: string;
-}) {
-  return (
-    <div className="migrationReactionPicker">
-      {quickReactionEmojis.map((emoji) => (
-        <button
-          key={`${message.id}-${emoji}`}
-          type="button"
-          className={`migrationReactionPickerButton${message.ownReaction === emoji ? " is-active" : ""}`}
-          onClick={() => onReactMessage(message, emoji)}
-          disabled={reactingMessageId === message.id}
-        >
-          {emoji}
-        </button>
-      ))}
-    </div>
+function isMessageActionExcludedTarget(target: EventTarget | null) {
+  if (!(target instanceof Element)) {
+    return false;
+  }
+
+  return !!target.closest(
+    "a, button, input, textarea, select, video, audio, .chat-reply-reference, .chat-video-thumb, .chat-video-thumb-overlay, .chat-video-thumb-play-icon, .chat-message-image-link, .chat-image"
   );
 }
 
@@ -2016,31 +2000,17 @@ function ChatPreviewMessage({
   config,
   message,
   highlightedMessageId,
-  onReplyMessage,
   onReplyReferenceClick,
   replyMessage,
-  onToggleReactionPicker,
-  onReactMessage,
-  reactingMessageId,
-  isReactionPickerOpen,
-  onEditMessage,
-  onDeleteMessage,
-  deletingMessageId,
+  onOpenActionSheet,
   onVoicePlay
 }: {
   config: MigrationRuntimeConfig;
   message: ChatMessage;
   highlightedMessageId: string;
-  onReplyMessage: (message: ChatMessage) => void;
   onReplyReferenceClick: (messageId: string) => void;
   replyMessage: ReplyTargetMessage | null;
-  onToggleReactionPicker: (messageId: string) => void;
-  onReactMessage: (message: ChatMessage, emoji: string) => void;
-  reactingMessageId: string;
-  isReactionPickerOpen: boolean;
-  onEditMessage: (message: ChatMessage) => void;
-  onDeleteMessage: (message: ChatMessage) => void;
-  deletingMessageId: string;
+  onOpenActionSheet: (message: ChatMessage) => void;
   onVoicePlay: (message: ChatMessage) => void;
 }) {
   const isMine = message.from.trim().toLowerCase() === config.myEmail.trim().toLowerCase();
@@ -2062,7 +2032,25 @@ function ChatPreviewMessage({
           )}
         </span>
       ) : null}
-      <div className={`chat-bubble${hasVisualMedia ? " has-visual-media" : ""}${isMediaOnly ? " is-media-only" : ""}`}>
+      <div
+        className={`chat-bubble${hasVisualMedia ? " has-visual-media" : ""}${isMediaOnly ? " is-media-only" : ""}`}
+        onClick={(event) => {
+          if (window.getSelection && String(window.getSelection() || "").trim() !== "") {
+            return;
+          }
+          if (isMessageActionExcludedTarget(event.target)) {
+            return;
+          }
+          onOpenActionSheet(message);
+        }}
+        onContextMenu={(event) => {
+          if (isMessageActionExcludedTarget(event.target)) {
+            return;
+          }
+          event.preventDefault();
+          onOpenActionSheet(message);
+        }}
+      >
         {config.threadType === "group" && !isMine ? <div className="chat-message-label">{authorLabel}</div> : null}
         {message.replyToId ? (
           <button
@@ -2078,43 +2066,157 @@ function ChatPreviewMessage({
           <div className={`chat-message-text${isEmojiOnlyMessage(message.text) ? " is-emoji-only" : ""}`}>{message.text}</div>
         ) : null}
         <MessageAttachments message={message} onVoicePlay={onVoicePlay} />
-        {isReactionPickerOpen ? (
-          <MessageReactionPicker
-            message={message}
-            onReactMessage={onReactMessage}
-            reactingMessageId={reactingMessageId}
-          />
-        ) : null}
         <div className="chat-message-meta">
           <MessageReactions message={message} />
-          <button
-            type="button"
-            className="migrationReplyButton"
-            onClick={() => onToggleReactionPicker(message.id)}
-            disabled={reactingMessageId === message.id}
-          >
-            واکنش
-          </button>
-          <button type="button" className="migrationReplyButton" onClick={() => onReplyMessage(message)}>
-            پاسخ
-          </button>
-          {message.canEdit ? (
-            <button type="button" className="migrationReplyButton" onClick={() => onEditMessage(message)}>
-              ویرایش
-            </button>
-          ) : null}
-          {message.canDelete ? (
-            <button
-              type="button"
-              className="migrationReplyButton"
-              onClick={() => onDeleteMessage(message)}
-              disabled={deletingMessageId === message.id}
-            >
-              {deletingMessageId === message.id ? "در حال حذف..." : "حذف"}
-            </button>
-          ) : null}
           <span className="chat-message-time">{formatMessageTime(message.time)}</span>
           {isMine ? <MessageReadReceipt seenByPeer={message.seenByPeer} /> : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MessageActionSheet({
+  message,
+  isExpanded,
+  isOpen,
+  isReacting,
+  isDeleting,
+  onClose,
+  onCopy,
+  onDelete,
+  onEdit,
+  onReact,
+  onReply,
+  onToggleExpanded
+}: {
+  message: ChatMessage | null;
+  isExpanded: boolean;
+  isOpen: boolean;
+  isReacting: boolean;
+  isDeleting: boolean;
+  onClose: () => void;
+  onCopy: (message: ChatMessage) => void;
+  onDelete: (message: ChatMessage) => void;
+  onEdit: (message: ChatMessage) => void;
+  onReact: (message: ChatMessage, emoji: string) => void;
+  onReply: (message: ChatMessage) => void;
+  onToggleExpanded: () => void;
+}) {
+  const shownEmojiSet = new Set<string>();
+
+  return (
+    <div
+      className={`chat-action-sheet-overlay${isOpen ? " is-open" : ""}`}
+      hidden={!isOpen}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          onClose();
+        }
+      }}
+    >
+      <div className="chat-action-sheet">
+        {message ? (
+          <>
+            <div className="chat-action-sheet-reactions">
+              {quickReactionEmojis.map((emoji) => (
+                <button
+                  key={`${message.id}-quick-${emoji}`}
+                  type="button"
+                  className={`chat-action-sheet-reaction-button${message.ownReaction === emoji ? " is-active" : ""}`}
+                  aria-label={`واکنش ${emoji}`}
+                  disabled={isReacting}
+                  onClick={() => onReact(message, emoji)}
+                >
+                  {emoji}
+                </button>
+              ))}
+              <button
+                type="button"
+                className={`chat-action-sheet-reaction-button is-expand${isExpanded ? " is-active" : ""}`}
+                aria-label={isExpanded ? "بستن فهرست ایموجی‌ها" : "نمایش ایموجی‌های بیشتر"}
+                onClick={onToggleExpanded}
+              >
+                <span aria-hidden="true">{isExpanded ? "×" : "+"}</span>
+              </button>
+            </div>
+            <div className="chat-action-sheet-reaction-grid" hidden={!isExpanded}>
+              {stickerPack.map((sticker) => {
+                if (shownEmojiSet.has(sticker.emoji)) {
+                  return null;
+                }
+                shownEmojiSet.add(sticker.emoji);
+
+                return (
+                  <button
+                    key={`${message.id}-grid-${sticker.emoji}`}
+                    type="button"
+                    className={`chat-action-sheet-reaction-button${message.ownReaction === sticker.emoji ? " is-active" : ""}`}
+                    aria-label={`واکنش ${sticker.label}`}
+                    disabled={isReacting}
+                    onClick={() => onReact(message, sticker.emoji)}
+                  >
+                    {sticker.emoji}
+                  </button>
+                );
+              })}
+            </div>
+            <button type="button" className="chat-action-sheet-item" onClick={() => onReply(message)}>
+              پاسخ
+            </button>
+            <button type="button" className="chat-action-sheet-item" hidden={!message.canEdit} onClick={() => onEdit(message)}>
+              ویرایش پیام
+            </button>
+            <button type="button" className="chat-action-sheet-item" hidden={!message.canDelete} disabled={isDeleting} onClick={() => onDelete(message)}>
+              {isDeleting ? "در حال حذف..." : "حذف از گفتگوی من"}
+            </button>
+            <button type="button" className="chat-action-sheet-item" hidden={message.text.trim() === ""} onClick={() => onCopy(message)}>
+              کپی پیام
+            </button>
+          </>
+        ) : null}
+        <button type="button" className="chat-action-sheet-item is-cancel" onClick={onClose}>
+          انصراف
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ConfirmDialog({
+  approveLabel,
+  cancelLabel,
+  isOpen,
+  message,
+  onApprove,
+  onCancel
+}: {
+  approveLabel: string;
+  cancelLabel: string;
+  isOpen: boolean;
+  message: string;
+  onApprove: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div
+      className="chat-confirm-overlay"
+      hidden={!isOpen}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          onCancel();
+        }
+      }}
+    >
+      <div className="chat-confirm-dialog">
+        <div className="chat-confirm-message">{message}</div>
+        <div className="chat-confirm-actions">
+          <button type="button" className="chat-confirm-button chat-confirm-cancel" onClick={onCancel}>
+            {cancelLabel}
+          </button>
+          <button type="button" className="chat-confirm-button chat-confirm-approve" onClick={onApprove}>
+            {approveLabel}
+          </button>
         </div>
       </div>
     </div>
@@ -2150,7 +2252,9 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
   const [editingMessageId, setEditingMessageId] = useState("");
   const [isStickerPickerOpen, setIsStickerPickerOpen] = useState(false);
   const [replyingToMessage, setReplyingToMessage] = useState<ReplyTargetMessage | null>(null);
-  const [reactionPickerMessageId, setReactionPickerMessageId] = useState("");
+  const [actionSheetMessage, setActionSheetMessage] = useState<ChatMessage | null>(null);
+  const [isActionSheetExpanded, setIsActionSheetExpanded] = useState(false);
+  const [deleteConfirmMessage, setDeleteConfirmMessage] = useState<ChatMessage | null>(null);
   const [reactingMessageId, setReactingMessageId] = useState("");
   const [deletingMessageId, setDeletingMessageId] = useState("");
   const [isChatActionsOpen, setIsChatActionsOpen] = useState(false);
@@ -3110,6 +3214,18 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     setEditingMessageId("");
   }
 
+  function closeActionSheet() {
+    setActionSheetMessage(null);
+    setIsActionSheetExpanded(false);
+  }
+
+  function openActionSheet(message: ChatMessage) {
+    closeTopBarMenus();
+    closeStickerPicker();
+    setActionSheetMessage(message);
+    setIsActionSheetExpanded(false);
+  }
+
   function closeTopBarMenus() {
     setIsChatActionsOpen(false);
     setIsCallLauncherOpen(false);
@@ -3145,19 +3261,15 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     setIsVoiceCapturePending(false);
   }
 
-  function toggleReactionPicker(messageId: string) {
-    setReactionPickerMessageId((currentMessageId) => currentMessageId === messageId ? "" : messageId);
-  }
-
   function toggleChatActions() {
-    setReactionPickerMessageId("");
+    closeActionSheet();
     closeStickerPicker();
     setIsCallLauncherOpen(false);
     setIsChatActionsOpen((currentValue) => !currentValue);
   }
 
   function toggleCallLauncher() {
-    setReactionPickerMessageId("");
+    closeActionSheet();
     closeStickerPicker();
     setIsChatActionsOpen(false);
     setIsCallLauncherOpen((currentValue) => !currentValue);
@@ -3187,8 +3299,8 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
 
   function handleReplyMessage(message: ChatMessage) {
     clearEditingState();
+    closeActionSheet();
     closeTopBarMenus();
-    setReactionPickerMessageId("");
     closeStickerPicker();
     setReplyingToMessage(buildReplyTargetMessage(message));
     setComposerError("");
@@ -3200,9 +3312,9 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
 
   function handleEditMessage(message: ChatMessage) {
     clearReplyState();
+    closeActionSheet();
     closeTopBarMenus();
     clearSelectedAttachment();
-    setReactionPickerMessageId("");
     closeStickerPicker();
     setComposerError("");
     setEditingMessageId(message.id);
@@ -3211,6 +3323,39 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       window.ChatCrypto.setStatus("پیام برای ویرایش آماده است.", false);
     }
     focusComposer();
+  }
+
+  async function handleCopyMessage(message: ChatMessage) {
+    const textToCopy = message.text.trim();
+    if (textToCopy === "") {
+      return;
+    }
+
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(textToCopy);
+      } else {
+        const textArea = document.createElement("textarea");
+        textArea.value = textToCopy;
+        textArea.setAttribute("readonly", "true");
+        textArea.style.position = "fixed";
+        textArea.style.opacity = "0";
+        textArea.style.pointerEvents = "none";
+        document.body.appendChild(textArea);
+        textArea.select();
+        document.execCommand("copy");
+        document.body.removeChild(textArea);
+      }
+
+      closeActionSheet();
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+        window.ChatCrypto.setStatus("پیام کپی شد.", false);
+      }
+    } catch {
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+        window.ChatCrypto.setStatus("کپی پیام انجام نشد.", true);
+      }
+    }
   }
 
   async function handleDeleteMessage(message: ChatMessage) {
@@ -3234,6 +3379,8 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       await deletePhpMessageForMe(buildChatSendUrl(config), body);
       shouldScrollToBottomRef.current = false;
       setMessages((currentMessages) => currentMessages.filter((currentMessage) => currentMessage.id !== message.id));
+      closeActionSheet();
+      setDeleteConfirmMessage(null);
       if (editingMessageId === message.id) {
         clearEditingState();
         setComposerText("");
@@ -3241,7 +3388,6 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       if (replyingToMessage?.id === message.id) {
         clearReplyState();
       }
-      setReactionPickerMessageId("");
       closeStickerPicker();
     } catch (error) {
       const nextMessage = error instanceof Error ? error.message : "حذف پیام انجام نشد.";
@@ -3278,7 +3424,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         shouldScrollToBottomRef.current = false;
         setMessages((currentMessages) => mergeMessages(currentMessages, [updatedMessage]));
       }
-      setReactionPickerMessageId("");
+      closeActionSheet();
       closeStickerPicker();
     } catch (error) {
       const nextMessage = error instanceof Error ? error.message : "ذخیره واکنش انجام نشد.";
@@ -3596,7 +3742,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       clearReplyState();
       clearEditingState();
       setComposerText("");
-      setReactionPickerMessageId("");
+      closeActionSheet();
       closeStickerPicker();
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
         window.ChatCrypto.setStatus("گفت‌وگو برای این حساب پاک شد.", false);
@@ -3699,7 +3845,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     }
 
     closeStickerPicker();
-    setReactionPickerMessageId("");
+    closeActionSheet();
     setComposerError("");
 
     if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function" || typeof MediaRecorder === "undefined") {
@@ -3888,7 +4034,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         });
 
         clearReplyState();
-        setReactionPickerMessageId("");
+        closeActionSheet();
         closeStickerPicker();
         if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
           window.ChatCrypto.setStatus("پیام صوتی با مسیر فعلی PHP ارسال شد.", false);
@@ -3969,7 +4115,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       return;
     }
 
-    setReactionPickerMessageId("");
+    closeActionSheet();
     setIsStickerPickerOpen((currentValue) => !currentValue);
     window.requestAnimationFrame(() => {
       composerRef.current?.focus();
@@ -4227,7 +4373,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       setComposerText("");
       setUploadProgress(0);
       clearReplyState();
-      setReactionPickerMessageId("");
+      closeActionSheet();
       closeStickerPicker();
       clearSelectedAttachment();
 
@@ -4429,20 +4575,51 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
             config={config}
             message={message}
             highlightedMessageId={highlightedMessageId}
-            onReplyMessage={handleReplyMessage}
             onReplyReferenceClick={scrollToMessage}
             replyMessage={message.replyToId ? (messageLookup.get(message.replyToId) || null) : null}
-            onToggleReactionPicker={toggleReactionPicker}
-            onReactMessage={handleReactMessage}
-            reactingMessageId={reactingMessageId}
-            isReactionPickerOpen={reactionPickerMessageId === message.id}
-            onEditMessage={handleEditMessage}
-            onDeleteMessage={handleDeleteMessage}
-            deletingMessageId={deletingMessageId}
+            onOpenActionSheet={openActionSheet}
             onVoicePlay={handleVoicePlay}
           />
         )) : null}
       </div>
+      <MessageActionSheet
+        message={actionSheetMessage}
+        isExpanded={isActionSheetExpanded}
+        isOpen={actionSheetMessage !== null}
+        isReacting={actionSheetMessage?.id === reactingMessageId}
+        isDeleting={actionSheetMessage?.id === deletingMessageId}
+        onClose={closeActionSheet}
+        onCopy={(message) => {
+          void handleCopyMessage(message);
+        }}
+        onDelete={(message) => {
+          closeActionSheet();
+          setDeleteConfirmMessage(message);
+        }}
+        onEdit={handleEditMessage}
+        onReact={(message, emoji) => {
+          void handleReactMessage(message, emoji);
+        }}
+        onReply={handleReplyMessage}
+        onToggleExpanded={() => {
+          setIsActionSheetExpanded((currentValue) => !currentValue);
+        }}
+      />
+      <ConfirmDialog
+        approveLabel="حذف"
+        cancelLabel="انصراف"
+        isOpen={deleteConfirmMessage !== null}
+        message="این پیام فقط از گفتگوی شما حذف می‌شود. ادامه می‌دهید؟"
+        onApprove={() => {
+          if (!deleteConfirmMessage) {
+            return;
+          }
+          void handleDeleteMessage(deleteConfirmMessage);
+        }}
+        onCancel={() => {
+          setDeleteConfirmMessage(null);
+        }}
+      />
       <form
         className={`chat-form migrationChatForm${(editingMessageId !== "" || replyingToMessage !== null || selectedAttachment !== null || isRecordingVoice) ? " has-composer-overlay" : ""}`}
         onSubmit={handleComposerSubmit}

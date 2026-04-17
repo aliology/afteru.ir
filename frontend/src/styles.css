@@ -1263,6 +1263,180 @@ body {
   }
 }
 
+.chat-action-sheet-overlay[hidden],
+.chat-action-sheet-item[hidden] {
+  display: none !important;
+}
+
+.chat-action-sheet-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  background: rgba(9, 17, 27, 0.44);
+  opacity: 0;
+  transition: opacity 1s ease;
+}
+
+.chat-action-sheet {
+  position: absolute;
+  right: 16px;
+  left: 16px;
+  bottom: 16px;
+  padding: 8px;
+  border-radius: 18px;
+  background: rgba(248, 250, 252, 0.98);
+  box-shadow: 0 20px 42px rgba(0, 0, 0, 0.22);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  max-height: min(76vh, 520px);
+  overflow-y: auto;
+  opacity: 0;
+  transform: translateY(16px) scale(0.98);
+  transition: opacity 1s ease, transform 1s ease;
+}
+
+.chat-action-sheet-reactions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 4px 4px 10px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: rgba(248, 250, 252, 0.98);
+}
+
+.chat-action-sheet-reaction-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  gap: 8px;
+  padding: 0 4px 10px;
+  max-height: min(180px, 32vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.chat-action-sheet-reaction-grid[hidden] {
+  display: none !important;
+}
+
+.chat-action-sheet-reaction-button {
+  min-width: 42px;
+  height: 42px;
+  border: none;
+  border-radius: 14px;
+  background: rgba(16, 35, 63, 0.06);
+  color: #10233f;
+  font-size: 1.25rem;
+  cursor: pointer;
+}
+
+.chat-action-sheet-reaction-button.is-active {
+  background: rgba(14, 165, 233, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(14, 165, 233, 0.4);
+}
+
+.chat-action-sheet-reaction-button.is-expand {
+  font-size: 1.1rem;
+  font-weight: 700;
+  flex: 0 0 auto;
+}
+
+.chat-action-sheet-overlay.is-open {
+  opacity: 1;
+}
+
+.chat-action-sheet-overlay.is-open .chat-action-sheet {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.chat-action-sheet-item {
+  display: block;
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: #10233f;
+  font-family: inherit;
+  font-size: 1rem;
+  text-align: right;
+  padding: 14px 12px;
+  border-radius: 12px;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.chat-action-sheet-item.is-cancel {
+  color: #9f1239;
+}
+
+.chat-action-sheet-item:hover {
+  background: rgba(16, 35, 63, 0.06);
+}
+
+.chat-confirm-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 340;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(7, 13, 23, 0.68);
+  backdrop-filter: blur(6px);
+}
+
+.chat-confirm-overlay[hidden] {
+  display: none !important;
+}
+
+.chat-confirm-dialog {
+  width: min(420px, calc(100vw - 24px));
+  padding: 20px 18px 16px;
+  border-radius: 18px;
+  background: rgba(248, 250, 252, 0.98);
+  box-shadow: 0 24px 54px rgba(0, 0, 0, 0.34);
+  text-align: right;
+  direction: rtl;
+}
+
+.chat-confirm-message {
+  color: #10233f;
+  font-size: 1rem;
+  line-height: 1.8;
+  margin-bottom: 16px;
+}
+
+.chat-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.chat-confirm-button {
+  min-width: 112px;
+  border: none;
+  border-radius: 12px;
+  padding: 11px 16px;
+  font-family: inherit;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.chat-confirm-cancel {
+  background: #dbe4ef;
+  color: #17324f;
+}
+
+.chat-confirm-approve {
+  background: #dc2626;
+  color: #fff;
+}
+
 @media (max-width: 720px) {
   .migrationAppShell {
     padding: 16px;
