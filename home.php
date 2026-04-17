@@ -3,7 +3,6 @@ require_once __DIR__ . '/bootstrap.php';
 
 app_bootstrap_session();
 $myEmail = require_logged_in_user_or_redirect();
-$legacyMode = (string) ($_GET['legacy'] ?? '') === '1';
 $groupName = normalize_group_name($_POST['group_name'] ?? '');
 $selectedGroupMembers = normalize_email_list($_POST['group_members'] ?? []);
 $groupError = '';
@@ -53,8 +52,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         app_flash_set('home_search_error', 'هیچ کاربری با این ایمیل یافت نشد.');
-        header('Location: ' . app_legacy_home_url(), true, 303);
-        exit;
+        app_redirect('home', [], 303);
     }
 
     if ($action === 'create_group') {
@@ -103,11 +101,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     }
-}
-
-if ($_SERVER['REQUEST_METHOD'] === 'GET' && !$legacyMode) {
-    require __DIR__ . '/react_recent_preview.php';
-    return;
 }
 
 app_close_session_readonly();
