@@ -1332,124 +1332,169 @@ function MessageAttachments({
   );
 }
 
-function PreviewActionButton({
-  label,
-  icon,
-  disabled = false,
-  onClick
-}: {
-  label: string;
-  icon: string;
-  disabled?: boolean;
-  onClick?: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      className="migrationChatActionButton"
-      aria-label={label}
-      title={label}
-      disabled={disabled}
-      onClick={onClick}
-    >
-      <span aria-hidden="true">{icon}</span>
-    </button>
-  );
-}
-
 function ChatPreviewTopBar({
   config,
   currentCall,
   isCallActionBusy,
   isChatActionsOpen,
+  isCallLauncherOpen,
+  isClearingChat,
   onStartVoiceCall,
   onStartVideoCall,
-  onToggleChatActions
+  onToggleChatActions,
+  onToggleCallLauncher,
+  onClearChat,
+  onOpenLegacyChat
 }: {
   config: MigrationRuntimeConfig;
   currentCall: PhpCurrentCall | null;
   isCallActionBusy: boolean;
   isChatActionsOpen: boolean;
+  isCallLauncherOpen: boolean;
+  isClearingChat: boolean;
   onStartVoiceCall: () => void;
   onStartVideoCall: () => void;
   onToggleChatActions: () => void;
+  onToggleCallLauncher: () => void;
+  onClearChat: () => void;
+  onOpenLegacyChat: () => void;
 }) {
   const hasLiveCall = !!currentCall && (currentCall.status === "ringing" || currentCall.status === "active");
+  const topBarTitle = config.threadTitle || "گفت‌وگو";
+  const topBarStatus = config.threadSubtitle || "گفت‌وگوی زنده";
 
   return (
-    <div className="top-bar chat-top-bar migrationChatTopBar">
-      <a href={config.reactRecentPreviewUrl || "home"} className="chat-top-link migrationChatBackLink">
-        &#8592; بازگشت
+    <div className="top-bar chat-top-bar">
+      <a href={config.reactRecentPreviewUrl || "home"} className="chat-top-link">
+        &#8592; بازگشت به لیست گفتگوها
       </a>
-      <div className="migrationChatHeaderRow">
-        <div className="migrationChatHeaderActions migrationChatHeaderActionsStart">
-          {config.threadType === "direct" ? (
-            <PreviewActionButton
-              label={hasLiveCall ? "تماس صوتی هم‌اکنون فعال است" : "شروع تماس صوتی"}
-              icon="📞"
-              disabled={isCallActionBusy || hasLiveCall}
+      {config.threadType === "direct" ? (
+        <div className="chat-call-launcher">
+          <button
+            type="button"
+            className="chat-call-button"
+            aria-label="گزینه‌های تماس"
+            title="گزینه‌های تماس"
+            onClick={onToggleCallLauncher}
+            disabled={isCallActionBusy}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6.6 10.8a15.5 15.5 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.24c1.08.36 2.24.54 3.4.54a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.73 21 3 13.27 3 3.8a1 1 0 0 1 1-1H7.5a1 1 0 0 1 1 1c0 1.16.18 2.32.54 3.4a1 1 0 0 1-.24 1z" />
+            </svg>
+          </button>
+          <div
+            className={`chat-call-panel${isCallLauncherOpen ? " is-open" : ""}`}
+            hidden={!isCallLauncherOpen}
+          >
+            <button
+              type="button"
+              className="chat-call-panel-item"
               onClick={onStartVoiceCall}
-            />
-          ) : null}
-          {config.threadType === "direct" ? (
-            <PreviewActionButton
-              label={hasLiveCall ? "تماس تصویری هم‌اکنون فعال است" : "شروع تماس تصویری"}
-              icon="📹"
               disabled={isCallActionBusy || hasLiveCall}
-              onClick={onStartVideoCall}
-            />
-          ) : null}
-        </div>
-        <div className="migrationChatHeaderIdentity">
-          <span className="chat-top-avatar migrationChatTopAvatar" aria-hidden="true">
-            {config.threadAvatarUrl ? (
-              <span className="app-avatar">
-                <img src={config.threadAvatarUrl} alt="" className="app-avatar-image" />
+            >
+              <span className="chat-call-panel-item-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <path d="M6.6 10.8a15.5 15.5 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.24c1.08.36 2.24.54 3.4.54a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.73 21 3 13.27 3 3.8a1 1 0 0 1 1-1H7.5a1 1 0 0 1 1 1c0 1.16.18 2.32.54 3.4a1 1 0 0 1-.24 1z" />
+                </svg>
               </span>
-            ) : (
-              <span className="app-avatar app-avatar-placeholder">{config.threadAvatarInitial || "؟"}</span>
-            )}
-          </span>
-          <div className="migrationChatHeaderText">
-            <span className="chat-top-title">{config.threadTitle}</span>
-            <span className="migrationChatHeaderSubtitle">{config.threadSubtitle || "گفت‌وگوی زنده"}</span>
-            <span className="chat-top-status" id="crypto-status">
-              در حال آماده‌سازی رمزنگاری...
-            </span>
+              <span>تماس صوتی</span>
+            </button>
+            <button
+              type="button"
+              className="chat-call-panel-item"
+              onClick={onStartVideoCall}
+              disabled={isCallActionBusy || hasLiveCall}
+            >
+              <span className="chat-call-panel-item-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <path d="M15 10.5V7.75A2.75 2.75 0 0 0 12.25 5h-6.5A2.75 2.75 0 0 0 3 7.75v8.5A2.75 2.75 0 0 0 5.75 19h6.5A2.75 2.75 0 0 0 15 16.25V13.5l4.2 3a1.1 1.1 0 0 0 1.73-.9V8.4a1.1 1.1 0 0 0-1.73-.9z" />
+                </svg>
+              </span>
+              <span>تماس تصویری</span>
+            </button>
           </div>
         </div>
-        <div className="migrationChatHeaderActions migrationChatHeaderActionsEnd">
-          <PreviewActionButton
-            label={isChatActionsOpen ? "بستن ابزارهای گفتگو" : "باز کردن ابزارهای گفتگو"}
-            icon="⋯"
+      ) : null}
+      {config.threadType === "direct" ? (
+        <div className="chat-header-menu">
+          <button
+            type="button"
+            className="chat-header-menu-toggle"
+            aria-label="منوی گفتگو"
             onClick={onToggleChatActions}
-          />
+          >
+            ⋮
+          </button>
+          <div
+            className={`chat-header-menu-panel${isChatActionsOpen ? " is-open" : ""}`}
+            hidden={!isChatActionsOpen}
+          >
+            <button type="button" className="chat-header-menu-item" onClick={onClearChat} disabled={isClearingChat}>
+              {isClearingChat ? "در حال پاک‌سازی..." : "پاک کردن گفتگو برای من"}
+            </button>
+            {config.legacyChatUrl ? (
+              <button type="button" className="chat-header-menu-item" onClick={onOpenLegacyChat}>
+                باز کردن نسخه فعلی
+              </button>
+            ) : null}
+          </div>
         </div>
-      </div>
-      <div className="migrationPreviewBanner" role="note">
-        این نسخه آزمایشی ری‌اکت فعلاً برای پیام‌ها، فایل‌ها، پاسخ، واکنش، ویرایش، حذف، وضعیت خوانده‌شدن و کنترل تماس‌ها از همان مسیر زنده PHP استفاده می‌کند.
-      </div>
+      ) : null}
+      <span
+        className={`chat-top-avatar${config.threadType === "group" ? " chat-top-avatar-static" : ""}`}
+        aria-hidden="true"
+      >
+        {config.threadAvatarUrl ? (
+          <span className="app-avatar">
+            <img src={config.threadAvatarUrl} alt="" className="app-avatar-image" />
+          </span>
+        ) : (
+          <span className="app-avatar app-avatar-placeholder">{config.threadAvatarInitial || "؟"}</span>
+        )}
+      </span>
+      {config.threadType === "direct" ? (
+        <button type="button" className="chat-top-title chat-top-title-button">
+          {topBarTitle}
+        </button>
+      ) : (
+        <span className="chat-top-title">{topBarTitle}</span>
+      )}
+      <span className="chat-top-status" id="crypto-status">
+        {topBarStatus}
+      </span>
     </div>
   );
 }
 
 function ChatPreviewVideoStage({
   call,
+  threadTitle,
+  myEmail,
   callLiveStatus,
   isRecordingCallVideo,
   isSendingCallVideo,
+  isCallActionBusy,
   localVideoRef,
   remoteVideoRef,
+  onAnswerVideoCall,
+  onDeclineCall,
+  onEndCall,
   onRemoteEnded,
   onRemoteError,
   onRemotePlaying
 }: {
   call: PhpCurrentCall | null;
+  threadTitle: string;
+  myEmail: string;
   callLiveStatus: string;
   isRecordingCallVideo: boolean;
   isSendingCallVideo: boolean;
+  isCallActionBusy: boolean;
   localVideoRef: { current: HTMLVideoElement | null };
   remoteVideoRef: { current: HTMLVideoElement | null };
+  onAnswerVideoCall: () => void;
+  onDeclineCall: () => void;
+  onEndCall: () => void;
   onRemoteEnded: () => void;
   onRemoteError: () => void;
   onRemotePlaying: () => void;
@@ -1467,126 +1512,90 @@ function ChatPreviewVideoStage({
     remotePlaceholder = call.end_reason === "missed" ? "تماس تصویری از دست رفت." : "تماس تصویری پایان یافت.";
   }
 
+  const isIncoming = call.recipient.trim().toLowerCase() === myEmail.trim().toLowerCase();
+
   return (
-    <section className="migrationVideoStageCard" aria-label="پیش‌نمایش رله زنده ویدیو">
-      <div className="migrationVideoStage">
+    <div className="chat-video-overlay">
+      <div className="chat-video-backdrop" />
+      <div className="chat-video-dialog" role="dialog" aria-modal="true" aria-label="تماس تصویری">
+        <div className="chat-video-title">تماس تصویری با {threadTitle}</div>
+        <div className="chat-video-status">{currentCallStatusText(call, myEmail)}</div>
+        <div className="chat-video-note">{callLiveStatus || currentCallActionLabel(call, myEmail)}</div>
+        <div className="chat-video-stage">
         <video
           ref={remoteVideoRef}
-          className="migrationVideoStageRemote"
+          className="chat-video-remote"
           playsInline
           preload="none"
           onEnded={onRemoteEnded}
           onError={onRemoteError}
           onPlaying={onRemotePlaying}
         />
-        <div className="migrationVideoStagePlaceholder">
-          <div className="migrationVideoStagePlaceholderTitle">{remotePlaceholder}</div>
-          <div className="migrationVideoStagePlaceholderText">
-            {callLiveStatus || "قطعه‌های کوتاه ویدیو از مسیر زنده PHP جابه‌جا می‌شوند."}
-          </div>
+        <canvas className="chat-video-remote-freeze" hidden aria-hidden="true" />
+        <div className="chat-video-remote-placeholder" hidden={call.status === "active" && !callLiveStatus}>
+          {callLiveStatus || remotePlaceholder}
         </div>
         <video
           ref={localVideoRef}
-          className="migrationVideoStageLocal"
+          className="chat-video-local"
           playsInline
           muted
           autoPlay
         />
       </div>
-      <div className="migrationVideoStageMeta">
-        <span className="migrationVideoStageNote">حالت رله باعث می‌شود نسخه آزمایشی ری‌اکت با جریان فعلی تماس تصویری PHP هماهنگ بماند.</span>
-        {call.status === "active" ? (
-          <span className="migrationVideoStageSignal">
-            {isRecordingCallVideo ? "در حال ضبط دوربین..." : isSendingCallVideo ? "در حال ارسال آخرین قطعه..." : "رله زنده فعال است."}
-          </span>
-        ) : null}
-      </div>
-    </section>
-  );
-}
-
-function ChatPreviewActionsPanel({
-  isOpen,
-  isClearingChat,
-  legacyChatUrl,
-  onClose,
-  onClearChat
-}: {
-  isOpen: boolean;
-  isClearingChat: boolean;
-  legacyChatUrl: string;
-  onClose: () => void;
-  onClearChat: () => void;
-}) {
-  return (
-    <>
-      <div
-        className={`migrationChatActionsBackdrop${isOpen ? " is-open" : ""}`}
-        hidden={!isOpen}
-        onClick={onClose}
-      />
-      <div className={`migrationChatActionsPanel${isOpen ? " is-open" : ""}`} hidden={!isOpen}>
-        <div className="migrationChatActionsTitle">ابزارهای گفتگو</div>
-        <div className="migrationChatActionsCopy">
-          این عملیات روی وضعیت زنده گفت‌وگوی PHP اجرا می‌شود. پاک‌سازی فقط روی نمایش همین حساب اثر می‌گذارد.
-        </div>
-        <div className="migrationChatActionsButtons">
-          {legacyChatUrl ? (
-            <a
-              className="migrationChatActionsButton"
-              href={legacyChatUrl}
-            >
-              باز کردن ابزارهای نسخه فعلی
-            </a>
+        <div className="chat-video-actions">
+          {call.status === "ringing" && isIncoming ? (
+            <button type="button" className="chat-call-action is-answer" onClick={onAnswerVideoCall} disabled={isCallActionBusy}>
+              پاسخ
+            </button>
           ) : null}
-          <button
-            type="button"
-            className="migrationChatActionsButton is-danger"
-            onClick={onClearChat}
-            disabled={isClearingChat}
-          >
-            {isClearingChat ? "در حال پاک‌سازی..." : "پاک کردن گفتگو برای من"}
-          </button>
-          <button
-            type="button"
-            className="migrationChatActionsButton"
-            onClick={onClose}
-            disabled={isClearingChat}
-          >
-            بستن
-          </button>
+          {call.status === "ringing" && isIncoming ? (
+            <button type="button" className="chat-call-action is-decline" onClick={onDeclineCall} disabled={isCallActionBusy}>
+              رد تماس
+            </button>
+          ) : null}
+          {call.status === "ringing" && !isIncoming ? (
+            <button type="button" className="chat-call-action is-hangup" onClick={onEndCall} disabled={isCallActionBusy}>
+              لغو
+            </button>
+          ) : null}
+          {call.status === "active" ? (
+            <button type="button" className="chat-call-action is-hangup" onClick={onEndCall} disabled={isCallActionBusy}>
+              {isRecordingCallVideo ? "در حال ضبط دوربین..." : isSendingCallVideo ? "در حال ارسال..." : "قطع تماس"}
+            </button>
+          ) : null}
         </div>
       </div>
-    </>
+    </div>
   );
 }
 
 function ChatPreviewCallBanner({
   call,
+  threadTitle,
   myEmail,
   isCallActionBusy,
   isRecordingCallAudio,
   isSendingCallAudio,
   callLiveStatus,
   onAnswerCall,
-  onAnswerVideoCall,
   onDeclineCall,
   onEndCall,
   onToggleTalkCapture
 }: {
   call: PhpCurrentCall | null;
+  threadTitle: string;
   myEmail: string;
   isCallActionBusy: boolean;
   isRecordingCallAudio: boolean;
   isSendingCallAudio: boolean;
   callLiveStatus: string;
   onAnswerCall: () => void;
-  onAnswerVideoCall: () => void;
   onDeclineCall: () => void;
   onEndCall: () => void;
   onToggleTalkCapture: () => void;
 }) {
-  if (!call) {
+  if (!call || call.media_mode !== "voice_relay") {
     return null;
   }
 
@@ -1595,80 +1604,48 @@ function ChatPreviewCallBanner({
   const isActiveVoiceCall = call.status === "active" && isVoiceRelayCall;
 
   return (
-    <div className={`migrationCallStateBanner is-${call.status}`}>
-      <span className="migrationCallStateLabel">{currentCallStatusText(call, myEmail)}</span>
-      <span className="migrationCallStateDetail">{callLiveStatus || currentCallActionLabel(call, myEmail)}</span>
-      <div className="migrationCallStateActions">
-        {call.status === "ringing" && isIncoming && isVoiceRelayCall ? (
+    <div className="chat-call-overlay">
+      <div className="chat-call-backdrop" />
+      <div className="chat-call-dialog" role="dialog" aria-modal="true" aria-label="تماس صوتی">
+        <div className="chat-call-eyebrow">تماس واکی تاکی</div>
+        <h2 className="chat-call-title">{threadTitle}</h2>
+        <div className="chat-call-status">{currentCallStatusText(call, myEmail)}</div>
+        <div className="chat-call-note">{callLiveStatus || currentCallActionLabel(call, myEmail)}</div>
+        <div className="chat-call-live" hidden={!isActiveVoiceCall}>
           <button
             type="button"
-            className="migrationCallStateButton is-answer"
-            onClick={onAnswerCall}
-            disabled={isCallActionBusy}
-          >
-            پاسخ
-          </button>
-        ) : null}
-        {call.status === "ringing" && isIncoming && isVoiceRelayCall ? (
-          <button
-            type="button"
-            className="migrationCallStateButton is-danger"
-            onClick={onDeclineCall}
-            disabled={isCallActionBusy}
-          >
-            رد تماس
-          </button>
-        ) : null}
-        {call.status === "ringing" && isIncoming && call.media_mode === "video_relay" ? (
-          <button
-            type="button"
-            className="migrationCallStateButton is-answer"
-            onClick={onAnswerVideoCall}
-            disabled={isCallActionBusy}
-          >
-            پاسخ به تماس تصویری
-          </button>
-        ) : null}
-        {call.status === "ringing" && isIncoming && call.media_mode === "video_relay" ? (
-          <button
-            type="button"
-            className="migrationCallStateButton is-danger"
-            onClick={onDeclineCall}
-            disabled={isCallActionBusy}
-          >
-            رد تماس
-          </button>
-        ) : null}
-        {call.status === "ringing" && !isIncoming ? (
-          <button
-            type="button"
-            className="migrationCallStateButton is-secondary"
-            onClick={onEndCall}
-            disabled={isCallActionBusy}
-          >
-            لغو
-          </button>
-        ) : null}
-        {isActiveVoiceCall ? (
-          <button
-            type="button"
-            className={`migrationCallStateButton${isRecordingCallAudio ? " is-live" : ""}`}
+            className={`chat-call-ptt-button${isRecordingCallAudio ? " is-recording" : ""}`}
             onClick={onToggleTalkCapture}
             disabled={isCallActionBusy}
           >
-            {isRecordingCallAudio ? "توقف صحبت" : isSendingCallAudio ? "در حال ارسال..." : "صحبت"}
+            {isRecordingCallAudio ? "برای توقف صحبت لمس کنید" : "برای شروع صحبت لمس کنید"}
           </button>
-        ) : null}
-        {call.status === "active" ? (
-          <button
-            type="button"
-            className="migrationCallStateButton is-danger"
-            onClick={onEndCall}
-            disabled={isCallActionBusy}
-          >
-            پایان تماس
-          </button>
-        ) : null}
+          <div className="chat-call-live-status">
+            {isRecordingCallAudio ? "در حال صحبت..." : isSendingCallAudio ? "در حال ارسال صدای شما..." : "در انتظار صدای مخاطب..."}
+          </div>
+        </div>
+        <div className="chat-call-actions">
+          {call.status === "ringing" && isIncoming && isVoiceRelayCall ? (
+            <button type="button" className="chat-call-action is-answer" onClick={onAnswerCall} disabled={isCallActionBusy}>
+              پاسخ
+            </button>
+          ) : null}
+          {call.status === "ringing" && isIncoming && isVoiceRelayCall ? (
+            <button type="button" className="chat-call-action is-decline" onClick={onDeclineCall} disabled={isCallActionBusy}>
+              رد تماس
+            </button>
+          ) : null}
+          {call.status === "ringing" && !isIncoming ? (
+            <button type="button" className="chat-call-action is-hangup" onClick={onEndCall} disabled={isCallActionBusy}>
+              لغو
+            </button>
+          ) : null}
+          {call.status === "active" ? (
+            <button type="button" className="chat-call-action is-hangup" onClick={onEndCall} disabled={isCallActionBusy}>
+              پایان تماس
+            </button>
+          ) : null}
+        </div>
       </div>
     </div>
   );
@@ -1818,6 +1795,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
   const [reactingMessageId, setReactingMessageId] = useState("");
   const [deletingMessageId, setDeletingMessageId] = useState("");
   const [isChatActionsOpen, setIsChatActionsOpen] = useState(false);
+  const [isCallLauncherOpen, setIsCallLauncherOpen] = useState(false);
   const [isClearingChat, setIsClearingChat] = useState(false);
   const [selectedAttachment, setSelectedAttachment] = useState<File | null>(null);
   const chatBoxRef = useRef<HTMLDivElement | null>(null);
@@ -2773,8 +2751,9 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     setEditingMessageId("");
   }
 
-  function closeChatActions() {
+  function closeTopBarMenus() {
     setIsChatActionsOpen(false);
+    setIsCallLauncherOpen(false);
   }
 
   function closeStickerPicker() {
@@ -2814,7 +2793,15 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
   function toggleChatActions() {
     setReactionPickerMessageId("");
     closeStickerPicker();
+    setIsCallLauncherOpen(false);
     setIsChatActionsOpen((currentValue) => !currentValue);
+  }
+
+  function toggleCallLauncher() {
+    setReactionPickerMessageId("");
+    closeStickerPicker();
+    setIsChatActionsOpen(false);
+    setIsCallLauncherOpen((currentValue) => !currentValue);
   }
 
   function highlightMessage(messageId: string) {
@@ -2841,6 +2828,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
 
   function handleReplyMessage(message: ChatMessage) {
     clearEditingState();
+    closeTopBarMenus();
     setReactionPickerMessageId("");
     closeStickerPicker();
     setReplyingToMessage(buildReplyTargetMessage(message));
@@ -2853,6 +2841,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
 
   function handleEditMessage(message: ChatMessage) {
     clearReplyState();
+    closeTopBarMenus();
     clearSelectedAttachment();
     setReactionPickerMessageId("");
     closeStickerPicker();
@@ -3007,6 +2996,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
 
     try {
       setIsStartingVoiceCall(true);
+      closeTopBarMenus();
       setCallLiveStatus("");
       resetCallPeerState();
 
@@ -3058,6 +3048,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
 
     try {
       setIsStartingVideoCall(true);
+      closeTopBarMenus();
       setCallLiveStatus("");
       resetCallPeerState();
       await ensureCallLocalVideoStream();
@@ -3242,7 +3233,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       shouldScrollToBottomRef.current = false;
       setMessages([]);
       setHasOlderHistory(false);
-      closeChatActions();
+      closeTopBarMenus();
       clearReplyState();
       clearEditingState();
       setComposerText("");
@@ -3949,29 +3940,35 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         currentCall={currentCall}
         isCallActionBusy={isCallActionBusy}
         isChatActionsOpen={isChatActionsOpen}
+        isCallLauncherOpen={isCallLauncherOpen}
+        isClearingChat={isClearingChat}
         onStartVoiceCall={startVoiceCall}
         onStartVideoCall={startVideoCall}
         onToggleChatActions={toggleChatActions}
-      />
-      <ChatPreviewActionsPanel
-        isOpen={isChatActionsOpen}
-        isClearingChat={isClearingChat}
-        legacyChatUrl={config.legacyChatUrl}
-        onClose={closeChatActions}
+        onToggleCallLauncher={toggleCallLauncher}
         onClearChat={() => {
           void handleClearChatForMe();
         }}
+        onOpenLegacyChat={() => {
+          closeTopBarMenus();
+          if (config.legacyChatUrl) {
+            window.location.assign(config.legacyChatUrl);
+          }
+        }}
       />
+      <div className="chat-page-toast">
+        این نسخه آزمایشی ری‌اکت فعلاً برای پیام‌ها، فایل‌ها، پاسخ، واکنش، ویرایش، حذف، وضعیت خوانده‌شدن و کنترل تماس‌ها از همان مسیر زنده PHP استفاده می‌کند.
+      </div>
       {config.threadType === "direct" ? (
         <ChatPreviewCallBanner
           call={currentCall}
+          threadTitle={config.threadTitle}
           myEmail={config.myEmail}
           isCallActionBusy={isCallActionBusy}
           isRecordingCallAudio={isRecordingCallAudio}
           isSendingCallAudio={isSendingCallAudio}
           callLiveStatus={callLiveStatus}
           onAnswerCall={answerIncomingCall}
-          onAnswerVideoCall={answerIncomingVideoCall}
           onDeclineCall={() => {
             void endCurrentCall("call_decline");
           }}
@@ -3983,11 +3980,21 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       ) : null}
       <ChatPreviewVideoStage
         call={currentCall}
+        threadTitle={config.threadTitle}
+        myEmail={config.myEmail}
         callLiveStatus={callLiveStatus}
         isRecordingCallVideo={isRecordingCallVideo}
         isSendingCallVideo={isSendingCallVideo}
+        isCallActionBusy={isCallActionBusy}
         localVideoRef={callLocalVideoRef}
         remoteVideoRef={callRemoteVideoRef}
+        onAnswerVideoCall={answerIncomingVideoCall}
+        onDeclineCall={() => {
+          void endCurrentCall("call_decline");
+        }}
+        onEndCall={() => {
+          void endCurrentCall("call_end");
+        }}
         onRemoteEnded={() => {
           isCallVideoChunkPlayingRef.current = false;
           if (!isRecordingCallVideo && !isSendingCallVideo) {
@@ -4081,19 +4088,19 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         className={`chat-form migrationChatForm${(editingMessageId !== "" || replyingToMessage !== null || selectedAttachment !== null || isRecordingVoice) ? " has-composer-overlay" : ""}`}
         onSubmit={handleComposerSubmit}
       >
-        <div className={`migrationVoiceModal${isRecordingVoice ? " is-open" : ""}`} hidden={!isRecordingVoice}>
-          <div className="migrationVoiceModalBackdrop" />
-          <div className="migrationVoiceModalDialog" role="dialog" aria-modal="true" aria-labelledby="migration-voice-modal-title">
-            <div className="migrationVoiceModalEyebrow">پیام صوتی</div>
-            <div className="migrationVoiceModalStatus" id="migration-voice-modal-title">در حال ضبط...</div>
-            <div className="migrationVoiceModalTimer">{formatVoiceDuration(recordingDurationMs)}</div>
-            <div className="migrationVoiceModalNote">
-              نسخه آزمایشی صدا را روی دستگاه ضبط می‌کند و سپس با همان محدودیت‌های صفحه فعلی از مسیر <code>send</code> در PHP می‌فرستد.
+        <div className="chat-voice-modal" hidden={!isRecordingVoice}>
+          <div className="chat-voice-modal-backdrop" />
+          <div className="chat-voice-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="migration-voice-modal-title">
+            <div className="chat-voice-modal-eyebrow">ضبط پیام صوتی</div>
+            <div className="chat-voice-modal-status" id="migration-voice-modal-title">در حال ضبط پیام صوتی...</div>
+            <div className="chat-voice-modal-timer">{formatVoiceDuration(recordingDurationMs)}</div>
+            <div className="chat-voice-modal-note">
+              بعد از پایان ضبط، روی «ارسال» بزنید. اگر منصرف شدید، «لغو» را انتخاب کنید.
             </div>
-            <div className="migrationVoiceModalActions">
+            <div className="chat-voice-modal-actions">
               <button
                 type="button"
-                className="migrationVoiceModalButton is-cancel"
+                className="chat-voice-modal-button is-cancel"
                 onClick={() => {
                   void finishVoiceRecording({ discard: true });
                 }}
@@ -4102,45 +4109,45 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
               </button>
               <button
                 type="button"
-                className="migrationVoiceModalButton is-send"
+                className="chat-voice-modal-button is-send"
                 onClick={() => {
                   void finishVoiceRecording();
                 }}
               >
-                ارسال پیام صوتی
+                ارسال
               </button>
             </div>
           </div>
         </div>
         <div
-          className={`migrationStickerBackdrop${isStickerPickerOpen ? " is-open" : ""}`}
+          className={`chat-sticker-backdrop${isStickerPickerOpen ? " is-open" : ""}`}
           hidden={!isStickerPickerOpen}
           onClick={closeStickerPicker}
         />
-        <div className={`migrationStickerPicker${isStickerPickerOpen ? " is-open" : ""}`} hidden={!isStickerPickerOpen}>
-          <div className="migrationStickerPickerHandle" />
-          <div className="migrationStickerPickerHeader">
-            <span className="migrationStickerPickerTitle">انتخاب ایموجی</span>
-            <button type="button" className="migrationStickerPickerClose" onClick={closeStickerPicker} aria-label="بستن انتخاب‌گر ایموجی">
+        <div className={`chat-sticker-picker${isStickerPickerOpen ? " is-open" : ""}`} hidden={!isStickerPickerOpen}>
+          <div className="chat-sticker-picker-handle" />
+          <div className="chat-sticker-picker-header">
+            <span className="chat-sticker-picker-title">ایموجی‌ها</span>
+            <button type="button" className="chat-sticker-picker-close" onClick={closeStickerPicker} aria-label="بستن ایموجی‌ها">
               ×
             </button>
           </div>
-          <div className="migrationStickerGrid">
+          <div className="chat-sticker-grid">
             {stickerPack.map((sticker) => (
               <button
                 key={`${sticker.emoji}-${sticker.label}`}
                 type="button"
-                className="migrationStickerItem"
+                className="chat-sticker-item"
                 aria-label={sticker.label}
                 title={sticker.label}
                 onClick={() => insertStickerAtCursor(sticker.emoji)}
               >
-                <span className="migrationStickerGlyph" aria-hidden="true">{sticker.emoji}</span>
+                <span className="chat-sticker-item-glyph" aria-hidden="true">{sticker.emoji}</span>
               </button>
             ))}
           </div>
         </div>
-        <div className="chat-edit-bar migrationComposerOverlay" hidden={editingMessageId === ""}>
+        <div className="chat-edit-bar" hidden={editingMessageId === ""}>
           <span className="chat-edit-label">ویرایش پیام</span>
           <button
             type="button"
@@ -4154,24 +4161,24 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
             لغو
           </button>
         </div>
-        <div className="chat-reply-bar migrationComposerOverlay" hidden={!replyingToMessage}>
+        <div className="chat-reply-bar" hidden={!replyingToMessage}>
           <div className="chat-reply-meta">
             <span className="chat-reply-label">در حال پاسخ به {replyAuthorLabel(config, replyingToMessage)}</span>
             <span className="chat-reply-text">{buildReplyPreviewText(replyingToMessage)}</span>
           </div>
           <button type="button" className="chat-reply-cancel" onClick={clearReplyState} disabled={isComposerBusy}>لغو</button>
         </div>
-        <div className="chat-attachment-preview migrationComposerOverlay" hidden={!selectedAttachment}>
+        <div className="chat-attachment-preview" hidden={!selectedAttachment}>
           {selectedAttachment && looksLikeImageFile(selectedAttachment) ? (
             <img
-              className="chat-attachment-thumb migrationAttachmentThumb"
+              className="chat-attachment-thumb"
               src={selectedAttachmentPreviewUrl()}
               alt=""
             />
           ) : null}
           {selectedAttachment && looksLikeVideoFile(selectedAttachment) ? (
             <video
-              className="chat-attachment-thumb chat-attachment-video migrationAttachmentThumb"
+              className="chat-attachment-thumb chat-attachment-video"
               src={selectedAttachmentPreviewUrl()}
               muted
               playsInline
@@ -4193,7 +4200,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
             ×
           </button>
         </div>
-        <div id="chat-bar" className="migrationChatComposer">
+        <div id="chat-bar">
           <input
             ref={attachmentInputRef}
             type="file"
@@ -4203,18 +4210,20 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
           />
           <button
             type="button"
-            className="chat-attach-button migrationComposerButton"
+            id="chat-sticker-button"
+            className={`chat-attach-button chat-sticker-button${isStickerPickerOpen ? " is-active" : ""}`}
             aria-label="باز کردن انتخاب‌گر ایموجی"
             title="باز کردن انتخاب‌گر ایموجی"
             onClick={toggleStickerPicker}
             disabled={isComposerBusy || isLoading || !!errorMessage}
           >
-            <span aria-hidden="true">☺</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20Zm-3.25-12a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5Zm6.5 0a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5ZM8.8 14.8a1 1 0 1 0-1.6 1.2A6.16 6.16 0 0 0 12 18.3c1.92 0 3.71-.87 4.8-2.3a1 1 0 1 0-1.6-1.2A4.14 4.14 0 0 1 12 16.3a4.14 4.14 0 0 1-3.2-1.5Z" />
+            </svg>
           </button>
           <textarea
             id="msg"
             ref={composerRef}
-            className="migrationComposerInput"
             placeholder={
               isOptimizingImage
                 ? "در حال بهینه‌سازی تصویر..."
@@ -4236,18 +4245,21 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
           />
           <button
             type="button"
-            className="chat-attach-button migrationComposerButton"
+            id="attach-image-button"
+            className="chat-attach-button"
             aria-label="افزودن فایل"
             title={config.uploadLimits.enableVideoUploads ? "افزودن تصویر، ویدیو، فایل صوتی یا PDF" : "افزودن تصویر، فایل صوتی یا PDF"}
             onClick={handleAttachmentButtonClick}
             disabled={editingMessageId !== "" || isComposerBusy || isLoading || !!errorMessage}
           >
-            <span aria-hidden="true">📎</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M16.5 6.5v8.75a4.25 4.25 0 1 1-8.5 0v-9.5a2.75 2.75 0 1 1 5.5 0v8.5a1.25 1.25 0 1 1-2.5 0V7.5h1.5v6.75a.25.25 0 1 0 .5 0v-8.5a1.25 1.25 0 1 0-2.5 0v9.5a2.75 2.75 0 1 0 5.5 0V6.5h1.5z" />
+            </svg>
           </button>
           <button
             type="button"
             id="send-btn"
-            className="migrationComposerSendButton"
+            className={shouldShowVoiceRecorderTrigger ? "is-mic-mode" : ""}
             aria-label={
               shouldShowVoiceRecorderTrigger
                 ? "ضبط پیام صوتی"
@@ -4271,7 +4283,16 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
               )
             ) || isComposerBusy || isLoading || !!errorMessage}
           >
-            <span aria-hidden="true">{shouldShowVoiceRecorderTrigger ? "🎙" : "➤"}</span>
+            <span className="chat-send-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" />
+              </svg>
+            </span>
+            <span className="chat-mic-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path d="M12 15.5a3.5 3.5 0 0 0 3.5-3.5V6.5a3.5 3.5 0 1 0-7 0V12a3.5 3.5 0 0 0 3.5 3.5zm6-3.5a1 1 0 1 1 2 0 8 8 0 0 1-7 7.94V22h2a1 1 0 1 1 0 2H9a1 1 0 1 1 0-2h2v-2.06A8 8 0 0 1 4 12a1 1 0 0 1 2 0 6 6 0 1 0 12 0z" />
+              </svg>
+            </span>
           </button>
         </div>
         {uploadActivityText ? (
@@ -4286,9 +4307,6 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
           </div>
         ) : null}
         {composerError ? <div className="migrationComposerError">{composerError}</div> : null}
-        <div className="migrationComposerHint">
-          متن، پاسخ، واکنش، ویرایش، درج ایموجی، بارگذاری پیام‌های قبلی، وضعیت خوانده‌شدن، فایل‌ها، پیام صوتی و تماس‌های رله در این نسخه آزمایشی همچنان از مسیر فعلی PHP استفاده می‌کنند.
-        </div>
       </form>
     </main>
   );
@@ -4458,7 +4476,7 @@ function RecentThreadsPreview({ config }: { config: MigrationRuntimeConfig }) {
     <>
       <div className="top-bar home-top-bar">
         <div className="home-top-bar-meta">
-          <span className="home-top-bar-status">نسخه آزمایشی ری‌اکت فقط برای بررسی ادمین فعال است.</span>
+          <span id="crypto-status" className="home-top-bar-status">رمزنگاری گفتگوها آماده است.</span>
           <div className="top-bar-group home-top-bar-actions">
             {config.settingsUrl ? <a href={config.settingsUrl} className="top-link">تنظیمات</a> : null}
             {config.legacyHomeUrl ? <a href={config.legacyHomeUrl} className="top-link">نسخه فعلی</a> : null}
@@ -4574,6 +4592,28 @@ export function App() {
   const [config, setConfig] = useState<MigrationRuntimeConfig | null>(null);
   const [bootstrapError, setBootstrapError] = useState("");
   const [isBootstrapping, setIsBootstrapping] = useState(true);
+
+  useEffect(() => {
+    const rootNodes = [document.documentElement, document.body];
+    const chatVariantClassNames = ["chat-direct", "chat-group"];
+
+    rootNodes.forEach((node) => {
+      chatVariantClassNames.forEach((className) => node.classList.remove(className));
+    });
+
+    if (config?.pageKind === "chatPreview") {
+      const threadTypeClassName = config.threadType === "group" ? "chat-group" : "chat-direct";
+      rootNodes.forEach((node) => {
+        node.classList.add(threadTypeClassName);
+      });
+    }
+
+    return () => {
+      rootNodes.forEach((node) => {
+        chatVariantClassNames.forEach((className) => node.classList.remove(className));
+      });
+    };
+  }, [config]);
 
   useEffect(() => {
     if (!pageConfig) {
