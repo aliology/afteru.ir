@@ -160,7 +160,7 @@ body {
 }
 
 .migrationChatBox {
-  padding-bottom: 24px;
+  padding-bottom: 12rem;
 }
 
 .migrationChatErrorCard,
@@ -227,6 +227,183 @@ body {
 
 .migrationSeenState.is-seen {
   opacity: 1;
+}
+
+.migrationChatTopBar {
+  gap: 12px;
+  padding-bottom: 14px;
+}
+
+.migrationChatBackLink {
+  align-self: flex-start;
+}
+
+.migrationChatHeaderRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  width: min(960px, calc(100vw - 24px));
+  gap: 12px;
+}
+
+.migrationChatHeaderIdentity {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.migrationChatTopAvatar {
+  position: static;
+  transform: none;
+}
+
+.migrationChatHeaderText {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.migrationChatHeaderSubtitle {
+  max-width: 24rem;
+  color: rgba(247, 241, 230, 0.82);
+  font-size: 0.84rem;
+  text-align: center;
+  line-height: 1.35;
+}
+
+.migrationChatHeaderActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.migrationChatHeaderActionsStart {
+  justify-content: flex-start;
+}
+
+.migrationChatHeaderActionsEnd {
+  justify-content: flex-end;
+}
+
+.migrationChatActionButton {
+  width: 2.85rem;
+  height: 2.85rem;
+  border: none;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.14);
+  color: #f7f1e6;
+  box-shadow: 0 8px 20px rgba(5, 10, 18, 0.22);
+  font-size: 1.1rem;
+  opacity: 0.72;
+  cursor: default;
+}
+
+.migrationPreviewBanner {
+  width: min(960px, calc(100vw - 24px));
+  padding: 10px 14px;
+  border-radius: 18px;
+  background: rgba(15, 31, 51, 0.78);
+  border: 1px solid rgba(214, 186, 130, 0.24);
+  color: #f1e5ca;
+  text-align: center;
+  line-height: 1.55;
+  font-size: 0.9rem;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18);
+}
+
+.migrationChatForm {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px calc(env(safe-area-inset-bottom, 0px) + 12px);
+  pointer-events: none;
+}
+
+.migrationComposerOverlay {
+  width: min(960px, calc(100vw - 24px));
+  max-width: min(960px, calc(100vw - 24px));
+  border-radius: 18px;
+  background: rgba(15, 31, 51, 0.92);
+  color: #f7f1e6;
+  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.22);
+  pointer-events: auto;
+}
+
+.migrationChatComposer {
+  width: min(960px, calc(100vw - 24px));
+  max-width: min(960px, calc(100vw - 24px));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 22px;
+  background: rgba(9, 17, 29, 0.94);
+  border: 1px solid rgba(214, 186, 130, 0.24);
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(14px);
+  pointer-events: auto;
+}
+
+.migrationComposerButton,
+.migrationComposerSendButton {
+  width: 3rem;
+  height: 3rem;
+  border: none;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.12);
+  color: #f7f1e6;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.18);
+  font-size: 1.15rem;
+  opacity: 0.72;
+}
+
+.migrationComposerSendButton {
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.72), rgba(14, 116, 144, 0.78));
+}
+
+.migrationComposerInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 3rem;
+  max-height: 8rem;
+  resize: none;
+  padding: 0.8rem 1rem;
+  border: none;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  font: inherit;
+  line-height: 1.5;
+  opacity: 0.95;
+}
+
+.migrationComposerInput::placeholder {
+  color: rgba(226, 232, 240, 0.72);
+}
+
+.migrationComposerHint {
+  width: min(960px, calc(100vw - 24px));
+  padding: 0 4px;
+  color: rgba(226, 232, 240, 0.8);
+  text-align: center;
+  font-size: 0.82rem;
+  line-height: 1.45;
 }
 
 .app-page-loader-spinner {
@@ -434,5 +611,29 @@ body {
   .start-chat-btn {
     width: 100%;
     max-width: none;
+  }
+
+  .migrationChatHeaderRow {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .migrationChatHeaderActions {
+    justify-content: center;
+  }
+
+  .migrationChatBackLink {
+    align-self: center;
+  }
+
+  .migrationChatComposer {
+    gap: 8px;
+    padding: 10px;
+  }
+
+  .migrationComposerButton,
+  .migrationComposerSendButton {
+    width: 2.8rem;
+    height: 2.8rem;
   }
 }

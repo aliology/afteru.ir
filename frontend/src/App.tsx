@@ -494,6 +494,60 @@ function MessageAttachments({ message }: { message: ChatMessage }) {
   );
 }
 
+function PreviewActionButton({
+  label,
+  icon
+}: {
+  label: string;
+  icon: string;
+}) {
+  return (
+    <button type="button" className="migrationChatActionButton" aria-label={label} title={label} disabled>
+      <span aria-hidden="true">{icon}</span>
+    </button>
+  );
+}
+
+function ChatPreviewTopBar({ config }: { config: MigrationRuntimeConfig }) {
+  return (
+    <div className="top-bar chat-top-bar migrationChatTopBar">
+      <a href={config.reactRecentPreviewUrl || "react-recent-preview"} className="chat-top-link migrationChatBackLink">
+        &#8592; Back to migration previews
+      </a>
+      <div className="migrationChatHeaderRow">
+        <div className="migrationChatHeaderActions migrationChatHeaderActionsStart">
+          {config.threadType === "direct" ? <PreviewActionButton label="Voice call preview" icon="📞" /> : null}
+          {config.threadType === "direct" ? <PreviewActionButton label="Video call preview" icon="📹" /> : null}
+        </div>
+        <div className="migrationChatHeaderIdentity">
+          <span className="chat-top-avatar migrationChatTopAvatar" aria-hidden="true">
+            {config.threadAvatarUrl ? (
+              <span className="app-avatar">
+                <img src={config.threadAvatarUrl} alt="" className="app-avatar-image" />
+              </span>
+            ) : (
+              <span className="app-avatar app-avatar-placeholder">{config.threadAvatarInitial || "؟"}</span>
+            )}
+          </span>
+          <div className="migrationChatHeaderText">
+            <span className="chat-top-title">{config.threadTitle}</span>
+            <span className="migrationChatHeaderSubtitle">{config.threadSubtitle || "Read-only migration preview"}</span>
+            <span className="chat-top-status" id="crypto-status">
+              Preparing encryption...
+            </span>
+          </div>
+        </div>
+        <div className="migrationChatHeaderActions migrationChatHeaderActionsEnd">
+          <PreviewActionButton label="Chat actions preview" icon="⋯" />
+        </div>
+      </div>
+      <div className="migrationPreviewBanner" role="note">
+        This preview renders the live thread safely. Sending, editing, and uploads remain on the PHP page for now.
+      </div>
+    </div>
+  );
+}
+
 function ChatPreviewMessage({
   config,
   message
@@ -623,24 +677,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
 
   return (
     <main className="chat-container migrationChatPreviewRoot">
-      <div className="top-bar chat-top-bar">
-        <a href={config.reactRecentPreviewUrl || "react-recent-preview"} className="chat-top-link">
-          &#8592; Back to migration previews
-        </a>
-        <span className="chat-top-avatar chat-top-avatar-static" aria-hidden="true">
-          {config.threadAvatarUrl ? (
-            <span className="app-avatar">
-              <img src={config.threadAvatarUrl} alt="" className="app-avatar-image" />
-            </span>
-          ) : (
-            <span className="app-avatar app-avatar-placeholder">{config.threadAvatarInitial || "؟"}</span>
-          )}
-        </span>
-        <span className="chat-top-title">{config.threadTitle}</span>
-        <span className="chat-top-status" id="crypto-status">
-          Preparing encryption...
-        </span>
-      </div>
+      <ChatPreviewTopBar config={config} />
       <div className="chat-box migrationChatBox" ref={chatBoxRef}>
         {isLoading ? (
           <div className="chat-message-loader" aria-live="polite">
@@ -666,6 +703,66 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
           <ChatPreviewMessage key={message.id} config={config} message={message} />
         )) : null}
       </div>
+      <form className="chat-form migrationChatForm" onSubmit={(event) => event.preventDefault()}>
+        <div className="chat-edit-bar migrationComposerOverlay" hidden>
+          <span className="chat-edit-label">Editing will be connected in a later migration step</span>
+          <button type="button" className="chat-edit-cancel" disabled>Cancel</button>
+        </div>
+        <div className="chat-reply-bar migrationComposerOverlay" hidden>
+          <div className="chat-reply-meta">
+            <span className="chat-reply-label">Reply preview</span>
+            <span className="chat-reply-text">Reply selection will be wired in a later step.</span>
+          </div>
+          <button type="button" className="chat-reply-cancel" disabled>Cancel</button>
+        </div>
+        <div className="chat-attachment-preview migrationComposerOverlay" hidden>
+          <div className="chat-attachment-meta">
+            <span className="chat-attachment-name">Attachment preview shell</span>
+            <span className="chat-attachment-note">Uploads stay on the live PHP chat until the send step lands.</span>
+          </div>
+          <button type="button" className="chat-attachment-remove" disabled aria-label="Remove file">×</button>
+        </div>
+        <div id="chat-bar" className="migrationChatComposer">
+          <button
+            type="button"
+            className="chat-attach-button migrationComposerButton"
+            aria-label="Emoji picker preview"
+            title="Emoji picker preview"
+            disabled
+          >
+            <span aria-hidden="true">☺</span>
+          </button>
+          <textarea
+            id="msg"
+            className="migrationComposerInput"
+            placeholder="Message sending stays on the live PHP chat for now..."
+            rows={1}
+            disabled
+          />
+          <button
+            type="button"
+            className="chat-attach-button migrationComposerButton"
+            aria-label="Attachment preview"
+            title="Attachment preview"
+            disabled
+          >
+            <span aria-hidden="true">📎</span>
+          </button>
+          <button
+            type="submit"
+            id="send-btn"
+            className="migrationComposerSendButton"
+            aria-label="Send preview"
+            title="Send preview"
+            disabled
+          >
+            <span aria-hidden="true">➤</span>
+          </button>
+        </div>
+        <div className="migrationComposerHint">
+          Next migration step here will connect this composer to the current PHP send flow without changing the UI.
+        </div>
+      </form>
     </main>
   );
 }
