@@ -10,12 +10,15 @@ import type {
   ThreadType
 } from "@afteru/shared";
 import {
+  deletePhpMessageForMe,
+  editPhpOwnMessage,
   fetchPhpChatMessages,
   fetchPhpChatPreviewBootstrap,
   fetchPhpRecentPreviewBootstrap,
   fetchPhpRecentThreads,
   sendPhpChatMessage,
-  sendPhpChatMessageWithUploadProgress
+  sendPhpChatMessageWithUploadProgress,
+  setPhpMessageReaction
 } from "./lib/phpApiClient";
 
 type PageKind = "recentThreads" | "chatPreview";
@@ -131,6 +134,7 @@ function readMigrationPageConfig(): MigrationPageConfig {
 }
 
 const migrationPageConfig = typeof window !== "undefined" ? readMigrationPageConfig() : null;
+const quickReactionEmojis = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
 function buildPreviewBootstrapUrl(config: MigrationPageConfig) {
   const params = new URLSearchParams({
@@ -853,6 +857,32 @@ function MessageReactions({ message }: { message: ChatMessage }) {
   );
 }
 
+function MessageReactionPicker({
+  message,
+  onReactMessage,
+  reactingMessageId
+}: {
+  message: ChatMessage;
+  onReactMessage: (message: ChatMessage, emoji: string) => void;
+  reactingMessageId: string;
+}) {
+  return (
+    <div className="migrationReactionPicker">
+      {quickReactionEmojis.map((emoji) => (
+        <button
+          key={`${message.id}-${emoji}`}
+          type="button"
+          className={`migrationReactionPickerButton${message.ownReaction === emoji ? " is-active" : ""}`}
+          onClick={() => onReactMessage(message, emoji)}
+          disabled={reactingMessageId === message.id}
+        >
+          {emoji}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function MessageAttachments({ message }: { message: ChatMessage }) {
   return (
     <>
@@ -927,7 +957,7 @@ function ChatPreviewTopBar({ config }: { config: MigrationRuntimeConfig }) {
         </div>
       </div>
       <div className="migrationPreviewBanner" role="note">
-        This preview renders the live thread safely. Text, replies, and standard file attachments now post through the live PHP endpoint with client-side image optimization and upload progress, while edit and emoji still stay on the PHP page for now.
+        This preview renders the live thread safely. Text, replies, reactions, edits, deletes, and standard file attachments now run through the live PHP chat actions, while full emoji-picker parity still stays on the PHP page for now.
       </div>
     </div>
   );
@@ -939,7 +969,14 @@ function ChatPreviewMessage({
   highlightedMessageId,
   onReplyMessage,
   onReplyReferenceClick,
-  replyMessage
+  replyMessage,
+  onToggleReactionPicker,
+  onReactMessage,
+  reactingMessageId,
+  isReactionPickerOpen,
+  onEditMessage,
+  onDeleteMessage,
+  deletingMessageId
 }: {
   config: MigrationRuntimeConfig;
   message: ChatMessage;
@@ -947,6 +984,13 @@ function ChatPreviewMessage({
   onReplyMessage: (message: ChatMessage) => void;
   onReplyReferenceClick: (messageId: string) => void;
   replyMessage: ReplyTargetMessage | null;
+  onToggleReactionPicker: (messageId: string) => void;
+  onReactMessage: (message: ChatMessage, emoji: string) => void;
+  reactingMessageId: string;
+  isReactionPickerOpen: boolean;
+  onEditMessage: (message: ChatMessage) => void;
+  onDeleteMessage: (message: ChatMessage) => void;
+  deletingMessageId: string;
 }) {
   const isMine = message.from.trim().toLowerCase() === config.myEmail.trim().toLowerCase();
   const authorLabel = getDisplayName(config, message.from);
@@ -981,11 +1025,41 @@ function ChatPreviewMessage({
           <div className={`chat-message-text${isEmojiOnlyMessage(message.text) ? " is-emoji-only" : ""}`}>{message.text}</div>
         ) : null}
         <MessageAttachments message={message} />
+        {isReactionPickerOpen ? (
+          <MessageReactionPicker
+            message={message}
+            onReactMessage={onReactMessage}
+            reactingMessageId={reactingMessageId}
+          />
+        ) : null}
         <div className="chat-message-meta">
           <MessageReactions message={message} />
+          <button
+            type="button"
+            className="migrationReplyButton"
+            onClick={() => onToggleReactionPicker(message.id)}
+            disabled={reactingMessageId === message.id}
+          >
+            React
+          </button>
           <button type="button" className="migrationReplyButton" onClick={() => onReplyMessage(message)}>
             Reply
           </button>
+          {message.canEdit ? (
+            <button type="button" className="migrationReplyButton" onClick={() => onEditMessage(message)}>
+              Edit
+            </button>
+          ) : null}
+          {message.canDelete ? (
+            <button
+              type="button"
+              className="migrationReplyButton"
+              onClick={() => onDeleteMessage(message)}
+              disabled={deletingMessageId === message.id}
+            >
+              {deletingMessageId === message.id ? "Deleting..." : "Delete"}
+            </button>
+          ) : null}
           <span className="chat-message-time">{formatMessageTime(message.time)}</span>
           {isMine ? (
             <span className={`migrationSeenState${message.seenByPeer ? " is-seen" : ""}`}>
@@ -1008,7 +1082,11 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
   const [isOptimizingImage, setIsOptimizingImage] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [highlightedMessageId, setHighlightedMessageId] = useState("");
+  const [editingMessageId, setEditingMessageId] = useState("");
   const [replyingToMessage, setReplyingToMessage] = useState<ReplyTargetMessage | null>(null);
+  const [reactionPickerMessageId, setReactionPickerMessageId] = useState("");
+  const [reactingMessageId, setReactingMessageId] = useState("");
+  const [deletingMessageId, setDeletingMessageId] = useState("");
   const [selectedAttachment, setSelectedAttachment] = useState<File | null>(null);
   const chatBoxRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
@@ -1112,6 +1190,14 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     setReplyingToMessage(null);
   }
 
+  function clearEditingState() {
+    setEditingMessageId("");
+  }
+
+  function toggleReactionPicker(messageId: string) {
+    setReactionPickerMessageId((currentMessageId) => currentMessageId === messageId ? "" : messageId);
+  }
+
   function highlightMessage(messageId: string) {
     window.clearTimeout(highlightedMessageTimerRef.current);
     setHighlightedMessageId(messageId);
@@ -1135,12 +1221,100 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
   }
 
   function handleReplyMessage(message: ChatMessage) {
+    clearEditingState();
+    setReactionPickerMessageId("");
     setReplyingToMessage(buildReplyTargetMessage(message));
     setComposerError("");
     if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
       window.ChatCrypto.setStatus("Reply is ready to send.", false);
     }
     focusComposer();
+  }
+
+  function handleEditMessage(message: ChatMessage) {
+    clearReplyState();
+    clearSelectedAttachment();
+    setReactionPickerMessageId("");
+    setComposerError("");
+    setEditingMessageId(message.id);
+    setComposerText(message.text);
+    if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+      window.ChatCrypto.setStatus("Message is ready to edit.", false);
+    }
+    focusComposer();
+  }
+
+  async function handleDeleteMessage(message: ChatMessage) {
+    if (!message.id || deletingMessageId === message.id) {
+      return;
+    }
+
+    const body = new URLSearchParams({
+      action: "delete_message_for_me",
+      csrf_token: config.csrfToken,
+      message_id: message.id
+    });
+    if (config.threadType === "group") {
+      body.set("gid", config.gid);
+    } else {
+      body.set("cid", config.cid);
+    }
+
+    try {
+      setDeletingMessageId(message.id);
+      await deletePhpMessageForMe(buildChatSendUrl(config), body);
+      setMessages((currentMessages) => currentMessages.filter((currentMessage) => currentMessage.id !== message.id));
+      if (editingMessageId === message.id) {
+        clearEditingState();
+        setComposerText("");
+      }
+      if (replyingToMessage?.id === message.id) {
+        clearReplyState();
+      }
+      setReactionPickerMessageId("");
+    } catch (error) {
+      const nextMessage = error instanceof Error ? error.message : "Message delete failed.";
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+        window.ChatCrypto.setStatus(nextMessage, true);
+      }
+    } finally {
+      setDeletingMessageId("");
+    }
+  }
+
+  async function handleReactMessage(message: ChatMessage, emoji: string) {
+    if (!message.id || reactingMessageId === message.id) {
+      return;
+    }
+
+    const body = new URLSearchParams({
+      action: "react_message",
+      csrf_token: config.csrfToken,
+      message_id: message.id,
+      emoji
+    });
+    if (config.threadType === "group") {
+      body.set("gid", config.gid);
+    } else {
+      body.set("cid", config.cid);
+    }
+
+    try {
+      setReactingMessageId(message.id);
+      const updatedRow = await setPhpMessageReaction(buildChatSendUrl(config), body);
+      const [updatedMessage] = await decryptChatRows([updatedRow], config.myEmail);
+      if (updatedMessage) {
+        setMessages((currentMessages) => mergeMessages(currentMessages, [updatedMessage]));
+      }
+      setReactionPickerMessageId("");
+    } catch (error) {
+      const nextMessage = error instanceof Error ? error.message : "Reaction could not be saved.";
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+        window.ChatCrypto.setStatus(nextMessage, true);
+      }
+    } finally {
+      setReactingMessageId("");
+    }
   }
 
   const messageLookup = new Map(messages.map((message) => [message.id, buildReplyTargetMessage(message)]));
@@ -1211,16 +1385,8 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     event.preventDefault();
 
     const messageText = composerText.trim();
-    if ((!messageText && !selectedAttachment) || isSending || isLoading || !!errorMessage) {
+    if (((editingMessageId === "" && !messageText && !selectedAttachment) || (editingMessageId !== "" && !messageText)) || isSending || isLoading || !!errorMessage) {
       return;
-    }
-
-    const body = new FormData();
-    body.set("action", "send");
-    body.set("csrf_token", config.csrfToken);
-    body.set("response_format", "json");
-    if (replyingToMessage?.id) {
-      body.set("reply_to_id", replyingToMessage.id);
     }
 
     let sentSecurely = false;
@@ -1229,6 +1395,88 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       setIsSending(true);
       setComposerError("");
       setUploadProgress(0);
+
+      if (editingMessageId !== "") {
+        const body = new URLSearchParams({
+          action: "edit_own_message",
+          csrf_token: config.csrfToken,
+          message_id: editingMessageId
+        });
+
+        if (config.threadType === "group") {
+          body.set("gid", config.gid);
+          const peerKeys = Object.entries(config.groupMemberKeys).reduce<Record<string, ChatPublicKeyJwk>>(
+            (nextKeys, [email, publicKey]) => {
+              if (email !== config.myEmail && publicKey) {
+                nextKeys[email] = publicKey;
+              }
+              return nextKeys;
+            },
+            {}
+          );
+
+          if (
+            window.ChatCrypto &&
+            typeof window.ChatCrypto.encryptMessageForMany === "function" &&
+            typeof window.ChatCrypto.hasAllPeerPublicKeys === "function" &&
+            window.ChatCrypto.hasAllPeerPublicKeys(peerKeys)
+          ) {
+            await window.ChatCrypto.ensureCurrentUserReady();
+            body.set("payload", JSON.stringify(await window.ChatCrypto.encryptMessageForMany(peerKeys, messageText)));
+            sentSecurely = true;
+          } else {
+            body.set("msg", messageText);
+          }
+        } else {
+          body.set("cid", config.cid);
+
+          if (
+            config.otherEmail &&
+            config.otherPublicKey &&
+            window.ChatCrypto &&
+            typeof window.ChatCrypto.encryptMessageFor === "function" &&
+            typeof window.ChatCrypto.hasPeerPublicKey === "function" &&
+            window.ChatCrypto.hasPeerPublicKey(config.otherPublicKey)
+          ) {
+            await window.ChatCrypto.ensureCurrentUserReady();
+            body.set(
+              "payload",
+              JSON.stringify(await window.ChatCrypto.encryptMessageFor(config.otherEmail, config.otherPublicKey, messageText))
+            );
+            sentSecurely = true;
+          } else {
+            body.set("msg", messageText);
+          }
+        }
+
+        await editPhpOwnMessage(buildChatSendUrl(config), body);
+        setMessages((currentMessages) => currentMessages.map((currentMessage) => (
+          currentMessage.id === editingMessageId
+            ? {
+                ...currentMessage,
+                text: messageText
+              }
+            : currentMessage
+        )));
+        setComposerText("");
+        clearEditingState();
+        if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+          window.ChatCrypto.setStatus(
+            sentSecurely ? "Message edited with end-to-end encryption." : "Message edited using PHP compatibility mode.",
+            false
+          );
+        }
+        focusComposer();
+        return;
+      }
+
+      const body = new FormData();
+      body.set("action", "send");
+      body.set("csrf_token", config.csrfToken);
+      body.set("response_format", "json");
+      if (replyingToMessage?.id) {
+        body.set("reply_to_id", replyingToMessage.id);
+      }
 
       let attachmentToSend = selectedAttachment;
       if (attachmentToSend && attachmentKind(attachmentToSend) === "image") {
@@ -1331,6 +1579,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       setComposerText("");
       setUploadProgress(0);
       clearReplyState();
+      setReactionPickerMessageId("");
       clearSelectedAttachment();
 
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
@@ -1364,7 +1613,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     }
 
     event.preventDefault();
-    if ((!composerText.trim() && !selectedAttachment) || isComposerBusy || isLoading || !!errorMessage) {
+    if ((((editingMessageId === "" && !composerText.trim() && !selectedAttachment) || (editingMessageId !== "" && !composerText.trim()))) || isComposerBusy || isLoading || !!errorMessage) {
       return;
     }
 
@@ -1407,13 +1656,30 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
             onReplyMessage={handleReplyMessage}
             onReplyReferenceClick={scrollToMessage}
             replyMessage={message.replyToId ? (messageLookup.get(message.replyToId) || null) : null}
+            onToggleReactionPicker={toggleReactionPicker}
+            onReactMessage={handleReactMessage}
+            reactingMessageId={reactingMessageId}
+            isReactionPickerOpen={reactionPickerMessageId === message.id}
+            onEditMessage={handleEditMessage}
+            onDeleteMessage={handleDeleteMessage}
+            deletingMessageId={deletingMessageId}
           />
         )) : null}
       </div>
       <form className="chat-form migrationChatForm" onSubmit={handleComposerSubmit}>
-        <div className="chat-edit-bar migrationComposerOverlay" hidden>
-          <span className="chat-edit-label">Editing will be connected in a later migration step</span>
-          <button type="button" className="chat-edit-cancel" disabled>Cancel</button>
+        <div className="chat-edit-bar migrationComposerOverlay" hidden={editingMessageId === ""}>
+          <span className="chat-edit-label">Editing message</span>
+          <button
+            type="button"
+            className="chat-edit-cancel"
+            onClick={() => {
+              clearEditingState();
+              setComposerText("");
+            }}
+            disabled={isComposerBusy}
+          >
+            Cancel
+          </button>
         </div>
         <div className="chat-reply-bar migrationComposerOverlay" hidden={!replyingToMessage}>
           <div className="chat-reply-meta">
@@ -1482,6 +1748,8 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
                   ? "Sending message..."
                   : replyingToMessage
                     ? "Write your reply in the React migration preview..."
+                    : editingMessageId !== ""
+                      ? "Edit your message in the React migration preview..."
                     : "Write a message in the React migration preview..."
             }
             rows={1}
@@ -1496,7 +1764,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
             aria-label="Add attachment"
             title={config.uploadLimits.enableVideoUploads ? "Add image, video, audio file, or PDF" : "Add image, audio file, or PDF"}
             onClick={handleAttachmentButtonClick}
-            disabled={isComposerBusy || isLoading || !!errorMessage}
+            disabled={editingMessageId !== "" || isComposerBusy || isLoading || !!errorMessage}
           >
             <span aria-hidden="true">📎</span>
           </button>
@@ -1504,9 +1772,9 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
             type="submit"
             id="send-btn"
             className="migrationComposerSendButton"
-            aria-label="Send message"
-            title="Send message"
-            disabled={(!composerText.trim() && !selectedAttachment) || isComposerBusy || isLoading || !!errorMessage}
+            aria-label={editingMessageId !== "" ? "Save edited message" : "Send message"}
+            title={editingMessageId !== "" ? "Save edited message" : "Send message"}
+            disabled={((editingMessageId === "" && !composerText.trim() && !selectedAttachment) || (editingMessageId !== "" && !composerText.trim())) || isComposerBusy || isLoading || !!errorMessage}
           >
             <span aria-hidden="true">➤</span>
           </button>
@@ -1524,7 +1792,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         ) : null}
         {composerError ? <div className="migrationComposerError">{composerError}</div> : null}
         <div className="migrationComposerHint">
-          Text, replies, and file attachments now use the current PHP `send` endpoint. Images are optimized in the browser before upload, and attachment sends now report progress. Edit and emoji are still queued for the next step.
+          Text, replies, reactions, edits, and file attachments now use the current PHP chat actions. Images are optimized in the browser before upload, and attachment sends now report progress. Emoji picker parity is still queued for the next step.
         </div>
       </form>
     </main>

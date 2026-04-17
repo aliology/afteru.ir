@@ -26,6 +26,20 @@ interface UploadProgressResponse {
   text: () => Promise<string>;
 }
 
+async function expectOkTextResponse(url: string, init: RequestInit, fallbackMessage: string): Promise<void> {
+  const response = await fetch(url, init);
+  if (response.ok) {
+    return;
+  }
+
+  const responseText = (await response.text()).trim();
+  if (responseText !== "" && /[^\w-]/u.test(responseText)) {
+    throw new Error(responseText);
+  }
+
+  throw new Error(fallbackMessage);
+}
+
 async function fetchJson(url: string, init?: RequestInit): Promise<unknown> {
   const response = await fetch(url, init);
   const responseText = await response.text();
@@ -160,4 +174,39 @@ export async function sendPhpChatMessageWithUploadProgress(
   }
 
   return normalizePhpChatMessageRow((payload as PhpChatSendResponse).message);
+}
+
+export async function setPhpMessageReaction(
+  url: string,
+  body: URLSearchParams
+): Promise<PhpChatMessageRow> {
+  const payload = await fetchJson(url, {
+    method: "POST",
+    body,
+    credentials: "same-origin",
+    cache: "no-store"
+  });
+  if (!payload || typeof payload !== "object" || !("ok" in payload) || !("message" in payload)) {
+    throw new Error("The PHP reaction endpoint returned an invalid JSON response.");
+  }
+
+  return normalizePhpChatMessageRow((payload as PhpChatSendResponse).message);
+}
+
+export async function editPhpOwnMessage(url: string, body: URLSearchParams): Promise<void> {
+  await expectOkTextResponse(url, {
+    method: "POST",
+    body,
+    credentials: "same-origin",
+    cache: "no-store"
+  }, "Message edit failed.");
+}
+
+export async function deletePhpMessageForMe(url: string, body: URLSearchParams): Promise<void> {
+  await expectOkTextResponse(url, {
+    method: "POST",
+    body,
+    credentials: "same-origin",
+    cache: "no-store"
+  }, "Message delete failed.");
 }

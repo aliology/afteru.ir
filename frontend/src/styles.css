@@ -258,6 +258,34 @@ body {
   opacity: 1;
 }
 
+.migrationReactionPicker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.migrationReactionPickerButton {
+  min-height: 30px;
+  padding: 4px 9px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: inherit;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.migrationReactionPickerButton.is-active {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.migrationReactionPickerButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
 .chat-message.is-highlighted .chat-bubble {
   box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.34), 0 14px 28px rgba(0, 0, 0, 0.16);
 }
