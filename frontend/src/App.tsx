@@ -69,6 +69,22 @@ interface MigrationRuntimeConfig extends MigrationPageConfig {
   currentUserCrypto: CurrentUserCryptoState | null;
 }
 
+interface ReplyTargetMessage {
+  id: string;
+  from: string;
+  text: string;
+  imageUrl: string;
+  imageExpired: boolean;
+  videoUrl: string;
+  videoExpired: boolean;
+  audioUrl: string;
+  audioExpired: boolean;
+  voiceUrl: string;
+  voiceExpired: boolean;
+  pdfUrl: string;
+  pdfExpired: boolean;
+}
+
 declare global {
   interface Window {
     AfteruMigrationConfig?: Partial<MigrationPageConfig & MigrationRuntimeConfig>;
@@ -551,6 +567,74 @@ function getAvatarEntry(config: MigrationRuntimeConfig, email: string): Migratio
   };
 }
 
+function buildReplyTargetMessage(message: ChatMessage): ReplyTargetMessage {
+  return {
+    id: message.id,
+    from: message.from,
+    text: message.text,
+    imageUrl: message.imageUrl,
+    imageExpired: message.imageExpired,
+    videoUrl: message.videoUrl,
+    videoExpired: message.videoExpired,
+    audioUrl: message.audioUrl,
+    audioExpired: message.audioExpired,
+    voiceUrl: message.voiceUrl,
+    voiceExpired: message.voiceExpired,
+    pdfUrl: message.pdfUrl,
+    pdfExpired: message.pdfExpired
+  };
+}
+
+function replyAuthorLabel(config: MigrationRuntimeConfig, message: ReplyTargetMessage | null) {
+  if (!message) {
+    return "Message";
+  }
+
+  return message.from.trim().toLowerCase() === config.myEmail.trim().toLowerCase()
+    ? "You"
+    : getDisplayName(config, message.from);
+}
+
+function buildReplyPreviewText(message: ReplyTargetMessage | null) {
+  if (!message) {
+    return "Original message is not available.";
+  }
+
+  const messageText = message.text.trim();
+  if (messageText !== "") {
+    return messageText;
+  }
+
+  const parts: string[] = [];
+  if (message.imageUrl) {
+    parts.push("Image");
+  } else if (message.imageExpired) {
+    parts.push("Expired image");
+  }
+  if (message.videoUrl) {
+    parts.push("Video");
+  } else if (message.videoExpired) {
+    parts.push("Expired video");
+  }
+  if (message.audioUrl) {
+    parts.push("Audio file");
+  } else if (message.audioExpired) {
+    parts.push("Expired audio file");
+  }
+  if (message.pdfUrl) {
+    parts.push("PDF");
+  } else if (message.pdfExpired) {
+    parts.push("Expired PDF");
+  }
+  if (message.voiceUrl) {
+    parts.push("Voice message");
+  } else if (message.voiceExpired) {
+    parts.push("Expired voice message");
+  }
+
+  return parts.length > 0 ? parts.join(" and ") : "Message is not available.";
+}
+
 async function decryptChatRows(rows: PhpChatMessageRow[], myEmail: string): Promise<ChatMessage[]> {
   return Promise.all(
     rows.map(async (row) => {
@@ -843,7 +927,7 @@ function ChatPreviewTopBar({ config }: { config: MigrationRuntimeConfig }) {
         </div>
       </div>
       <div className="migrationPreviewBanner" role="note">
-        This preview renders the live thread safely. Text and standard file attachments now post through the live PHP endpoint with client-side image optimization and upload progress, while reply, edit, and emoji still stay on the PHP page for now.
+        This preview renders the live thread safely. Text, replies, and standard file attachments now post through the live PHP endpoint with client-side image optimization and upload progress, while edit and emoji still stay on the PHP page for now.
       </div>
     </div>
   );
@@ -851,18 +935,27 @@ function ChatPreviewTopBar({ config }: { config: MigrationRuntimeConfig }) {
 
 function ChatPreviewMessage({
   config,
-  message
+  message,
+  highlightedMessageId,
+  onReplyMessage,
+  onReplyReferenceClick,
+  replyMessage
 }: {
   config: MigrationRuntimeConfig;
   message: ChatMessage;
+  highlightedMessageId: string;
+  onReplyMessage: (message: ChatMessage) => void;
+  onReplyReferenceClick: (messageId: string) => void;
+  replyMessage: ReplyTargetMessage | null;
 }) {
   const isMine = message.from.trim().toLowerCase() === config.myEmail.trim().toLowerCase();
   const authorLabel = getDisplayName(config, message.from);
   const authorAvatar = getAvatarEntry(config, message.from);
   const hasVisualMedia = !!(message.imageUrl || message.videoUrl);
+  const isHighlighted = highlightedMessageId !== "" && highlightedMessageId === message.id;
 
   return (
-    <div className={`chat-message ${isMine ? "mine" : "theirs"}`}>
+    <div className={`chat-message ${isMine ? "mine" : "theirs"}${isHighlighted ? " is-highlighted" : ""}`} data-message-id={message.id}>
       {config.threadType === "group" && !isMine ? (
         <span className="app-avatar chat-message-avatar" aria-hidden="true">
           {authorAvatar.url ? (
@@ -874,13 +967,25 @@ function ChatPreviewMessage({
       ) : null}
       <div className={`chat-bubble${hasVisualMedia ? " has-visual-media" : ""}`}>
         {config.threadType === "group" && !isMine ? <div className="chat-message-label">{authorLabel}</div> : null}
-        {message.replyToId ? <div className="migrationReplyReference">Reply to #{message.replyToId.slice(0, 8)}</div> : null}
+        {message.replyToId ? (
+          <button
+            type="button"
+            className={`migrationReplyReference${replyMessage ? "" : " is-missing"}`}
+            onClick={() => onReplyReferenceClick(message.replyToId)}
+          >
+            <span className="migrationReplyReferenceAuthor">{replyAuthorLabel(config, replyMessage)}</span>
+            <span className="migrationReplyReferenceText">{buildReplyPreviewText(replyMessage)}</span>
+          </button>
+        ) : null}
         {message.text ? (
           <div className={`chat-message-text${isEmojiOnlyMessage(message.text) ? " is-emoji-only" : ""}`}>{message.text}</div>
         ) : null}
         <MessageAttachments message={message} />
         <div className="chat-message-meta">
           <MessageReactions message={message} />
+          <button type="button" className="migrationReplyButton" onClick={() => onReplyMessage(message)}>
+            Reply
+          </button>
           <span className="chat-message-time">{formatMessageTime(message.time)}</span>
           {isMine ? (
             <span className={`migrationSeenState${message.seenByPeer ? " is-seen" : ""}`}>
@@ -902,12 +1007,15 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
   const [isSending, setIsSending] = useState(false);
   const [isOptimizingImage, setIsOptimizingImage] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [highlightedMessageId, setHighlightedMessageId] = useState("");
+  const [replyingToMessage, setReplyingToMessage] = useState<ReplyTargetMessage | null>(null);
   const [selectedAttachment, setSelectedAttachment] = useState<File | null>(null);
   const chatBoxRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const attachmentInputRef = useRef<HTMLInputElement | null>(null);
   const lastCursorTimeRef = useRef(0);
   const selectedAttachmentPreviewUrlRef = useRef("");
+  const highlightedMessageTimerRef = useRef(0);
 
   useEffect(() => {
     let isDisposed = false;
@@ -990,8 +1098,52 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       if (selectedAttachmentPreviewUrlRef.current) {
         URL.revokeObjectURL(selectedAttachmentPreviewUrlRef.current);
       }
+      window.clearTimeout(highlightedMessageTimerRef.current);
     };
   }, []);
+
+  function focusComposer() {
+    window.setTimeout(() => {
+      composerRef.current?.focus();
+    }, 0);
+  }
+
+  function clearReplyState() {
+    setReplyingToMessage(null);
+  }
+
+  function highlightMessage(messageId: string) {
+    window.clearTimeout(highlightedMessageTimerRef.current);
+    setHighlightedMessageId(messageId);
+    highlightedMessageTimerRef.current = window.setTimeout(() => {
+      setHighlightedMessageId("");
+    }, 1600);
+  }
+
+  function scrollToMessage(messageId: string) {
+    if (messageId === "") {
+      return;
+    }
+
+    const messageNode = chatBoxRef.current?.querySelector<HTMLElement>(`[data-message-id="${messageId}"]`);
+    if (!messageNode) {
+      return;
+    }
+
+    messageNode.scrollIntoView({ block: "center", behavior: "smooth" });
+    highlightMessage(messageId);
+  }
+
+  function handleReplyMessage(message: ChatMessage) {
+    setReplyingToMessage(buildReplyTargetMessage(message));
+    setComposerError("");
+    if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+      window.ChatCrypto.setStatus("Reply is ready to send.", false);
+    }
+    focusComposer();
+  }
+
+  const messageLookup = new Map(messages.map((message) => [message.id, buildReplyTargetMessage(message)]));
 
   function clearSelectedAttachment() {
     if (selectedAttachmentPreviewUrlRef.current) {
@@ -1067,6 +1219,9 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     body.set("action", "send");
     body.set("csrf_token", config.csrfToken);
     body.set("response_format", "json");
+    if (replyingToMessage?.id) {
+      body.set("reply_to_id", replyingToMessage.id);
+    }
 
     let sentSecurely = false;
 
@@ -1175,6 +1330,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       });
       setComposerText("");
       setUploadProgress(0);
+      clearReplyState();
       clearSelectedAttachment();
 
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
@@ -1243,7 +1399,15 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
           </div>
         ) : null}
         {!errorMessage ? messages.map((message) => (
-          <ChatPreviewMessage key={message.id} config={config} message={message} />
+          <ChatPreviewMessage
+            key={message.id}
+            config={config}
+            message={message}
+            highlightedMessageId={highlightedMessageId}
+            onReplyMessage={handleReplyMessage}
+            onReplyReferenceClick={scrollToMessage}
+            replyMessage={message.replyToId ? (messageLookup.get(message.replyToId) || null) : null}
+          />
         )) : null}
       </div>
       <form className="chat-form migrationChatForm" onSubmit={handleComposerSubmit}>
@@ -1251,12 +1415,12 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
           <span className="chat-edit-label">Editing will be connected in a later migration step</span>
           <button type="button" className="chat-edit-cancel" disabled>Cancel</button>
         </div>
-        <div className="chat-reply-bar migrationComposerOverlay" hidden>
+        <div className="chat-reply-bar migrationComposerOverlay" hidden={!replyingToMessage}>
           <div className="chat-reply-meta">
-            <span className="chat-reply-label">Reply preview</span>
-            <span className="chat-reply-text">Reply selection will be wired in a later step.</span>
+            <span className="chat-reply-label">Replying to {replyAuthorLabel(config, replyingToMessage)}</span>
+            <span className="chat-reply-text">{buildReplyPreviewText(replyingToMessage)}</span>
           </div>
-          <button type="button" className="chat-reply-cancel" disabled>Cancel</button>
+          <button type="button" className="chat-reply-cancel" onClick={clearReplyState} disabled={isComposerBusy}>Cancel</button>
         </div>
         <div className="chat-attachment-preview migrationComposerOverlay" hidden={!selectedAttachment}>
           {selectedAttachment && looksLikeImageFile(selectedAttachment) ? (
@@ -1301,8 +1465,8 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
           <button
             type="button"
             className="chat-attach-button migrationComposerButton"
-            aria-label="Emoji picker comes next"
-            title="Emoji picker comes next"
+            aria-label="Emoji picker stays on the PHP page for now"
+            title="Emoji picker stays on the PHP page for now"
             disabled
           >
             <span aria-hidden="true">☺</span>
@@ -1311,7 +1475,15 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
             id="msg"
             ref={composerRef}
             className="migrationComposerInput"
-            placeholder={isOptimizingImage ? "Optimizing image..." : isSending ? "Sending message..." : "Write a message in the React migration preview..."}
+            placeholder={
+              isOptimizingImage
+                ? "Optimizing image..."
+                : isSending
+                  ? "Sending message..."
+                  : replyingToMessage
+                    ? "Write your reply in the React migration preview..."
+                    : "Write a message in the React migration preview..."
+            }
             rows={1}
             value={composerText}
             onChange={(event) => setComposerText(event.target.value)}
@@ -1352,7 +1524,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         ) : null}
         {composerError ? <div className="migrationComposerError">{composerError}</div> : null}
         <div className="migrationComposerHint">
-          Text and file attachments now use the current PHP `send` endpoint. Images are optimized in the browser before upload, and attachment sends now report progress. Reply, edit, and emoji are still queued for the next step.
+          Text, replies, and file attachments now use the current PHP `send` endpoint. Images are optimized in the browser before upload, and attachment sends now report progress. Edit and emoji are still queued for the next step.
         </div>
       </form>
     </main>

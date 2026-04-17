@@ -212,12 +212,54 @@ body {
 }
 
 .migrationReplyReference {
-  padding: 8px 12px;
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border: none;
   border-radius: 14px;
   background: rgba(15, 23, 32, 0.08);
   color: inherit;
+  text-align: left;
+  cursor: pointer;
+  opacity: 0.92;
+}
+
+.migrationReplyReference.is-missing {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.migrationReplyReferenceAuthor {
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.migrationReplyReferenceText {
   font-size: 0.8rem;
-  opacity: 0.84;
+  line-height: 1.45;
+  opacity: 0.88;
+}
+
+.migrationReplyButton {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.76rem;
+  cursor: pointer;
+  opacity: 0.78;
+  padding: 0;
+}
+
+.migrationReplyButton:hover {
+  opacity: 1;
+}
+
+.chat-message.is-highlighted .chat-bubble {
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.34), 0 14px 28px rgba(0, 0, 0, 0.16);
 }
 
 .migrationSeenState {
@@ -340,6 +382,18 @@ body {
   color: #f7f1e6;
   box-shadow: 0 14px 28px rgba(0, 0, 0, 0.22);
   pointer-events: auto;
+}
+
+.chat-reply-bar.migrationComposerOverlay {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+}
+
+.chat-reply-bar.migrationComposerOverlay[hidden] {
+  display: none;
 }
 
 .migrationChatComposer {
