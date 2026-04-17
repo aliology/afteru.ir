@@ -3517,6 +3517,8 @@ if ($action === 'react_chat_preview_bootstrap') {
             'voice_recording_bits_per_second' => APP_VOICE_RECORDING_BITS_PER_SECOND,
             'call_audio_max_bytes' => APP_CALL_AUDIO_MAX_BYTES,
             'call_audio_max_duration_seconds' => APP_CALL_AUDIO_MAX_DURATION_SECONDS,
+            'call_video_max_bytes' => APP_CALL_VIDEO_MAX_BYTES,
+            'call_video_max_duration_seconds' => APP_CALL_VIDEO_MAX_DURATION_SECONDS,
             'media_retention_hours' => app_effective_media_retention_hours($myEmail),
         ],
         'current_user_crypto' => [

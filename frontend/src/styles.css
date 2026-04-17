@@ -251,6 +251,93 @@ body {
   opacity: 0.72;
 }
 
+.migrationVideoStageCard {
+  width: min(960px, calc(100vw - 24px));
+  margin: 12px auto 0;
+  padding: 14px;
+  border-radius: 24px;
+  background: rgba(8, 16, 28, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.2);
+}
+
+.migrationVideoStage {
+  position: relative;
+  overflow: hidden;
+  border-radius: 20px;
+  aspect-ratio: 16 / 9;
+  background:
+    radial-gradient(circle at top, rgba(56, 189, 248, 0.16), transparent 38%),
+    linear-gradient(180deg, rgba(15, 23, 32, 0.98), rgba(22, 34, 49, 0.96));
+}
+
+.migrationVideoStageRemote {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #050b14;
+}
+
+.migrationVideoStagePlaceholder {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(5, 11, 20, 0.16), rgba(5, 11, 20, 0.44));
+}
+
+.migrationVideoStagePlaceholderTitle {
+  font-size: 1rem;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.migrationVideoStagePlaceholderText {
+  max-width: 36rem;
+  color: rgba(226, 232, 240, 0.84);
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+
+.migrationVideoStageLocal {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 2;
+  width: min(28%, 12rem);
+  aspect-ratio: 3 / 4;
+  border-radius: 18px;
+  object-fit: cover;
+  background: rgba(5, 11, 20, 0.92);
+  border: 1px solid rgba(226, 232, 240, 0.18);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+}
+
+.migrationVideoStageMeta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  color: rgba(226, 232, 240, 0.82);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.migrationVideoStageSignal {
+  color: #bfdbfe;
+  font-weight: 700;
+}
+
 .migrationChatBox {
   padding-bottom: 12rem;
 }

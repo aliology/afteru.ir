@@ -13,6 +13,7 @@ import type {
 import {
   clearPhpChatForMe,
   fetchPhpCallAudioChunks,
+  fetchPhpCallVideoChunks,
   deletePhpMessageForMe,
   editPhpOwnMessage,
   fetchPhpChatMessages,
@@ -25,11 +26,12 @@ import {
   submitPhpCallAction,
   setPhpMessageReaction
 } from "./lib/phpApiClient";
-import type { PhpCallAudioChunk } from "./lib/phpApiClient";
+import type { PhpCallAudioChunk, PhpCallVideoChunk } from "./lib/phpApiClient";
 
 type PageKind = "recentThreads" | "chatPreview";
 
 const CALL_AUDIO_SEGMENT_MS = 1200;
+const CALL_VIDEO_SEGMENT_MS = 1300;
 
 interface MigrationAvatarEntry {
   url: string;
@@ -52,6 +54,8 @@ interface MigrationUploadLimits {
   voiceRecordingBitsPerSecond: number;
   callAudioMaxBytes: number;
   callAudioMaxDurationSeconds: number;
+  callVideoMaxBytes: number;
+  callVideoMaxDurationSeconds: number;
   mediaRetentionHours: number;
 }
 
@@ -275,6 +279,8 @@ function buildRuntimeConfigFromRecentBootstrap(
       voiceRecordingBitsPerSecond: 24000,
       callAudioMaxBytes: 0,
       callAudioMaxDurationSeconds: 20,
+      callVideoMaxBytes: 0,
+      callVideoMaxDurationSeconds: 4,
       mediaRetentionHours: 24
     },
     currentUserCrypto: null
@@ -321,6 +327,8 @@ function buildRuntimeConfigFromChatBootstrap(
       voiceRecordingBitsPerSecond: bootstrap.upload_limits.voice_recording_bits_per_second,
       callAudioMaxBytes: bootstrap.upload_limits.call_audio_max_bytes,
       callAudioMaxDurationSeconds: bootstrap.upload_limits.call_audio_max_duration_seconds,
+      callVideoMaxBytes: bootstrap.upload_limits.call_video_max_bytes,
+      callVideoMaxDurationSeconds: bootstrap.upload_limits.call_video_max_duration_seconds,
       mediaRetentionHours: bootstrap.upload_limits.media_retention_hours
     },
     currentUserCrypto: bootstrap.current_user_crypto
@@ -372,6 +380,17 @@ function buildChatSendUrl(config: MigrationRuntimeConfig) {
 function buildCallAudioFetchUrl(config: MigrationRuntimeConfig, sessionId: string, afterSeq: number) {
   const params = new URLSearchParams({
     action: "call_audio_fetch",
+    cid: config.cid,
+    session_id: sessionId,
+    after_seq: String(Math.max(0, afterSeq))
+  });
+
+  return `${config.apiUrl}?${params.toString()}`;
+}
+
+function buildCallVideoFetchUrl(config: MigrationRuntimeConfig, sessionId: string, afterSeq: number) {
+  const params = new URLSearchParams({
+    action: "call_video_fetch",
     cid: config.cid,
     session_id: sessionId,
     after_seq: String(Math.max(0, afterSeq))
@@ -763,6 +782,93 @@ function callSupportsRequiredFeatures() {
   );
 }
 
+function videoCallSupportsRequiredFeatures() {
+  return !!(
+    window.isSecureContext !== false &&
+    navigator.mediaDevices &&
+    typeof navigator.mediaDevices.getUserMedia === "function" &&
+    typeof MediaRecorder !== "undefined"
+  );
+}
+
+function mapVideoCaptureError(error: unknown, fallbackMessage: string) {
+  if (error instanceof DOMException && (error.name === "NotAllowedError" || error.name === "PermissionDeniedError")) {
+    return "Camera or microphone permission was denied.";
+  }
+  if (error instanceof DOMException && error.name === "NotFoundError") {
+    return "No camera or microphone was found.";
+  }
+  if (error instanceof DOMException && error.name === "NotReadableError") {
+    return "The camera or microphone is busy or unavailable.";
+  }
+  if (error instanceof DOMException && error.name === "OverconstrainedError") {
+    return "The selected camera settings are not supported.";
+  }
+  if (error instanceof Error && error.message.trim() !== "") {
+    return error.message;
+  }
+
+  return fallbackMessage;
+}
+
+function selectSupportedCallVideoMimeType() {
+  if (typeof MediaRecorder === "undefined") {
+    return "";
+  }
+
+  const candidateMimeTypes = [
+    "video/webm;codecs=vp8,opus",
+    "video/webm;codecs=vp9,opus",
+    "video/webm",
+    "video/mp4"
+  ];
+
+  if (typeof MediaRecorder.isTypeSupported !== "function") {
+    return candidateMimeTypes[0];
+  }
+
+  return candidateMimeTypes.find((mimeType) => MediaRecorder.isTypeSupported(mimeType)) || "";
+}
+
+function createCallVideoMediaRecorder(stream: MediaStream) {
+  const preferredMimeType = selectSupportedCallVideoMimeType();
+  const candidateOptions: MediaRecorderOptions[] = [];
+  if (preferredMimeType !== "") {
+    candidateOptions.push({
+      mimeType: preferredMimeType,
+      videoBitsPerSecond: 420000,
+      audioBitsPerSecond: 32000
+    });
+  }
+  candidateOptions.push({
+    videoBitsPerSecond: 420000,
+    audioBitsPerSecond: 32000
+  });
+  candidateOptions.push({});
+
+  let lastError: unknown = null;
+  for (const options of candidateOptions) {
+    try {
+      return new MediaRecorder(stream, options);
+    } catch (error) {
+      lastError = error;
+    }
+  }
+
+  throw (lastError instanceof Error ? lastError : new Error("MediaRecorder is unavailable for video relay."));
+}
+
+function callVideoFileExtension(mimeType: string) {
+  const normalizedMimeType = mimeType.toLowerCase();
+  if (normalizedMimeType.includes("mp4")) {
+    return "mp4";
+  }
+  if (normalizedMimeType.includes("ogg")) {
+    return "ogv";
+  }
+  return "webm";
+}
+
 function currentCallActionLabel(call: PhpCurrentCall | null, myEmail: string) {
   if (!call) {
     return "";
@@ -771,13 +877,20 @@ function currentCallActionLabel(call: PhpCurrentCall | null, myEmail: string) {
   const isIncoming = call.recipient.trim().toLowerCase() === myEmail.trim().toLowerCase();
   if (call.status === "ringing") {
     if (call.media_mode !== "voice_relay") {
-      return "Video call signaling is visible here, but the full video migration still stays on the PHP page.";
+      if (call.media_mode === "video_relay") {
+        return isIncoming ? "Answering will start the camera and microphone in relay mode." : "Waiting for the other person to answer the video relay call.";
+      }
+      return "Video call signaling is visible here, but direct WebRTC video still stays on the PHP page.";
     }
     return isIncoming ? "Your answer will join the live PHP voice relay." : "Waiting for the other person to answer.";
   }
 
   if (call.status === "active" && call.media_mode === "voice_relay") {
     return "Talk mode records short voice segments and relays them through the existing PHP call endpoints.";
+  }
+
+  if (call.status === "active" && call.media_mode === "video_relay") {
+    return "Camera and microphone are being relayed through the existing PHP video-call endpoints as short clips.";
   }
 
   return "Current call state is coming from the live PHP chat thread.";
@@ -1211,6 +1324,7 @@ function ChatPreviewTopBar({
   isCallActionBusy,
   isChatActionsOpen,
   onStartVoiceCall,
+  onStartVideoCall,
   onToggleChatActions
 }: {
   config: MigrationRuntimeConfig;
@@ -1218,6 +1332,7 @@ function ChatPreviewTopBar({
   isCallActionBusy: boolean;
   isChatActionsOpen: boolean;
   onStartVoiceCall: () => void;
+  onStartVideoCall: () => void;
   onToggleChatActions: () => void;
 }) {
   const hasLiveCall = !!currentCall && (currentCall.status === "ringing" || currentCall.status === "active");
@@ -1239,9 +1354,10 @@ function ChatPreviewTopBar({
           ) : null}
           {config.threadType === "direct" ? (
             <PreviewActionButton
-              label="Video call migration comes next"
+              label={hasLiveCall ? "Video call is already active" : "Start video call"}
               icon="📹"
-              disabled
+              disabled={isCallActionBusy || hasLiveCall}
+              onClick={onStartVideoCall}
             />
           ) : null}
         </div>
@@ -1272,9 +1388,81 @@ function ChatPreviewTopBar({
         </div>
       </div>
       <div className="migrationPreviewBanner" role="note">
-        This preview renders the live thread safely. Text, voice messages, replies, reactions, edits, deletes, older-history paging, live seen-state updates, and voice-call relay controls now run through the live PHP chat actions, while full UI parity still stays on the PHP page for now.
+        This preview renders the live thread safely. Text, voice messages, replies, reactions, edits, deletes, older-history paging, live seen-state updates, and direct-call voice/video relay controls now run through the live PHP chat actions, while full UI parity still stays on the PHP page for now.
       </div>
     </div>
+  );
+}
+
+function ChatPreviewVideoStage({
+  call,
+  callLiveStatus,
+  isRecordingCallVideo,
+  isSendingCallVideo,
+  localVideoRef,
+  remoteVideoRef,
+  onRemoteEnded,
+  onRemoteError,
+  onRemotePlaying
+}: {
+  call: PhpCurrentCall | null;
+  callLiveStatus: string;
+  isRecordingCallVideo: boolean;
+  isSendingCallVideo: boolean;
+  localVideoRef: { current: HTMLVideoElement | null };
+  remoteVideoRef: { current: HTMLVideoElement | null };
+  onRemoteEnded: () => void;
+  onRemoteError: () => void;
+  onRemotePlaying: () => void;
+}) {
+  if (!call || call.media_mode !== "video_relay") {
+    return null;
+  }
+
+  let remotePlaceholder = "Waiting for the other person’s video...";
+  if (call.status === "ringing") {
+    remotePlaceholder = "Video relay call is ringing...";
+  } else if (call.status === "declined") {
+    remotePlaceholder = "Video call was declined.";
+  } else if (call.status === "ended") {
+    remotePlaceholder = call.end_reason === "missed" ? "Missed video call." : "Video call ended.";
+  }
+
+  return (
+    <section className="migrationVideoStageCard" aria-label="Live video relay preview">
+      <div className="migrationVideoStage">
+        <video
+          ref={remoteVideoRef}
+          className="migrationVideoStageRemote"
+          playsInline
+          preload="none"
+          onEnded={onRemoteEnded}
+          onError={onRemoteError}
+          onPlaying={onRemotePlaying}
+        />
+        <div className="migrationVideoStagePlaceholder">
+          <div className="migrationVideoStagePlaceholderTitle">{remotePlaceholder}</div>
+          <div className="migrationVideoStagePlaceholderText">
+            {callLiveStatus || "Short video clips are exchanged through the current PHP relay endpoints."}
+          </div>
+        </div>
+        <video
+          ref={localVideoRef}
+          className="migrationVideoStageLocal"
+          playsInline
+          muted
+          autoPlay
+        />
+      </div>
+      <div className="migrationVideoStageMeta">
+        <span className="migrationVideoStageNote">Relay mode keeps this migration aligned with the existing PHP video-call flow.</span>
+        {call.status === "active" ? (
+          <span className="migrationVideoStageSignal">
+            {isRecordingCallVideo ? "Capturing camera..." : isSendingCallVideo ? "Sending latest clip..." : "Live relay is active."}
+          </span>
+        ) : null}
+      </div>
+    </section>
   );
 }
 
@@ -1332,6 +1520,7 @@ function ChatPreviewCallBanner({
   isSendingCallAudio,
   callLiveStatus,
   onAnswerCall,
+  onAnswerVideoCall,
   onDeclineCall,
   onEndCall,
   onToggleTalkCapture
@@ -1343,6 +1532,7 @@ function ChatPreviewCallBanner({
   isSendingCallAudio: boolean;
   callLiveStatus: string;
   onAnswerCall: () => void;
+  onAnswerVideoCall: () => void;
   onDeclineCall: () => void;
   onEndCall: () => void;
   onToggleTalkCapture: () => void;
@@ -1371,6 +1561,26 @@ function ChatPreviewCallBanner({
           </button>
         ) : null}
         {call.status === "ringing" && isIncoming && isVoiceRelayCall ? (
+          <button
+            type="button"
+            className="migrationCallStateButton is-danger"
+            onClick={onDeclineCall}
+            disabled={isCallActionBusy}
+          >
+            Decline
+          </button>
+        ) : null}
+        {call.status === "ringing" && isIncoming && call.media_mode === "video_relay" ? (
+          <button
+            type="button"
+            className="migrationCallStateButton is-answer"
+            onClick={onAnswerVideoCall}
+            disabled={isCallActionBusy}
+          >
+            Answer video
+          </button>
+        ) : null}
+        {call.status === "ringing" && isIncoming && call.media_mode === "video_relay" ? (
           <button
             type="button"
             className="migrationCallStateButton is-danger"
@@ -1535,10 +1745,13 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
   const [currentCall, setCurrentCall] = useState<PhpCurrentCall | null>(null);
   const [callLiveStatus, setCallLiveStatus] = useState("");
   const [isStartingVoiceCall, setIsStartingVoiceCall] = useState(false);
+  const [isStartingVideoCall, setIsStartingVideoCall] = useState(false);
   const [isAnsweringCall, setIsAnsweringCall] = useState(false);
   const [isEndingCall, setIsEndingCall] = useState(false);
   const [isRecordingCallAudio, setIsRecordingCallAudio] = useState(false);
   const [isSendingCallAudio, setIsSendingCallAudio] = useState(false);
+  const [isRecordingCallVideo, setIsRecordingCallVideo] = useState(false);
+  const [isSendingCallVideo, setIsSendingCallVideo] = useState(false);
   const [composerText, setComposerText] = useState("");
   const [composerError, setComposerError] = useState("");
   const [isSending, setIsSending] = useState(false);
@@ -1574,20 +1787,34 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
   const olderHistoryScrollRestoreRef = useRef<{ previousScrollHeight: number; previousScrollTop: number } | null>(null);
   const shouldScrollToBottomRef = useRef(true);
   const callRemoteAudioRef = useRef<HTMLAudioElement | null>(null);
+  const callRemoteVideoRef = useRef<HTMLVideoElement | null>(null);
+  const callLocalVideoRef = useRef<HTMLVideoElement | null>(null);
   const callLocalStreamRef = useRef<MediaStream | null>(null);
+  const callLocalVideoStreamRef = useRef<MediaStream | null>(null);
   const callRecorderRef = useRef<MediaRecorder | null>(null);
+  const callVideoRecorderRef = useRef<MediaRecorder | null>(null);
   const callTalkPressActiveRef = useRef(false);
   const callRecordingChunkStartedAtRef = useRef(0);
+  const callVideoRecordingChunkStartedAtRef = useRef(0);
   const callTalkTimerRef = useRef(0);
   const callOutgoingAudioQueueRef = useRef<Array<{ blob: Blob; durationMs: number }>>([]);
   const callOutgoingAudioDrainInFlightRef = useRef(false);
+  const callOutgoingVideoQueueRef = useRef<Array<{ blob: Blob; durationMs: number }>>([]);
+  const callOutgoingVideoDrainInFlightRef = useRef(false);
   const callAudioPollTimerRef = useRef(0);
   const callAudioPollInFlightRef = useRef(false);
+  const callVideoPollTimerRef = useRef(0);
+  const callVideoPollInFlightRef = useRef(false);
   const callPlaybackQueueRef = useRef<PhpCallAudioChunk[]>([]);
   const playedCallChunkIdsRef = useRef(new Set<string>());
   const isCallChunkPlayingRef = useRef(false);
   const lastCallAudioSeqRef = useRef(0);
   const currentCallAudioSessionIdRef = useRef("");
+  const callVideoPlaybackQueueRef = useRef<PhpCallVideoChunk[]>([]);
+  const playedCallVideoChunkIdsRef = useRef(new Set<string>());
+  const isCallVideoChunkPlayingRef = useRef(false);
+  const lastCallVideoSeqRef = useRef(0);
+  const currentCallVideoSessionIdRef = useRef("");
 
   useEffect(() => {
     let isDisposed = false;
@@ -1704,6 +1931,11 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     callAudioPollTimerRef.current = 0;
   }
 
+  function stopCallVideoPolling() {
+    window.clearTimeout(callVideoPollTimerRef.current);
+    callVideoPollTimerRef.current = 0;
+  }
+
   function stopCallLocalStream() {
     if (!callLocalStreamRef.current) {
       return;
@@ -1713,6 +1945,20 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       track.stop();
     });
     callLocalStreamRef.current = null;
+  }
+
+  function stopCallLocalVideoStream() {
+    if (!callLocalVideoStreamRef.current) {
+      return;
+    }
+
+    callLocalVideoStreamRef.current.getTracks().forEach((track) => {
+      track.stop();
+    });
+    callLocalVideoStreamRef.current = null;
+    if (callLocalVideoRef.current) {
+      callLocalVideoRef.current.srcObject = null;
+    }
   }
 
   function resetCallAudioPlayback() {
@@ -1732,6 +1978,24 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     }
   }
 
+  function resetCallVideoPlayback() {
+    stopCallVideoPolling();
+    callVideoPlaybackQueueRef.current = [];
+    playedCallVideoChunkIdsRef.current = new Set<string>();
+    isCallVideoChunkPlayingRef.current = false;
+    lastCallVideoSeqRef.current = 0;
+    currentCallVideoSessionIdRef.current = "";
+    if (callRemoteVideoRef.current) {
+      try {
+        callRemoteVideoRef.current.pause();
+      } catch {
+      }
+      callRemoteVideoRef.current.srcObject = null;
+      callRemoteVideoRef.current.removeAttribute("src");
+      callRemoteVideoRef.current.load();
+    }
+  }
+
   function resetCallPeerState() {
     stopCallTalkTimer();
     if (callRecorderRef.current && callRecorderRef.current.state !== "inactive") {
@@ -1740,15 +2004,29 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       } catch {
       }
     }
+    if (callVideoRecorderRef.current && callVideoRecorderRef.current.state !== "inactive") {
+      try {
+        callVideoRecorderRef.current.stop();
+      } catch {
+      }
+    }
     callRecorderRef.current = null;
+    callVideoRecorderRef.current = null;
     callTalkPressActiveRef.current = false;
     callRecordingChunkStartedAtRef.current = 0;
+    callVideoRecordingChunkStartedAtRef.current = 0;
     callOutgoingAudioQueueRef.current = [];
     callOutgoingAudioDrainInFlightRef.current = false;
+    callOutgoingVideoQueueRef.current = [];
+    callOutgoingVideoDrainInFlightRef.current = false;
     setIsRecordingCallAudio(false);
     setIsSendingCallAudio(false);
+    setIsRecordingCallVideo(false);
+    setIsSendingCallVideo(false);
     stopCallLocalStream();
+    stopCallLocalVideoStream();
     resetCallAudioPlayback();
+    resetCallVideoPlayback();
   }
 
   async function ensureCallLocalStream() {
@@ -1768,10 +2046,47 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     return stream;
   }
 
+  async function ensureCallLocalVideoStream() {
+    if (callLocalVideoStreamRef.current) {
+      return callLocalVideoStreamRef.current;
+    }
+
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        channelCount: 1,
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true
+      },
+      video: {
+        facingMode: "user",
+        width: { ideal: 480, max: 640 },
+        height: { ideal: 360, max: 480 },
+        frameRate: { ideal: 10, max: 12 }
+      }
+    });
+    callLocalVideoStreamRef.current = stream;
+
+    if (callLocalVideoRef.current) {
+      callLocalVideoRef.current.srcObject = stream;
+      callLocalVideoRef.current.muted = true;
+      void callLocalVideoRef.current.play().catch(() => {});
+    }
+
+    return stream;
+  }
+
   function scheduleCallAudioPoll(delayMs: number) {
     stopCallAudioPolling();
     callAudioPollTimerRef.current = window.setTimeout(() => {
       void runCallAudioPollCycle();
+    }, Math.max(300, delayMs));
+  }
+
+  function scheduleCallVideoPoll(delayMs: number) {
+    stopCallVideoPolling();
+    callVideoPollTimerRef.current = window.setTimeout(() => {
+      void runCallVideoPollCycle();
     }, Math.max(300, delayMs));
   }
 
@@ -1793,6 +2108,28 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       isCallChunkPlayingRef.current = false;
       setCallLiveStatus("Auto-play was blocked for the incoming call audio.");
       playNextCallChunk();
+    });
+  }
+
+  function playNextCallVideoChunk() {
+    if (isCallVideoChunkPlayingRef.current || !callRemoteVideoRef.current || callVideoPlaybackQueueRef.current.length === 0) {
+      return;
+    }
+
+    const nextChunk = callVideoPlaybackQueueRef.current.shift();
+    if (!nextChunk || nextChunk.streamUrl === "") {
+      playNextCallVideoChunk();
+      return;
+    }
+
+    isCallVideoChunkPlayingRef.current = true;
+    setCallLiveStatus("Playing the other person's video...");
+    callRemoteVideoRef.current.srcObject = null;
+    callRemoteVideoRef.current.src = nextChunk.streamUrl;
+    void callRemoteVideoRef.current.play().catch(() => {
+      isCallVideoChunkPlayingRef.current = false;
+      setCallLiveStatus("Auto-play was blocked for the incoming call video.");
+      playNextCallVideoChunk();
     });
   }
 
@@ -1843,6 +2180,53 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     }
   }
 
+  async function runCallVideoPollCycle() {
+    if (
+      !currentCall ||
+      currentCall.status !== "active" ||
+      currentCall.media_mode !== "video_relay" ||
+      currentCall.session_id === ""
+    ) {
+      stopCallVideoPolling();
+      return;
+    }
+
+    if (callVideoPollInFlightRef.current) {
+      scheduleCallVideoPoll(700);
+      return;
+    }
+
+    callVideoPollInFlightRef.current = true;
+
+    try {
+      const chunks = await fetchPhpCallVideoChunks(
+        buildCallVideoFetchUrl(config, currentCall.session_id, lastCallVideoSeqRef.current),
+        {
+          credentials: "same-origin",
+          cache: "no-store"
+        }
+      );
+
+      chunks.forEach((chunk) => {
+        if (playedCallVideoChunkIdsRef.current.has(chunk.id)) {
+          return;
+        }
+
+        playedCallVideoChunkIdsRef.current.add(chunk.id);
+        lastCallVideoSeqRef.current = Math.max(lastCallVideoSeqRef.current, chunk.seq);
+        callVideoPlaybackQueueRef.current.push(chunk);
+      });
+
+      playNextCallVideoChunk();
+      scheduleCallVideoPoll(450);
+    } catch {
+      setCallLiveStatus("Incoming call video could not be fetched. Retrying...");
+      scheduleCallVideoPoll(1200);
+    } finally {
+      callVideoPollInFlightRef.current = false;
+    }
+  }
+
   async function sendCallAudioChunk(blob: Blob, durationMs: number) {
     if (!currentCall || currentCall.status !== "active" || currentCall.session_id === "") {
       return;
@@ -1882,6 +2266,50 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     }
   }
 
+  async function sendCallVideoChunk(blob: Blob, durationMs: number) {
+    if (
+      !currentCall ||
+      currentCall.status !== "active" ||
+      currentCall.session_id === "" ||
+      currentCall.media_mode !== "video_relay"
+    ) {
+      return;
+    }
+
+    if (blob.size <= 0) {
+      return;
+    }
+
+    if (config.uploadLimits.callVideoMaxBytes > 0 && blob.size > config.uploadLimits.callVideoMaxBytes) {
+      throw new Error("Call video is larger than the current PHP limit.");
+    }
+
+    const mimeType = blob.type || "video/webm";
+    const videoFile = new File([blob], `call-video-${Date.now()}.${callVideoFileExtension(mimeType)}`, {
+      type: mimeType,
+      lastModified: Date.now()
+    });
+    const body = new FormData();
+    body.set("action", "call_video_push");
+    body.set("csrf_token", config.csrfToken);
+    body.set("cid", config.cid);
+    body.set("session_id", currentCall.session_id);
+    body.set("video", videoFile);
+    body.set("video_duration_ms", String(durationMs));
+
+    setIsSendingCallVideo(true);
+    setCallLiveStatus("Sending your live video...");
+
+    try {
+      await submitPhpCallAction(buildChatSendUrl(config), body, "Call video could not be sent.");
+      if (!isRecordingCallVideo) {
+        setCallLiveStatus("Latest video clip sent. Waiting for the other person...");
+      }
+    } finally {
+      setIsSendingCallVideo(false);
+    }
+  }
+
   async function drainCallAudioChunkQueue() {
     if (callOutgoingAudioDrainInFlightRef.current) {
       return;
@@ -1903,6 +2331,27 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     }
   }
 
+  async function drainCallVideoChunkQueue() {
+    if (callOutgoingVideoDrainInFlightRef.current) {
+      return;
+    }
+
+    callOutgoingVideoDrainInFlightRef.current = true;
+
+    try {
+      while (callOutgoingVideoQueueRef.current.length > 0) {
+        const nextChunk = callOutgoingVideoQueueRef.current.shift();
+        if (!nextChunk || nextChunk.blob.size <= 0) {
+          continue;
+        }
+
+        await sendCallVideoChunk(nextChunk.blob, nextChunk.durationMs);
+      }
+    } finally {
+      callOutgoingVideoDrainInFlightRef.current = false;
+    }
+  }
+
   function queueCallAudioChunk(blob: Blob, durationMs: number) {
     if (blob.size <= 0) {
       return;
@@ -1915,6 +2364,29 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
 
     void drainCallAudioChunkQueue().catch((error) => {
       const nextMessage = error instanceof Error ? error.message : "Call audio could not be sent.";
+      setCallLiveStatus(nextMessage);
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+        window.ChatCrypto.setStatus(nextMessage, true);
+      }
+    });
+  }
+
+  function queueCallVideoChunk(blob: Blob, durationMs: number) {
+    if (blob.size <= 0) {
+      return;
+    }
+
+    if (callOutgoingVideoQueueRef.current.length >= 2) {
+      callOutgoingVideoQueueRef.current.shift();
+    }
+
+    callOutgoingVideoQueueRef.current.push({
+      blob,
+      durationMs: Math.max(1, durationMs)
+    });
+
+    void drainCallVideoChunkQueue().catch((error) => {
+      const nextMessage = error instanceof Error ? error.message : "Call video could not be sent.";
       setCallLiveStatus(nextMessage);
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
         window.ChatCrypto.setStatus(nextMessage, true);
@@ -1969,6 +2441,85 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       } catch {
       }
     }, CALL_AUDIO_SEGMENT_MS);
+  }
+
+  async function startCallVideoSegment(stream: MediaStream) {
+    if (!currentCall || currentCall.status !== "active" || currentCall.media_mode !== "video_relay") {
+      return;
+    }
+
+    const recorder = createCallVideoMediaRecorder(stream);
+    callVideoRecorderRef.current = recorder;
+    callVideoRecordingChunkStartedAtRef.current = Date.now();
+    let segmentFinalized = false;
+
+    recorder.addEventListener("dataavailable", (event) => {
+      if (segmentFinalized || !event.data || event.data.size <= 0) {
+        return;
+      }
+
+      segmentFinalized = true;
+      queueCallVideoChunk(event.data, Date.now() - callVideoRecordingChunkStartedAtRef.current);
+    });
+
+    recorder.addEventListener("stop", () => {
+      if (callVideoRecorderRef.current === recorder) {
+        callVideoRecorderRef.current = null;
+      }
+      callVideoRecordingChunkStartedAtRef.current = 0;
+
+      if (currentCall && currentCall.status === "active" && currentCall.media_mode === "video_relay") {
+        void startCallVideoSegment(stream).catch((error) => {
+          setIsRecordingCallVideo(false);
+          const nextMessage = error instanceof Error ? error.message : "Live video capture could not continue.";
+          setCallLiveStatus(nextMessage);
+        });
+        return;
+      }
+
+      setIsRecordingCallVideo(false);
+      void drainCallVideoChunkQueue().catch((error) => {
+        const nextMessage = error instanceof Error ? error.message : "Call video could not be sent.";
+        setCallLiveStatus(nextMessage);
+      });
+    }, { once: true });
+
+    recorder.start();
+    setIsRecordingCallVideo(true);
+    window.setTimeout(() => {
+      if (callVideoRecorderRef.current !== recorder || recorder.state === "inactive") {
+        return;
+      }
+
+      try {
+        recorder.stop();
+      } catch {
+      }
+    }, Math.min(CALL_VIDEO_SEGMENT_MS, Math.max(900, config.uploadLimits.callVideoMaxDurationSeconds * 1000)));
+  }
+
+  async function startCallVideoCapture() {
+    if (
+      isRecordingCallVideo ||
+      callVideoRecorderRef.current ||
+      !currentCall ||
+      currentCall.status !== "active" ||
+      currentCall.media_mode !== "video_relay"
+    ) {
+      return;
+    }
+
+    if (!videoCallSupportsRequiredFeatures()) {
+      throw new Error("This browser does not support live video relay.");
+    }
+
+    const stream = await ensureCallLocalVideoStream();
+    if (!currentCall || currentCall.status !== "active" || currentCall.media_mode !== "video_relay") {
+      return;
+    }
+
+    setCallLiveStatus("Syncing live video...");
+    await startCallVideoSegment(stream);
   }
 
   async function beginCallTalkCapture() {
@@ -2080,6 +2631,30 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       return;
     }
 
+    if (currentCall.status === "active" && currentCall.media_mode === "video_relay") {
+      if (currentCallVideoSessionIdRef.current !== currentCall.session_id) {
+        resetCallVideoPlayback();
+        currentCallVideoSessionIdRef.current = currentCall.session_id;
+      }
+      if (!isRecordingCallVideo && !isSendingCallVideo) {
+        setCallLiveStatus("Waiting for the other person's video...");
+      }
+      scheduleCallVideoPoll(250);
+      void startCallVideoCapture().catch((error) => {
+        const nextMessage = mapVideoCaptureError(error, "Video relay capture could not start.");
+        setCallLiveStatus(nextMessage);
+        if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+          window.ChatCrypto.setStatus(nextMessage, true);
+        }
+      });
+      return;
+    }
+
+    if (currentCall.status === "ringing" && currentCall.media_mode === "video_relay") {
+      setCallLiveStatus("");
+      return;
+    }
+
     if (currentCall.status === "ringing") {
       setCallLiveStatus("");
       resetCallPeerState();
@@ -2090,7 +2665,19 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       setCallLiveStatus("");
       resetCallPeerState();
     }
-  }, [currentCall, isRecordingCallAudio, isSendingCallAudio]);
+  }, [currentCall, isRecordingCallAudio, isSendingCallAudio, isRecordingCallVideo, isSendingCallVideo]);
+
+  useEffect(() => {
+    if (!callLocalVideoRef.current || !callLocalVideoStreamRef.current) {
+      return;
+    }
+
+    if (callLocalVideoRef.current.srcObject !== callLocalVideoStreamRef.current) {
+      callLocalVideoRef.current.srcObject = callLocalVideoStreamRef.current;
+    }
+    callLocalVideoRef.current.muted = true;
+    void callLocalVideoRef.current.play().catch(() => {});
+  }, [currentCall]);
 
   function focusComposer() {
     window.setTimeout(() => {
@@ -2320,6 +2907,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     if (
       config.threadType !== "direct" ||
       isStartingVoiceCall ||
+      isStartingVideoCall ||
       isAnsweringCall ||
       isEndingCall ||
       (currentCall && (currentCall.status === "ringing" || currentCall.status === "active"))
@@ -2366,6 +2954,56 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     }
   }
 
+  async function startVideoCall() {
+    if (
+      config.threadType !== "direct" ||
+      isStartingVoiceCall ||
+      isStartingVideoCall ||
+      isAnsweringCall ||
+      isEndingCall ||
+      (currentCall && (currentCall.status === "ringing" || currentCall.status === "active"))
+    ) {
+      return;
+    }
+
+    if (!videoCallSupportsRequiredFeatures()) {
+      const nextMessage = "This browser does not support the PHP video relay flow.";
+      setCallLiveStatus(nextMessage);
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+        window.ChatCrypto.setStatus(nextMessage, true);
+      }
+      return;
+    }
+
+    try {
+      setIsStartingVideoCall(true);
+      setCallLiveStatus("");
+      resetCallPeerState();
+      await ensureCallLocalVideoStream();
+
+      const body = new FormData();
+      body.set("action", "call_start");
+      body.set("csrf_token", config.csrfToken);
+      body.set("cid", config.cid);
+      body.set("media_mode", "video_relay");
+      body.set("offer", JSON.stringify({
+        type: "offer",
+        sdp: "relay-video"
+      }));
+
+      setCurrentCall(await submitPhpCallAction(buildChatSendUrl(config), body, "Video call could not be started."));
+    } catch (error) {
+      resetCallPeerState();
+      const nextMessage = mapVideoCaptureError(error, "Video call could not be started.");
+      setCallLiveStatus(nextMessage);
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+        window.ChatCrypto.setStatus(nextMessage, true);
+      }
+    } finally {
+      setIsStartingVideoCall(false);
+    }
+  }
+
   async function answerIncomingCall() {
     if (
       config.threadType !== "direct" ||
@@ -2374,7 +3012,8 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       currentCall.recipient.trim().toLowerCase() !== config.myEmail.trim().toLowerCase() ||
       currentCall.media_mode !== "voice_relay" ||
       isAnsweringCall ||
-      isStartingVoiceCall
+      isStartingVoiceCall ||
+      isStartingVideoCall
     ) {
       return;
     }
@@ -2408,6 +3047,56 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         error instanceof Error ? error.message : "",
         "Voice call could not be answered."
       );
+      setCallLiveStatus(nextMessage);
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+        window.ChatCrypto.setStatus(nextMessage, true);
+      }
+    } finally {
+      setIsAnsweringCall(false);
+    }
+  }
+
+  async function answerIncomingVideoCall() {
+    if (
+      config.threadType !== "direct" ||
+      !currentCall ||
+      currentCall.status !== "ringing" ||
+      currentCall.recipient.trim().toLowerCase() !== config.myEmail.trim().toLowerCase() ||
+      currentCall.media_mode !== "video_relay" ||
+      isAnsweringCall ||
+      isStartingVoiceCall ||
+      isStartingVideoCall
+    ) {
+      return;
+    }
+
+    if (!videoCallSupportsRequiredFeatures()) {
+      const nextMessage = "This browser does not support the PHP video relay flow.";
+      setCallLiveStatus(nextMessage);
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+        window.ChatCrypto.setStatus(nextMessage, true);
+      }
+      return;
+    }
+
+    try {
+      setIsAnsweringCall(true);
+      await ensureCallLocalVideoStream();
+
+      const body = new FormData();
+      body.set("action", "call_answer");
+      body.set("csrf_token", config.csrfToken);
+      body.set("cid", config.cid);
+      body.set("session_id", currentCall.session_id);
+      body.set("answer", JSON.stringify({
+        type: "answer",
+        sdp: "relay-video"
+      }));
+
+      setCurrentCall(await submitPhpCallAction(buildChatSendUrl(config), body, "Video call could not be answered."));
+    } catch (error) {
+      resetCallPeerState();
+      const nextMessage = mapVideoCaptureError(error, "Video call could not be answered.");
       setCallLiveStatus(nextMessage);
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
         window.ChatCrypto.setStatus(nextMessage, true);
@@ -3159,7 +3848,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
   }
 
   const isComposerBusy = isSending || isOptimizingImage || isVoiceCapturePending || isRecordingVoice;
-  const isCallActionBusy = isStartingVoiceCall || isAnsweringCall || isEndingCall;
+  const isCallActionBusy = isStartingVoiceCall || isStartingVideoCall || isAnsweringCall || isEndingCall;
   const shouldShowVoiceRecorderTrigger =
     config.uploadLimits.enableVoiceMessages &&
     editingMessageId === "" &&
@@ -3180,6 +3869,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         isCallActionBusy={isCallActionBusy}
         isChatActionsOpen={isChatActionsOpen}
         onStartVoiceCall={startVoiceCall}
+        onStartVideoCall={startVideoCall}
         onToggleChatActions={toggleChatActions}
       />
       <ChatPreviewActionsPanel
@@ -3199,6 +3889,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
           isSendingCallAudio={isSendingCallAudio}
           callLiveStatus={callLiveStatus}
           onAnswerCall={answerIncomingCall}
+          onAnswerVideoCall={answerIncomingVideoCall}
           onDeclineCall={() => {
             void endCurrentCall("call_decline");
           }}
@@ -3208,6 +3899,32 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
           onToggleTalkCapture={toggleCallTalkCapture}
         />
       ) : null}
+      <ChatPreviewVideoStage
+        call={currentCall}
+        callLiveStatus={callLiveStatus}
+        isRecordingCallVideo={isRecordingCallVideo}
+        isSendingCallVideo={isSendingCallVideo}
+        localVideoRef={callLocalVideoRef}
+        remoteVideoRef={callRemoteVideoRef}
+        onRemoteEnded={() => {
+          isCallVideoChunkPlayingRef.current = false;
+          if (!isRecordingCallVideo && !isSendingCallVideo) {
+            setCallLiveStatus("Waiting for the other person's video...");
+          }
+          playNextCallVideoChunk();
+        }}
+        onRemoteError={() => {
+          isCallVideoChunkPlayingRef.current = false;
+          setCallLiveStatus("Incoming call video could not be played.");
+          playNextCallVideoChunk();
+        }}
+        onRemotePlaying={() => {
+          isCallVideoChunkPlayingRef.current = true;
+          if (!isSendingCallVideo) {
+            setCallLiveStatus("Receiving the other person's video...");
+          }
+        }}
+      />
       <audio
         ref={callRemoteAudioRef}
         hidden
@@ -3490,7 +4207,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         ) : null}
         {composerError ? <div className="migrationComposerError">{composerError}</div> : null}
         <div className="migrationComposerHint">
-          Text, replies, reactions, edits, emoji insertion, older-history paging, live read receipts, file attachments, voice recording, and direct-chat voice relay calls now use the current PHP chat flow. Images are still optimized in the browser before upload, and attachment uploads report progress.
+          Text, replies, reactions, edits, emoji insertion, older-history paging, live read receipts, file attachments, voice recording, and direct-chat voice/video relay calls now use the current PHP chat flow. Images are still optimized in the browser before upload, and attachment uploads report progress.
         </div>
       </form>
     </main>

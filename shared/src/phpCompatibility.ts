@@ -141,6 +141,8 @@ function normalizePhpChatUploadLimits(value: unknown): PhpChatUploadLimits {
       voice_recording_bits_per_second: 24000,
       call_audio_max_bytes: 0,
       call_audio_max_duration_seconds: 20,
+      call_video_max_bytes: 0,
+      call_video_max_duration_seconds: 4,
       media_retention_hours: 24
     };
   }
@@ -161,6 +163,8 @@ function normalizePhpChatUploadLimits(value: unknown): PhpChatUploadLimits {
     voice_recording_bits_per_second: Math.max(1, normalizeNumber(value.voice_recording_bits_per_second) || 24000),
     call_audio_max_bytes: Math.max(0, normalizeNumber(value.call_audio_max_bytes)),
     call_audio_max_duration_seconds: Math.max(1, normalizeNumber(value.call_audio_max_duration_seconds) || 20),
+    call_video_max_bytes: Math.max(0, normalizeNumber(value.call_video_max_bytes)),
+    call_video_max_duration_seconds: Math.max(1, normalizeNumber(value.call_video_max_duration_seconds) || 4),
     media_retention_hours: Math.max(1, normalizeNumber(value.media_retention_hours) || 24)
   };
 }

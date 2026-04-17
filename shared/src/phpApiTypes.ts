@@ -162,6 +162,8 @@ export interface PhpChatUploadLimits {
   voice_recording_bits_per_second: number;
   call_audio_max_bytes: number;
   call_audio_max_duration_seconds: number;
+  call_video_max_bytes: number;
+  call_video_max_duration_seconds: number;
   media_retention_hours: number;
 }
 

@@ -37,6 +37,15 @@ export interface PhpCallAudioChunk {
   streamUrl: string;
 }
 
+export interface PhpCallVideoChunk {
+  id: string;
+  seq: number;
+  from: string;
+  mime: string;
+  durationMs: number;
+  streamUrl: string;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
@@ -306,6 +315,26 @@ export async function fetchPhpCallAudioChunks(url: string, init?: RequestInit): 
       seq: Math.max(0, Number(chunk.seq) || 0),
       from: typeof chunk.from === "string" ? chunk.from : "",
       mime: typeof chunk.mime === "string" && chunk.mime.trim() !== "" ? chunk.mime : "audio/webm",
+      durationMs: Math.max(0, Number(chunk.duration_ms) || 0),
+      streamUrl: typeof chunk.stream_url === "string" ? chunk.stream_url : ""
+    }))
+    .filter((chunk) => chunk.id !== "" && chunk.streamUrl !== "");
+}
+
+export async function fetchPhpCallVideoChunks(url: string, init?: RequestInit): Promise<PhpCallVideoChunk[]> {
+  const payload = await fetchJson(url, init);
+  if (!isRecord(payload)) {
+    return [];
+  }
+
+  const rawChunks = Array.isArray(payload.chunks) ? payload.chunks : [];
+  return rawChunks
+    .filter(isRecord)
+    .map((chunk) => ({
+      id: typeof chunk.id === "string" ? chunk.id : "",
+      seq: Math.max(0, Number(chunk.seq) || 0),
+      from: typeof chunk.from === "string" ? chunk.from : "",
+      mime: typeof chunk.mime === "string" && chunk.mime.trim() !== "" ? chunk.mime : "video/webm",
       durationMs: Math.max(0, Number(chunk.duration_ms) || 0),
       streamUrl: typeof chunk.stream_url === "string" ? chunk.stream_url : ""
     }))
