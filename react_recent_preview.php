@@ -18,6 +18,7 @@ $nonce = app_csp_nonce();
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>نسخه آزمایشی Afteru</title>
     <?=app_render_pwa_head_tags()?>
+    <link rel="stylesheet" href="assets/styles.css?v=<?=filemtime(__DIR__ . '/assets/styles.css')?>">
     <?php foreach ($entryStylePaths as $stylePath): ?>
         <?php if (is_string($stylePath) && $stylePath !== ''): ?>
             <link rel="stylesheet" href="<?=htmlspecialchars($assetBasePath . ltrim($stylePath, '/'))?>">

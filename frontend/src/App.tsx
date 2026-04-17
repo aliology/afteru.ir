@@ -161,8 +161,8 @@ function readMigrationPageConfig(): MigrationPageConfig {
     pageTitle: normalizeString(runtimeConfig.pageTitle) || "Afteru",
     pageKind: runtimeConfig.pageKind === "chatPreview" ? "chatPreview" : "recentThreads",
     bootstrapApiUrl: normalizeString(runtimeConfig.bootstrapApiUrl) || "api",
-    reactChatPreviewUrl: normalizeString(runtimeConfig.reactChatPreviewUrl) || "chat",
-    reactRecentPreviewUrl: normalizeString(runtimeConfig.reactRecentPreviewUrl) || "home",
+    reactChatPreviewUrl: normalizeString(runtimeConfig.reactChatPreviewUrl) || "react-chat-preview",
+    reactRecentPreviewUrl: normalizeString(runtimeConfig.reactRecentPreviewUrl) || "react-recent-preview",
     legacyChatUrl: normalizeString(runtimeConfig.legacyChatUrl),
     legacyHomeUrl: normalizeString(runtimeConfig.legacyHomeUrl),
     pollIntervalMs: Math.max(3000, normalizeNumber(runtimeConfig.pollIntervalMs, 12000)),
@@ -327,7 +327,7 @@ function buildRuntimeConfigFromChatBootstrap(
     recentThreadsApiUrl: pageConfig.bootstrapApiUrl,
     chatFetchApiUrl: bootstrap.chat_fetch_api_url || pageConfig.bootstrapApiUrl,
     threadType: bootstrap.thread_type === "group" ? "group" : "direct",
-    threadTitle: bootstrap.thread_title || "Chat",
+    threadTitle: bootstrap.thread_title || "گفت‌وگو",
     threadSubtitle: bootstrap.thread_subtitle,
     threadAvatarUrl: bootstrap.thread_avatar_url,
     threadAvatarInitial: bootstrap.thread_avatar_initial || "؟",
@@ -474,10 +474,10 @@ function uploadLimitLabel(label: string, bytes: number) {
   }
 
   if (bytes <= 0) {
-    return "unknown";
+    return "نامشخص";
   }
 
-  const sizeUnits = ["B", "KB", "MB", "GB"];
+  const sizeUnits = ["بایت", "کیلوبایت", "مگابایت", "گیگابایت"];
   let value = bytes;
   let unitIndex = 0;
   while (value >= 1024 && unitIndex < sizeUnits.length - 1) {
@@ -491,54 +491,54 @@ function uploadLimitLabel(label: string, bytes: number) {
 
 function attachmentLimitNoteText(config: MigrationRuntimeConfig) {
   const parts = [
-    `Max image: ${uploadLimitLabel(config.uploadLimits.imageMaxLabel, config.uploadLimits.imageMaxBytes)}`
+    `حداکثر تصویر: ${uploadLimitLabel(config.uploadLimits.imageMaxLabel, config.uploadLimits.imageMaxBytes)}`
   ];
 
   if (config.uploadLimits.enableVideoUploads) {
-    parts.push(`Max video: ${uploadLimitLabel(config.uploadLimits.videoMaxLabel, config.uploadLimits.videoMaxBytes)}`);
+    parts.push(`حداکثر ویدیو: ${uploadLimitLabel(config.uploadLimits.videoMaxLabel, config.uploadLimits.videoMaxBytes)}`);
   }
 
-  parts.push(`Max audio: ${uploadLimitLabel(config.uploadLimits.audioMaxLabel, config.uploadLimits.audioMaxBytes)}`);
-  parts.push(`Max PDF: ${uploadLimitLabel(config.uploadLimits.pdfMaxLabel, config.uploadLimits.pdfMaxBytes)}`);
-  parts.push(`Files are removed after ${config.uploadLimits.mediaRetentionHours} hours`);
+  parts.push(`حداکثر فایل صوتی: ${uploadLimitLabel(config.uploadLimits.audioMaxLabel, config.uploadLimits.audioMaxBytes)}`);
+  parts.push(`حداکثر PDF: ${uploadLimitLabel(config.uploadLimits.pdfMaxLabel, config.uploadLimits.pdfMaxBytes)}`);
+  parts.push(`فایل‌ها پس از ${config.uploadLimits.mediaRetentionHours} ساعت حذف می‌شوند`);
   return parts.join(" | ");
 }
 
 function validateSelectedAttachment(file: File | null, config: MigrationRuntimeConfig) {
   if (!file) {
-    return "No file was selected.";
+    return "فایلی انتخاب نشده است.";
   }
 
   if (looksLikeAudioAttachmentFile(file)) {
     if (config.uploadLimits.audioMaxBytes > 0 && file.size > config.uploadLimits.audioMaxBytes) {
-      return `Audio file is too large. Max ${uploadLimitLabel(config.uploadLimits.audioMaxLabel, config.uploadLimits.audioMaxBytes)}.`;
+      return `حجم فایل صوتی بیشتر از حد مجاز است. حداکثر ${uploadLimitLabel(config.uploadLimits.audioMaxLabel, config.uploadLimits.audioMaxBytes)}.`;
     }
     return "";
   }
 
   if (looksLikePdfFile(file)) {
     if (config.uploadLimits.pdfMaxBytes > 0 && file.size > config.uploadLimits.pdfMaxBytes) {
-      return `PDF file is too large. Max ${uploadLimitLabel(config.uploadLimits.pdfMaxLabel, config.uploadLimits.pdfMaxBytes)}.`;
+      return `حجم فایل PDF بیشتر از حد مجاز است. حداکثر ${uploadLimitLabel(config.uploadLimits.pdfMaxLabel, config.uploadLimits.pdfMaxBytes)}.`;
     }
     return "";
   }
 
   if (looksLikeVideoFile(file)) {
     if (!config.uploadLimits.enableVideoUploads) {
-      return "Video uploads are not enabled for this account.";
+      return "ارسال ویدیو برای این حساب فعال نیست.";
     }
     if (config.uploadLimits.videoMaxBytes > 0 && file.size > config.uploadLimits.videoMaxBytes) {
-      return `Video file is too large. Max ${uploadLimitLabel(config.uploadLimits.videoMaxLabel, config.uploadLimits.videoMaxBytes)}.`;
+      return `حجم فایل ویدیو بیشتر از حد مجاز است. حداکثر ${uploadLimitLabel(config.uploadLimits.videoMaxLabel, config.uploadLimits.videoMaxBytes)}.`;
     }
     return "";
   }
 
   if (!looksLikeImageFile(file)) {
-    return "The selected file type is not supported yet.";
+    return "این نوع فایل فعلاً پشتیبانی نمی‌شود.";
   }
 
   if (config.uploadLimits.imageMaxBytes > 0 && file.size > config.uploadLimits.imageMaxBytes) {
-    return `Image file is too large. Max ${uploadLimitLabel(config.uploadLimits.imageMaxLabel, config.uploadLimits.imageMaxBytes)}.`;
+    return `حجم فایل تصویر بیشتر از حد مجاز است. حداکثر ${uploadLimitLabel(config.uploadLimits.imageMaxLabel, config.uploadLimits.imageMaxBytes)}.`;
   }
 
   return "";
@@ -577,7 +577,7 @@ function attachmentUploadTimeoutMs(file: File | null) {
 
 function uploadActivityLabel(file: File | null, isOptimizingImage: boolean, uploadProgress: number) {
   if (isOptimizingImage) {
-    return "Optimizing image before upload...";
+    return "در حال بهینه‌سازی تصویر پیش از ارسال...";
   }
 
   if (!file || uploadProgress <= 0) {
@@ -587,12 +587,12 @@ function uploadActivityLabel(file: File | null, isOptimizingImage: boolean, uplo
   const attachmentLabel = attachmentKind(file) === "pdf"
     ? "PDF"
     : attachmentKind(file) === "audio"
-      ? "audio"
+      ? "فایل صوتی"
       : attachmentKind(file) === "video"
-        ? "video"
-        : "image";
+        ? "ویدیو"
+        : "تصویر";
 
-  return `Uploading ${attachmentLabel}... ${Math.max(1, Math.min(100, Math.round(uploadProgress)))}%`;
+  return `در حال ارسال ${attachmentLabel}... ${Math.max(1, Math.min(100, Math.round(uploadProgress)))}٪`;
 }
 
 function formatVoiceDuration(durationMs: number) {
@@ -659,7 +659,7 @@ function canvasToBlob(canvas: HTMLCanvasElement, mimeType: string, quality?: num
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((blob) => {
       if (!blob) {
-        reject(new Error("Image compression failed."));
+        reject(new Error("فشرده‌سازی تصویر انجام نشد."));
         return;
       }
 
@@ -671,11 +671,11 @@ function canvasToBlob(canvas: HTMLCanvasElement, mimeType: string, quality?: num
 function loadImageElementFromFile(file: File) {
   return new Promise<HTMLImageElement>((resolve, reject) => {
     const fileReader = new FileReader();
-    fileReader.onerror = () => reject(new Error("Image preview could not be prepared."));
+    fileReader.onerror = () => reject(new Error("پیش‌نمایش تصویر آماده نشد."));
     fileReader.onload = () => {
       const image = new Image();
       image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error("Image preview could not be prepared."));
+      image.onerror = () => reject(new Error("پیش‌نمایش تصویر آماده نشد."));
       image.src = typeof fileReader.result === "string" ? fileReader.result : "";
     };
     fileReader.readAsDataURL(file);
@@ -784,7 +784,7 @@ function callMediaModeLabel(call: PhpCurrentCall | null) {
     return "";
   }
 
-  return call.media_mode === "voice_relay" ? "Voice" : "Video";
+  return call.media_mode === "voice_relay" ? "صوتی" : "تصویری";
 }
 
 function currentCallStatusText(call: PhpCurrentCall | null, myEmail: string) {
@@ -796,22 +796,22 @@ function currentCallStatusText(call: PhpCurrentCall | null, myEmail: string) {
   const mediaLabel = callMediaModeLabel(call);
 
   if (call.status === "ringing") {
-    return isInitiator ? `${mediaLabel} call is ringing...` : `Incoming ${mediaLabel.toLowerCase()} call...`;
+    return isInitiator ? `تماس ${mediaLabel} در حال زنگ خوردن است...` : `تماس ${mediaLabel} ورودی...`;
   }
 
   if (call.status === "active") {
-    return `${mediaLabel} call is active.`;
+    return `تماس ${mediaLabel} فعال است.`;
   }
 
   if (call.status === "declined") {
-    return `${mediaLabel} call was declined.`;
+    return `تماس ${mediaLabel} رد شد.`;
   }
 
   if (call.end_reason === "missed") {
-    return `Missed ${mediaLabel.toLowerCase()} call.`;
+    return `تماس ${mediaLabel} از دست رفت.`;
   }
 
-  return `${mediaLabel} call ended.`;
+  return `تماس ${mediaLabel} پایان یافت.`;
 }
 
 function callSupportsRequiredFeatures() {
@@ -834,16 +834,16 @@ function videoCallSupportsRequiredFeatures() {
 
 function mapVideoCaptureError(error: unknown, fallbackMessage: string) {
   if (error instanceof DOMException && (error.name === "NotAllowedError" || error.name === "PermissionDeniedError")) {
-    return "Camera or microphone permission was denied.";
+    return "مجوز دوربین یا میکروفون داده نشد.";
   }
   if (error instanceof DOMException && error.name === "NotFoundError") {
-    return "No camera or microphone was found.";
+    return "دوربین یا میکروفونی پیدا نشد.";
   }
   if (error instanceof DOMException && error.name === "NotReadableError") {
-    return "The camera or microphone is busy or unavailable.";
+    return "دوربین یا میکروفون در دسترس نیست یا توسط برنامه دیگری استفاده می‌شود.";
   }
   if (error instanceof DOMException && error.name === "OverconstrainedError") {
-    return "The selected camera settings are not supported.";
+    return "تنظیمات انتخاب‌شده دوربین پشتیبانی نمی‌شود.";
   }
   if (error instanceof Error && error.message.trim() !== "") {
     return error.message;
@@ -896,7 +896,7 @@ function createCallVideoMediaRecorder(stream: MediaStream) {
     }
   }
 
-  throw (lastError instanceof Error ? lastError : new Error("MediaRecorder is unavailable for video relay."));
+  throw (lastError instanceof Error ? lastError : new Error("MediaRecorder برای رله ویدیویی در دسترس نیست."));
 }
 
 function callVideoFileExtension(mimeType: string) {
@@ -919,37 +919,37 @@ function currentCallActionLabel(call: PhpCurrentCall | null, myEmail: string) {
   if (call.status === "ringing") {
     if (call.media_mode !== "voice_relay") {
       if (call.media_mode === "video_relay") {
-        return isIncoming ? "Answering will start the camera and microphone in relay mode." : "Waiting for the other person to answer the video relay call.";
+        return isIncoming ? "با پاسخ دادن، دوربین و میکروفون در حالت رله فعال می‌شود." : "در انتظار پاسخ طرف مقابل برای تماس تصویری رله.";
       }
-      return "Video call signaling is visible here, but direct WebRTC video still stays on the PHP page.";
+      return "سیگنال تماس تصویری اینجا دیده می‌شود، اما تماس مستقیم WebRTC هنوز در صفحه PHP است.";
     }
-    return isIncoming ? "Your answer will join the live PHP voice relay." : "Waiting for the other person to answer.";
+    return isIncoming ? "با پاسخ دادن به رله صوتی زنده PHP متصل می‌شوید." : "در انتظار پاسخ طرف مقابل.";
   }
 
   if (call.status === "active" && call.media_mode === "voice_relay") {
-    return "Talk mode records short voice segments and relays them through the existing PHP call endpoints.";
+    return "حالت صحبت، صدا را در قطعه‌های کوتاه ضبط می‌کند و از مسیر تماس PHP ارسال می‌کند.";
   }
 
   if (call.status === "active" && call.media_mode === "video_relay") {
-    return "Camera and microphone are being relayed through the existing PHP video-call endpoints as short clips.";
+    return "دوربین و میکروفون به‌صورت قطعه‌های کوتاه از مسیر تماس تصویری PHP ارسال می‌شوند.";
   }
 
-  return "Current call state is coming from the live PHP chat thread.";
+  return "وضعیت فعلی تماس از گفت‌وگوی زنده PHP خوانده می‌شود.";
 }
 
 function mapCallErrorMessage(errorMessage: string, fallbackMessage: string) {
   const normalizedErrorMessage = errorMessage.trim().toUpperCase();
   if (normalizedErrorMessage === "BUSY") {
-    return "A call is already in progress for this chat.";
+    return "برای این گفت‌وگو در حال حاضر تماس دیگری فعال است.";
   }
   if (normalizedErrorMessage === "STATE") {
-    return "The call state changed before the action completed.";
+    return "وضعیت تماس قبل از تکمیل عملیات تغییر کرد.";
   }
   if (normalizedErrorMessage === "CALL") {
-    return "That call session is no longer available.";
+    return "این نشست تماس دیگر در دسترس نیست.";
   }
   if (normalizedErrorMessage === "CHAT") {
-    return "This chat is no longer available for calling.";
+    return "این گفت‌وگو دیگر برای تماس در دسترس نیست.";
   }
   if (normalizedErrorMessage === "REQUEST" || normalizedErrorMessage === "DENIED") {
     return fallbackMessage;
@@ -1004,17 +1004,17 @@ function buildReplyTargetMessage(message: ChatMessage): ReplyTargetMessage {
 
 function replyAuthorLabel(config: MigrationRuntimeConfig, message: ReplyTargetMessage | null) {
   if (!message) {
-    return "Message";
+    return "پیام";
   }
 
   return message.from.trim().toLowerCase() === config.myEmail.trim().toLowerCase()
-    ? "You"
+    ? "شما"
     : getDisplayName(config, message.from);
 }
 
 function buildReplyPreviewText(message: ReplyTargetMessage | null) {
   if (!message) {
-    return "Original message is not available.";
+    return "پیام اصلی در دسترس نیست.";
   }
 
   const messageText = message.text.trim();
@@ -1024,32 +1024,32 @@ function buildReplyPreviewText(message: ReplyTargetMessage | null) {
 
   const parts: string[] = [];
   if (message.imageUrl) {
-    parts.push("Image");
+    parts.push("تصویر");
   } else if (message.imageExpired) {
-    parts.push("Expired image");
+    parts.push("تصویر منقضی‌شده");
   }
   if (message.videoUrl) {
-    parts.push("Video");
+    parts.push("ویدیو");
   } else if (message.videoExpired) {
-    parts.push("Expired video");
+    parts.push("ویدیوی منقضی‌شده");
   }
   if (message.audioUrl) {
-    parts.push("Audio file");
+    parts.push("فایل صوتی");
   } else if (message.audioExpired) {
-    parts.push("Expired audio file");
+    parts.push("فایل صوتی منقضی‌شده");
   }
   if (message.pdfUrl) {
     parts.push("PDF");
   } else if (message.pdfExpired) {
-    parts.push("Expired PDF");
+    parts.push("PDF منقضی‌شده");
   }
   if (message.voiceUrl) {
-    parts.push("Voice message");
+    parts.push("پیام صوتی");
   } else if (message.voiceExpired) {
-    parts.push("Expired voice message");
+    parts.push("پیام صوتی منقضی‌شده");
   }
 
-  return parts.length > 0 ? parts.join(" and ") : "Message is not available.";
+  return parts.length > 0 ? parts.join(" و ") : "پیام در دسترس نیست.";
 }
 
 async function decryptChatRows(rows: PhpChatMessageRow[], myEmail: string): Promise<ChatMessage[]> {
@@ -1059,9 +1059,9 @@ async function decryptChatRows(rows: PhpChatMessageRow[], myEmail: string): Prom
 
       if (!text && normalizeString(row.version) && normalizeString(row.ciphertext) && normalizeString(row.iv)) {
         try {
-          text = window.ChatCrypto ? await window.ChatCrypto.decryptMessage(row) : "Message decryption is unavailable.";
+          text = window.ChatCrypto ? await window.ChatCrypto.decryptMessage(row) : "رمزگشایی پیام در دسترس نیست.";
         } catch {
-          text = "Message could not be decrypted.";
+          text = "پیام رمزگشایی نشد.";
         }
       }
 
@@ -1142,7 +1142,7 @@ function ThreadBadge({ thread }: { thread: RecentThreadItem }) {
 
   if (thread.hasUnseenReaction) {
     return (
-      <span className="reaction-badge" aria-label="New reaction">
+      <span className="reaction-badge" aria-label="واکنش جدید">
         ❤
       </span>
     );
@@ -1205,7 +1205,7 @@ function RecentThreadsSection({
       <section className="migrationThreadsSection">
         <div className="migrationInlineLoader" aria-live="polite">
           <div className="app-page-loader-spinner" aria-hidden="true"></div>
-          <div className="app-page-loader-text">Loading recent chats...</div>
+          <div className="app-page-loader-text">در حال بارگذاری گفتگوهای اخیر...</div>
         </div>
       </section>
     );
@@ -1215,7 +1215,7 @@ function RecentThreadsSection({
     return (
       <section className="migrationThreadsSection">
         <div className="migrationStateCard migrationStateCardError">
-          <h2 className="migrationStateTitle">Recent chats could not load</h2>
+          <h2 className="migrationStateTitle">بارگذاری گفتگوهای اخیر انجام نشد</h2>
           <p className="migrationStateCopy">{errorMessage}</p>
         </div>
       </section>
@@ -1226,8 +1226,8 @@ function RecentThreadsSection({
     return (
       <section className="migrationThreadsSection">
         <div className="migrationStateCard">
-          <h2 className="migrationStateTitle">No recent chats returned yet</h2>
-          <p className="migrationStateCopy">Your recent chats will appear here as soon as the live thread list returns data.</p>
+          <h2 className="migrationStateTitle">هنوز گفت‌وگوی اخیری وجود ندارد</h2>
+          <p className="migrationStateCopy">به محض اینکه فهرست زنده گفتگوها داده برگرداند، گفتگوهای اخیر اینجا نمایش داده می‌شوند.</p>
         </div>
       </section>
     );
@@ -1237,7 +1237,7 @@ function RecentThreadsSection({
     <section className="migrationThreadsSection">
       <div className="migrationThreadsHeader">
         <b className="recent-chats">گفتگوهای اخیر شما:</b>
-        <p className="migrationThreadsHint">Live thread list backed by the current PHP endpoint.</p>
+        <p className="migrationThreadsHint">این فهرست مستقیماً از مسیر فعلی PHP خوانده می‌شود.</p>
       </div>
       <ul className="user-list migrationRecentThreadsList">
         {threads.map((thread) => (
@@ -1325,7 +1325,7 @@ function MessageAttachments({
       ) : null}
       {message.pdfUrl ? (
         <a className="migrationFileLink" href={message.pdfUrl} target="_blank" rel="noreferrer">
-          {message.pdfDownloadName || "PDF attachment"}
+          {message.pdfDownloadName || "فایل PDF"}
         </a>
       ) : null}
     </>
@@ -1379,13 +1379,13 @@ function ChatPreviewTopBar({
   return (
     <div className="top-bar chat-top-bar migrationChatTopBar">
       <a href={config.reactRecentPreviewUrl || "home"} className="chat-top-link migrationChatBackLink">
-        &#8592; Back to chats
+        &#8592; بازگشت
       </a>
       <div className="migrationChatHeaderRow">
         <div className="migrationChatHeaderActions migrationChatHeaderActionsStart">
           {config.threadType === "direct" ? (
             <PreviewActionButton
-              label={hasLiveCall ? "Voice call is already active" : "Start voice call"}
+              label={hasLiveCall ? "تماس صوتی هم‌اکنون فعال است" : "شروع تماس صوتی"}
               icon="📞"
               disabled={isCallActionBusy || hasLiveCall}
               onClick={onStartVoiceCall}
@@ -1393,7 +1393,7 @@ function ChatPreviewTopBar({
           ) : null}
           {config.threadType === "direct" ? (
             <PreviewActionButton
-              label={hasLiveCall ? "Video call is already active" : "Start video call"}
+              label={hasLiveCall ? "تماس تصویری هم‌اکنون فعال است" : "شروع تماس تصویری"}
               icon="📹"
               disabled={isCallActionBusy || hasLiveCall}
               onClick={onStartVideoCall}
@@ -1412,22 +1412,22 @@ function ChatPreviewTopBar({
           </span>
           <div className="migrationChatHeaderText">
             <span className="chat-top-title">{config.threadTitle}</span>
-            <span className="migrationChatHeaderSubtitle">{config.threadSubtitle || "Live chat"}</span>
+            <span className="migrationChatHeaderSubtitle">{config.threadSubtitle || "گفت‌وگوی زنده"}</span>
             <span className="chat-top-status" id="crypto-status">
-              Preparing encryption...
+              در حال آماده‌سازی رمزنگاری...
             </span>
           </div>
         </div>
         <div className="migrationChatHeaderActions migrationChatHeaderActionsEnd">
           <PreviewActionButton
-            label={isChatActionsOpen ? "Close chat actions" : "Open chat actions"}
+            label={isChatActionsOpen ? "بستن ابزارهای گفتگو" : "باز کردن ابزارهای گفتگو"}
             icon="⋯"
             onClick={onToggleChatActions}
           />
         </div>
       </div>
       <div className="migrationPreviewBanner" role="note">
-        This React chat now uses the live PHP chat flow for messaging, attachments, replies, reactions, edits, deletes, read-state updates, and direct-call voice/video relay controls.
+        این نسخه آزمایشی ری‌اکت فعلاً برای پیام‌ها، فایل‌ها، پاسخ، واکنش، ویرایش، حذف، وضعیت خوانده‌شدن و کنترل تماس‌ها از همان مسیر زنده PHP استفاده می‌کند.
       </div>
     </div>
   );
@@ -1458,17 +1458,17 @@ function ChatPreviewVideoStage({
     return null;
   }
 
-  let remotePlaceholder = "Waiting for the other person’s video...";
+  let remotePlaceholder = "در انتظار ویدیوی طرف مقابل...";
   if (call.status === "ringing") {
-    remotePlaceholder = "Video relay call is ringing...";
+    remotePlaceholder = "تماس تصویری رله در حال زنگ خوردن است...";
   } else if (call.status === "declined") {
-    remotePlaceholder = "Video call was declined.";
+    remotePlaceholder = "تماس تصویری رد شد.";
   } else if (call.status === "ended") {
-    remotePlaceholder = call.end_reason === "missed" ? "Missed video call." : "Video call ended.";
+    remotePlaceholder = call.end_reason === "missed" ? "تماس تصویری از دست رفت." : "تماس تصویری پایان یافت.";
   }
 
   return (
-    <section className="migrationVideoStageCard" aria-label="Live video relay preview">
+    <section className="migrationVideoStageCard" aria-label="پیش‌نمایش رله زنده ویدیو">
       <div className="migrationVideoStage">
         <video
           ref={remoteVideoRef}
@@ -1482,7 +1482,7 @@ function ChatPreviewVideoStage({
         <div className="migrationVideoStagePlaceholder">
           <div className="migrationVideoStagePlaceholderTitle">{remotePlaceholder}</div>
           <div className="migrationVideoStagePlaceholderText">
-            {callLiveStatus || "Short video clips are exchanged through the live PHP relay endpoints."}
+            {callLiveStatus || "قطعه‌های کوتاه ویدیو از مسیر زنده PHP جابه‌جا می‌شوند."}
           </div>
         </div>
         <video
@@ -1494,10 +1494,10 @@ function ChatPreviewVideoStage({
         />
       </div>
       <div className="migrationVideoStageMeta">
-        <span className="migrationVideoStageNote">Relay mode keeps the React chat aligned with the existing PHP video-call flow.</span>
+        <span className="migrationVideoStageNote">حالت رله باعث می‌شود نسخه آزمایشی ری‌اکت با جریان فعلی تماس تصویری PHP هماهنگ بماند.</span>
         {call.status === "active" ? (
           <span className="migrationVideoStageSignal">
-            {isRecordingCallVideo ? "Capturing camera..." : isSendingCallVideo ? "Sending latest clip..." : "Live relay is active."}
+            {isRecordingCallVideo ? "در حال ضبط دوربین..." : isSendingCallVideo ? "در حال ارسال آخرین قطعه..." : "رله زنده فعال است."}
           </span>
         ) : null}
       </div>
@@ -1526,9 +1526,9 @@ function ChatPreviewActionsPanel({
         onClick={onClose}
       />
       <div className={`migrationChatActionsPanel${isOpen ? " is-open" : ""}`} hidden={!isOpen}>
-        <div className="migrationChatActionsTitle">Chat actions</div>
+        <div className="migrationChatActionsTitle">ابزارهای گفتگو</div>
         <div className="migrationChatActionsCopy">
-          These actions run on the live PHP chat state. Clearing only affects your own chat visibility.
+          این عملیات روی وضعیت زنده گفت‌وگوی PHP اجرا می‌شود. پاک‌سازی فقط روی نمایش همین حساب اثر می‌گذارد.
         </div>
         <div className="migrationChatActionsButtons">
           {legacyChatUrl ? (
@@ -1536,7 +1536,7 @@ function ChatPreviewActionsPanel({
               className="migrationChatActionsButton"
               href={legacyChatUrl}
             >
-              Open legacy tools
+              باز کردن ابزارهای نسخه فعلی
             </a>
           ) : null}
           <button
@@ -1545,7 +1545,7 @@ function ChatPreviewActionsPanel({
             onClick={onClearChat}
             disabled={isClearingChat}
           >
-            {isClearingChat ? "Clearing..." : "Clear chat for me"}
+            {isClearingChat ? "در حال پاک‌سازی..." : "پاک کردن گفتگو برای من"}
           </button>
           <button
             type="button"
@@ -1553,7 +1553,7 @@ function ChatPreviewActionsPanel({
             onClick={onClose}
             disabled={isClearingChat}
           >
-            Close
+            بستن
           </button>
         </div>
       </div>
@@ -1606,7 +1606,7 @@ function ChatPreviewCallBanner({
             onClick={onAnswerCall}
             disabled={isCallActionBusy}
           >
-            Answer
+            پاسخ
           </button>
         ) : null}
         {call.status === "ringing" && isIncoming && isVoiceRelayCall ? (
@@ -1616,7 +1616,7 @@ function ChatPreviewCallBanner({
             onClick={onDeclineCall}
             disabled={isCallActionBusy}
           >
-            Decline
+            رد تماس
           </button>
         ) : null}
         {call.status === "ringing" && isIncoming && call.media_mode === "video_relay" ? (
@@ -1626,7 +1626,7 @@ function ChatPreviewCallBanner({
             onClick={onAnswerVideoCall}
             disabled={isCallActionBusy}
           >
-            Answer video
+            پاسخ به تماس تصویری
           </button>
         ) : null}
         {call.status === "ringing" && isIncoming && call.media_mode === "video_relay" ? (
@@ -1636,7 +1636,7 @@ function ChatPreviewCallBanner({
             onClick={onDeclineCall}
             disabled={isCallActionBusy}
           >
-            Decline
+            رد تماس
           </button>
         ) : null}
         {call.status === "ringing" && !isIncoming ? (
@@ -1646,7 +1646,7 @@ function ChatPreviewCallBanner({
             onClick={onEndCall}
             disabled={isCallActionBusy}
           >
-            Cancel
+            لغو
           </button>
         ) : null}
         {isActiveVoiceCall ? (
@@ -1656,7 +1656,7 @@ function ChatPreviewCallBanner({
             onClick={onToggleTalkCapture}
             disabled={isCallActionBusy}
           >
-            {isRecordingCallAudio ? "Stop talking" : isSendingCallAudio ? "Sending..." : "Talk"}
+            {isRecordingCallAudio ? "توقف صحبت" : isSendingCallAudio ? "در حال ارسال..." : "صحبت"}
           </button>
         ) : null}
         {call.status === "active" ? (
@@ -1666,7 +1666,7 @@ function ChatPreviewCallBanner({
             onClick={onEndCall}
             disabled={isCallActionBusy}
           >
-            End call
+            پایان تماس
           </button>
         ) : null}
       </div>
@@ -1753,14 +1753,14 @@ function ChatPreviewMessage({
             onClick={() => onToggleReactionPicker(message.id)}
             disabled={reactingMessageId === message.id}
           >
-            React
+            واکنش
           </button>
           <button type="button" className="migrationReplyButton" onClick={() => onReplyMessage(message)}>
-            Reply
+            پاسخ
           </button>
           {message.canEdit ? (
             <button type="button" className="migrationReplyButton" onClick={() => onEditMessage(message)}>
-              Edit
+              ویرایش
             </button>
           ) : null}
           {message.canDelete ? (
@@ -1770,13 +1770,13 @@ function ChatPreviewMessage({
               onClick={() => onDeleteMessage(message)}
               disabled={deletingMessageId === message.id}
             >
-              {deletingMessageId === message.id ? "Deleting..." : "Delete"}
+              {deletingMessageId === message.id ? "در حال حذف..." : "حذف"}
             </button>
           ) : null}
           <span className="chat-message-time">{formatMessageTime(message.time)}</span>
           {isMine ? (
             <span className={`migrationSeenState${message.seenByPeer ? " is-seen" : ""}`}>
-              {message.seenByPeer ? "Seen" : "Sent"}
+              {message.seenByPeer ? "دیده شد" : "ارسال شد"}
             </span>
           ) : null}
         </div>
@@ -1873,7 +1873,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       try {
         if (isInitialLoad) {
           if (!window.ChatCrypto || typeof window.ChatCrypto.ensureCurrentUserReady !== "function") {
-            throw new Error("ChatCrypto is not available on this page.");
+            throw new Error("ماژول رمزنگاری گفتگو در این صفحه در دسترس نیست.");
           }
 
           if (!window.ChatCrypto.supportsRequiredCrypto()) {
@@ -1881,7 +1881,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
           }
 
           await window.ChatCrypto.ensureCurrentUserReady();
-          window.ChatCrypto.setStatus("Conversation encryption is ready.", false);
+          window.ChatCrypto.setStatus("رمزنگاری گفتگو آماده است.", false);
         }
 
         const payload = await fetchPhpChatMessages(buildChatFetchUrl(config, isInitialLoad ? 0 : lastCursorTimeRef.current), {
@@ -1927,7 +1927,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
           return;
         }
 
-        const nextMessage = error instanceof Error ? error.message : "Chat could not load.";
+        const nextMessage = error instanceof Error ? error.message : "بارگذاری گفتگو انجام نشد.";
         setErrorMessage(nextMessage);
         setIsLoading(false);
         if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
@@ -2151,11 +2151,11 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     }
 
     isCallChunkPlayingRef.current = true;
-    setCallLiveStatus("Playing the other person's voice...");
+    setCallLiveStatus("در حال پخش صدای طرف مقابل...");
     callRemoteAudioRef.current.src = nextChunk.streamUrl;
     callRemoteAudioRef.current.play().catch(() => {
       isCallChunkPlayingRef.current = false;
-      setCallLiveStatus("Auto-play was blocked for the incoming call audio.");
+      setCallLiveStatus("پخش خودکار صدای تماس ورودی مسدود شد.");
       playNextCallChunk();
     });
   }
@@ -2172,12 +2172,12 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     }
 
     isCallVideoChunkPlayingRef.current = true;
-    setCallLiveStatus("Playing the other person's video...");
+    setCallLiveStatus("در حال پخش ویدیوی طرف مقابل...");
     callRemoteVideoRef.current.srcObject = null;
     callRemoteVideoRef.current.src = nextChunk.streamUrl;
     void callRemoteVideoRef.current.play().catch(() => {
       isCallVideoChunkPlayingRef.current = false;
-      setCallLiveStatus("Auto-play was blocked for the incoming call video.");
+      setCallLiveStatus("پخش خودکار ویدیوی تماس ورودی مسدود شد.");
       playNextCallVideoChunk();
     });
   }
@@ -2222,7 +2222,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       playNextCallChunk();
       scheduleCallAudioPoll(450);
     } catch {
-      setCallLiveStatus("Incoming call audio could not be fetched. Retrying...");
+      setCallLiveStatus("دریافت صدای تماس ورودی انجام نشد. تلاش دوباره...");
       scheduleCallAudioPoll(1200);
     } finally {
       callAudioPollInFlightRef.current = false;
@@ -2269,7 +2269,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       playNextCallVideoChunk();
       scheduleCallVideoPoll(450);
     } catch {
-      setCallLiveStatus("Incoming call video could not be fetched. Retrying...");
+      setCallLiveStatus("دریافت ویدیوی تماس ورودی انجام نشد. تلاش دوباره...");
       scheduleCallVideoPoll(1200);
     } finally {
       callVideoPollInFlightRef.current = false;
@@ -2286,7 +2286,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     }
 
     if (config.uploadLimits.callAudioMaxBytes > 0 && blob.size > config.uploadLimits.callAudioMaxBytes) {
-      throw new Error("Call audio is larger than the current PHP limit.");
+      throw new Error("حجم صدای تماس از محدودیت فعلی PHP بیشتر است.");
     }
 
     const mimeType = blob.type || "audio/webm";
@@ -2303,12 +2303,12 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     body.set("voice_duration_ms", String(durationMs));
 
     setIsSendingCallAudio(true);
-    setCallLiveStatus("Sending your live call audio...");
+    setCallLiveStatus("در حال ارسال صدای زنده شما...");
 
     try {
-      await submitPhpCallAction(buildChatSendUrl(config), body, "Call audio could not be sent.");
+      await submitPhpCallAction(buildChatSendUrl(config), body, "ارسال صدای تماس انجام نشد.");
       if (!isRecordingCallAudio) {
-        setCallLiveStatus("Latest call audio sent. Waiting for the other person...");
+        setCallLiveStatus("آخرین قطعه صدای تماس ارسال شد. در انتظار طرف مقابل...");
       }
     } finally {
       setIsSendingCallAudio(false);
@@ -2330,7 +2330,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     }
 
     if (config.uploadLimits.callVideoMaxBytes > 0 && blob.size > config.uploadLimits.callVideoMaxBytes) {
-      throw new Error("Call video is larger than the current PHP limit.");
+      throw new Error("حجم ویدیوی تماس از محدودیت فعلی PHP بیشتر است.");
     }
 
     const mimeType = blob.type || "video/webm";
@@ -2347,12 +2347,12 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     body.set("video_duration_ms", String(durationMs));
 
     setIsSendingCallVideo(true);
-    setCallLiveStatus("Sending your live video...");
+    setCallLiveStatus("در حال ارسال ویدیوی زنده شما...");
 
     try {
-      await submitPhpCallAction(buildChatSendUrl(config), body, "Call video could not be sent.");
+      await submitPhpCallAction(buildChatSendUrl(config), body, "ارسال ویدیوی تماس انجام نشد.");
       if (!isRecordingCallVideo) {
-        setCallLiveStatus("Latest video clip sent. Waiting for the other person...");
+        setCallLiveStatus("آخرین قطعه ویدیو ارسال شد. در انتظار طرف مقابل...");
       }
     } finally {
       setIsSendingCallVideo(false);
@@ -2412,7 +2412,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     });
 
     void drainCallAudioChunkQueue().catch((error) => {
-      const nextMessage = error instanceof Error ? error.message : "Call audio could not be sent.";
+      const nextMessage = error instanceof Error ? error.message : "ارسال صدای تماس انجام نشد.";
       setCallLiveStatus(nextMessage);
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
         window.ChatCrypto.setStatus(nextMessage, true);
@@ -2435,7 +2435,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     });
 
     void drainCallVideoChunkQueue().catch((error) => {
-      const nextMessage = error instanceof Error ? error.message : "Call video could not be sent.";
+      const nextMessage = error instanceof Error ? error.message : "ارسال ویدیوی تماس انجام نشد.";
       setCallLiveStatus(nextMessage);
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
         window.ChatCrypto.setStatus(nextMessage, true);
@@ -2475,7 +2475,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
 
       setIsRecordingCallAudio(false);
       if (!isSendingCallAudio) {
-        setCallLiveStatus("Waiting for the other person...");
+        setCallLiveStatus("در انتظار طرف مقابل...");
       }
     }, { once: true });
 
@@ -2520,7 +2520,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       if (currentCall && currentCall.status === "active" && currentCall.media_mode === "video_relay") {
         void startCallVideoSegment(stream).catch((error) => {
           setIsRecordingCallVideo(false);
-          const nextMessage = error instanceof Error ? error.message : "Live video capture could not continue.";
+          const nextMessage = error instanceof Error ? error.message : "ادامه ضبط ویدیوی زنده انجام نشد.";
           setCallLiveStatus(nextMessage);
         });
         return;
@@ -2528,7 +2528,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
 
       setIsRecordingCallVideo(false);
       void drainCallVideoChunkQueue().catch((error) => {
-        const nextMessage = error instanceof Error ? error.message : "Call video could not be sent.";
+        const nextMessage = error instanceof Error ? error.message : "ارسال ویدیوی تماس انجام نشد.";
         setCallLiveStatus(nextMessage);
       });
     }, { once: true });
@@ -2559,7 +2559,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     }
 
     if (!videoCallSupportsRequiredFeatures()) {
-      throw new Error("This browser does not support live video relay.");
+      throw new Error("این مرورگر از رله زنده ویدیو پشتیبانی نمی‌کند.");
     }
 
     const stream = await ensureCallLocalVideoStream();
@@ -2567,7 +2567,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       return;
     }
 
-    setCallLiveStatus("Syncing live video...");
+    setCallLiveStatus("در حال همگام‌سازی ویدیوی زنده...");
     await startCallVideoSegment(stream);
   }
 
@@ -2577,7 +2577,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     }
 
     if (!callSupportsRequiredFeatures()) {
-      const nextMessage = "This browser does not support live voice relay.";
+      const nextMessage = "این مرورگر از رله زنده صدا پشتیبانی نمی‌کند.";
       setCallLiveStatus(nextMessage);
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
         window.ChatCrypto.setStatus(nextMessage, true);
@@ -2592,7 +2592,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       }
 
       setIsRecordingCallAudio(true);
-      setCallLiveStatus("Talking live...");
+      setCallLiveStatus("در حال صحبت زنده...");
       await startCallAudioSegment(stream);
       stopCallTalkTimer();
       callTalkTimerRef.current = window.setTimeout(() => {
@@ -2602,7 +2602,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     } catch {
       callTalkPressActiveRef.current = false;
       setIsRecordingCallAudio(false);
-      setCallLiveStatus("Call microphone capture could not start.");
+      setCallLiveStatus("شروع ضبط میکروفون تماس انجام نشد.");
     }
   }
 
@@ -2674,7 +2674,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         currentCallAudioSessionIdRef.current = currentCall.session_id;
       }
       if (!isRecordingCallAudio && !isSendingCallAudio) {
-        setCallLiveStatus("Waiting for the other person...");
+        setCallLiveStatus("در انتظار طرف مقابل...");
       }
       scheduleCallAudioPoll(250);
       return;
@@ -2686,11 +2686,11 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         currentCallVideoSessionIdRef.current = currentCall.session_id;
       }
       if (!isRecordingCallVideo && !isSendingCallVideo) {
-        setCallLiveStatus("Waiting for the other person's video...");
+        setCallLiveStatus("در انتظار ویدیوی طرف مقابل...");
       }
       scheduleCallVideoPoll(250);
       void startCallVideoCapture().catch((error) => {
-        const nextMessage = mapVideoCaptureError(error, "Video relay capture could not start.");
+        const nextMessage = mapVideoCaptureError(error, "شروع ضبط رله ویدیو انجام نشد.");
         setCallLiveStatus(nextMessage);
         if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
           window.ChatCrypto.setStatus(nextMessage, true);
@@ -2846,7 +2846,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     setReplyingToMessage(buildReplyTargetMessage(message));
     setComposerError("");
     if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
-      window.ChatCrypto.setStatus("Reply is ready to send.", false);
+      window.ChatCrypto.setStatus("پاسخ آماده ارسال است.", false);
     }
     focusComposer();
   }
@@ -2860,7 +2860,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     setEditingMessageId(message.id);
     setComposerText(message.text);
     if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
-      window.ChatCrypto.setStatus("Message is ready to edit.", false);
+      window.ChatCrypto.setStatus("پیام برای ویرایش آماده است.", false);
     }
     focusComposer();
   }
@@ -2896,7 +2896,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       setReactionPickerMessageId("");
       closeStickerPicker();
     } catch (error) {
-      const nextMessage = error instanceof Error ? error.message : "Message delete failed.";
+      const nextMessage = error instanceof Error ? error.message : "حذف پیام انجام نشد.";
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
         window.ChatCrypto.setStatus(nextMessage, true);
       }
@@ -2933,7 +2933,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       setReactionPickerMessageId("");
       closeStickerPicker();
     } catch (error) {
-      const nextMessage = error instanceof Error ? error.message : "Reaction could not be saved.";
+      const nextMessage = error instanceof Error ? error.message : "ذخیره واکنش انجام نشد.";
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
         window.ChatCrypto.setStatus(nextMessage, true);
       }
@@ -2976,7 +2976,8 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       markedVoicePlaybackIdsRef.current.delete(message.id);
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
         window.ChatCrypto.setStatus(
-          error instanceof Error ? error.message : "Voice playback acknowledgement failed.",
+          error instanceof Error ? error.message : "ثبت پخش پیام صوتی انجام نشد.",
+          
           true
         );
       }
@@ -2996,7 +2997,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     }
 
     if (!callSupportsRequiredFeatures()) {
-      const nextMessage = "This browser does not support the PHP voice relay call flow.";
+      const nextMessage = "این مرورگر از جریان تماس صوتی رله PHP پشتیبانی نمی‌کند.";
       setCallLiveStatus(nextMessage);
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
         window.ChatCrypto.setStatus(nextMessage, true);
@@ -3019,11 +3020,11 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         sdp: "relay-call"
       }));
 
-      setCurrentCall(await submitPhpCallAction(buildChatSendUrl(config), body, "Voice call could not be started."));
+      setCurrentCall(await submitPhpCallAction(buildChatSendUrl(config), body, "شروع تماس صوتی انجام نشد."));
     } catch (error) {
       const nextMessage = mapCallErrorMessage(
         error instanceof Error ? error.message : "",
-        "Voice call could not be started."
+        "شروع تماس صوتی انجام نشد."
       );
       setCallLiveStatus(nextMessage);
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
@@ -3047,7 +3048,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     }
 
     if (!videoCallSupportsRequiredFeatures()) {
-      const nextMessage = "This browser does not support the PHP video relay flow.";
+      const nextMessage = "این مرورگر از جریان رله تصویری PHP پشتیبانی نمی‌کند.";
       setCallLiveStatus(nextMessage);
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
         window.ChatCrypto.setStatus(nextMessage, true);
@@ -3071,10 +3072,10 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         sdp: "relay-video"
       }));
 
-      setCurrentCall(await submitPhpCallAction(buildChatSendUrl(config), body, "Video call could not be started."));
+      setCurrentCall(await submitPhpCallAction(buildChatSendUrl(config), body, "شروع تماس تصویری انجام نشد."));
     } catch (error) {
       resetCallPeerState();
-      const nextMessage = mapVideoCaptureError(error, "Video call could not be started.");
+      const nextMessage = mapVideoCaptureError(error, "شروع تماس تصویری انجام نشد.");
       setCallLiveStatus(nextMessage);
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
         window.ChatCrypto.setStatus(nextMessage, true);
@@ -3099,7 +3100,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     }
 
     if (!callSupportsRequiredFeatures()) {
-      const nextMessage = "This browser does not support the PHP voice relay call flow.";
+      const nextMessage = "این مرورگر از جریان تماس صوتی رله PHP پشتیبانی نمی‌کند.";
       setCallLiveStatus(nextMessage);
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
         window.ChatCrypto.setStatus(nextMessage, true);
@@ -3121,11 +3122,11 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         sdp: "relay-call"
       }));
 
-      setCurrentCall(await submitPhpCallAction(buildChatSendUrl(config), body, "Voice call could not be answered."));
+      setCurrentCall(await submitPhpCallAction(buildChatSendUrl(config), body, "پاسخ به تماس صوتی انجام نشد."));
     } catch (error) {
       const nextMessage = mapCallErrorMessage(
         error instanceof Error ? error.message : "",
-        "Voice call could not be answered."
+        "پاسخ به تماس صوتی انجام نشد."
       );
       setCallLiveStatus(nextMessage);
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
@@ -3151,7 +3152,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     }
 
     if (!videoCallSupportsRequiredFeatures()) {
-      const nextMessage = "This browser does not support the PHP video relay flow.";
+      const nextMessage = "این مرورگر از جریان رله تصویری PHP پشتیبانی نمی‌کند.";
       setCallLiveStatus(nextMessage);
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
         window.ChatCrypto.setStatus(nextMessage, true);
@@ -3173,10 +3174,10 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         sdp: "relay-video"
       }));
 
-      setCurrentCall(await submitPhpCallAction(buildChatSendUrl(config), body, "Video call could not be answered."));
+      setCurrentCall(await submitPhpCallAction(buildChatSendUrl(config), body, "پاسخ به تماس تصویری انجام نشد."));
     } catch (error) {
       resetCallPeerState();
-      const nextMessage = mapVideoCaptureError(error, "Video call could not be answered.");
+      const nextMessage = mapVideoCaptureError(error, "پاسخ به تماس تصویری انجام نشد.");
       setCallLiveStatus(nextMessage);
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
         window.ChatCrypto.setStatus(nextMessage, true);
@@ -3203,12 +3204,12 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       setCurrentCall(await submitPhpCallAction(
         buildChatSendUrl(config),
         body,
-        nextAction === "call_decline" ? "Voice call could not be declined." : "Voice call could not be ended."
+        nextAction === "call_decline" ? "رد تماس انجام نشد." : "پایان تماس انجام نشد."
       ));
     } catch (error) {
       const nextMessage = mapCallErrorMessage(
         error instanceof Error ? error.message : "",
-        nextAction === "call_decline" ? "Voice call could not be declined." : "Voice call could not be ended."
+        nextAction === "call_decline" ? "رد تماس انجام نشد." : "پایان تماس انجام نشد."
       );
       setCallLiveStatus(nextMessage);
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
@@ -3248,10 +3249,10 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       setReactionPickerMessageId("");
       closeStickerPicker();
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
-        window.ChatCrypto.setStatus("Chat was cleared for this account using the PHP action.", false);
+        window.ChatCrypto.setStatus("گفت‌وگو برای این حساب پاک شد.", false);
       }
     } catch (error) {
-      const nextMessage = error instanceof Error ? error.message : "Chat clear failed.";
+      const nextMessage = error instanceof Error ? error.message : "پاک‌سازی گفتگو انجام نشد.";
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
         window.ChatCrypto.setStatus(nextMessage, true);
       }
@@ -3323,7 +3324,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         setCurrentCall(payload.currentCall);
       }
     } catch (error) {
-      const nextMessage = error instanceof Error ? error.message : "Older messages could not be loaded.";
+      const nextMessage = error instanceof Error ? error.message : "بارگذاری پیام‌های قبلی انجام نشد.";
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
         window.ChatCrypto.setStatus(nextMessage, true);
       }
@@ -3352,7 +3353,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     setComposerError("");
 
     if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function" || typeof MediaRecorder === "undefined") {
-      const nextMessage = "This browser does not support voice recording.";
+      const nextMessage = "این مرورگر از ضبط پیام صوتی پشتیبانی نمی‌کند.";
       setComposerError(nextMessage);
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
         window.ChatCrypto.setStatus(nextMessage, true);
@@ -3361,7 +3362,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     }
 
     if (window.isSecureContext === false) {
-      const nextMessage = "Voice recording requires a secure HTTPS chat page.";
+      const nextMessage = "ضبط پیام صوتی فقط در صفحه امن HTTPS فعال است.";
       setComposerError(nextMessage);
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
         window.ChatCrypto.setStatus(nextMessage, true);
@@ -3409,19 +3410,19 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       }, 250);
 
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
-        window.ChatCrypto.setStatus("Recording voice message...", false);
+        window.ChatCrypto.setStatus("در حال ضبط پیام صوتی...", false);
       }
     } catch (error) {
       stopVoiceRecordingStream();
       resetVoiceRecordingState();
 
-      let nextMessage = "Voice recording could not start.";
+      let nextMessage = "شروع ضبط پیام صوتی انجام نشد.";
       if (error instanceof DOMException && error.name === "NotAllowedError") {
-        nextMessage = "Microphone permission was denied.";
+        nextMessage = "مجوز میکروفون داده نشد.";
       } else if (error instanceof DOMException && error.name === "NotFoundError") {
-        nextMessage = "No microphone was found.";
+        nextMessage = "میکروفونی پیدا نشد.";
       } else if (error instanceof DOMException && error.name === "NotReadableError") {
-        nextMessage = "The microphone is busy or unavailable.";
+        nextMessage = "میکروفون در دسترس نیست یا توسط برنامه دیگری استفاده می‌شود.";
       }
 
       setComposerError(nextMessage);
@@ -3462,7 +3463,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
 
       if (shouldDiscard) {
         if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
-          window.ChatCrypto.setStatus("Voice recording canceled.", false);
+          window.ChatCrypto.setStatus("ضبط پیام صوتی لغو شد.", false);
         }
         focusComposer();
         return;
@@ -3470,7 +3471,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
 
       const voiceBlob = new Blob(recordedChunks, { type: recordedMimeType });
       if (voiceBlob.size <= 0) {
-        const nextMessage = "Voice message was not recorded.";
+        const nextMessage = "پیام صوتی ضبط نشد.";
         setComposerError(nextMessage);
         if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
           window.ChatCrypto.setStatus(nextMessage, true);
@@ -3483,7 +3484,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       }
 
       if (config.uploadLimits.voiceMaxBytes > 0 && voiceBlob.size > config.uploadLimits.voiceMaxBytes) {
-        const nextMessage = `Voice message is too large. Max ${uploadLimitLabel("", config.uploadLimits.voiceMaxBytes)}.`;
+        const nextMessage = `حجم پیام صوتی بیشتر از حد مجاز است. حداکثر ${uploadLimitLabel("", config.uploadLimits.voiceMaxBytes)}.`;
         setComposerError(nextMessage);
         if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
           window.ChatCrypto.setStatus(nextMessage, true);
@@ -3540,10 +3541,10 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         setReactionPickerMessageId("");
         closeStickerPicker();
         if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
-          window.ChatCrypto.setStatus("Voice message sent using PHP compatibility mode.", false);
+          window.ChatCrypto.setStatus("پیام صوتی با مسیر فعلی PHP ارسال شد.", false);
         }
       } catch (error) {
-        const nextMessage = error instanceof Error ? error.message : "Voice message send failed.";
+        const nextMessage = error instanceof Error ? error.message : "ارسال پیام صوتی انجام نشد.";
         setComposerError(nextMessage);
         if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
           window.ChatCrypto.setStatus(nextMessage, true);
@@ -3570,7 +3571,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       setIsUploadingVoice(false);
       setUploadProgress(0);
       setIsSending(false);
-      const nextMessage = "Voice recording could not be finalized.";
+      const nextMessage = "نهایی‌سازی پیام صوتی انجام نشد.";
       setComposerError(nextMessage);
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
         window.ChatCrypto.setStatus(nextMessage, true);
@@ -3671,7 +3672,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     setUploadProgress(0);
     setSelectedAttachment(file);
     if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
-      window.ChatCrypto.setStatus("Attachment is ready to send.", false);
+      window.ChatCrypto.setStatus("فایل برای ارسال آماده است.", false);
     }
   }
 
@@ -3758,7 +3759,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       closeStickerPicker();
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
           window.ChatCrypto.setStatus(
-            sentSecurely ? "Message edited with end-to-end encryption." : "Message edited using PHP compatibility mode.",
+            sentSecurely ? "پیام با رمزنگاری سرتاسری ویرایش شد." : "پیام با مسیر فعلی PHP ویرایش شد.",
             false
           );
         }
@@ -3778,7 +3779,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       if (attachmentToSend && attachmentKind(attachmentToSend) === "image") {
         setIsOptimizingImage(true);
         if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
-          window.ChatCrypto.setStatus("Optimizing image before upload...", false);
+          window.ChatCrypto.setStatus("در حال بهینه‌سازی تصویر پیش از ارسال...", false);
         }
         attachmentToSend = await optimizeImageForUpload(attachmentToSend);
         setIsOptimizingImage(false);
@@ -3883,8 +3884,8 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
         window.ChatCrypto.setStatus(
           sentSecurely
-            ? (attachmentToSend ? "Attachment and message sent with end-to-end encryption." : "Message sent with end-to-end encryption.")
-            : (attachmentToSend ? "Attachment sent using PHP compatibility mode." : "Message sent using PHP compatibility mode."),
+            ? (attachmentToSend ? "پیام و فایل با رمزنگاری سرتاسری ارسال شد." : "پیام با رمزنگاری سرتاسری ارسال شد.")
+            : (attachmentToSend ? "فایل با مسیر فعلی PHP ارسال شد." : "پیام با مسیر فعلی PHP ارسال شد."),
           false
         );
       }
@@ -3893,7 +3894,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         composerRef.current?.focus();
       }, 0);
     } catch (error) {
-      const nextMessage = error instanceof Error ? error.message : "Message send failed.";
+      const nextMessage = error instanceof Error ? error.message : "ارسال پیام انجام نشد.";
       setComposerError(nextMessage);
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
         window.ChatCrypto.setStatus(nextMessage, true);
@@ -3938,7 +3939,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     !isLoading &&
     !errorMessage;
   const uploadActivityText = isUploadingVoice && uploadProgress > 0
-    ? `Uploading voice message... ${Math.max(1, Math.min(100, Math.round(uploadProgress)))}%`
+    ? `در حال ارسال پیام صوتی... ${Math.max(1, Math.min(100, Math.round(uploadProgress)))}٪`
     : uploadActivityLabel(selectedAttachment, isOptimizingImage, uploadProgress);
 
   return (
@@ -3990,19 +3991,19 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         onRemoteEnded={() => {
           isCallVideoChunkPlayingRef.current = false;
           if (!isRecordingCallVideo && !isSendingCallVideo) {
-            setCallLiveStatus("Waiting for the other person's video...");
+            setCallLiveStatus("در انتظار ویدیوی طرف مقابل...");
           }
           playNextCallVideoChunk();
         }}
         onRemoteError={() => {
           isCallVideoChunkPlayingRef.current = false;
-          setCallLiveStatus("Incoming call video could not be played.");
+          setCallLiveStatus("پخش ویدیوی تماس ورودی انجام نشد.");
           playNextCallVideoChunk();
         }}
         onRemotePlaying={() => {
           isCallVideoChunkPlayingRef.current = true;
           if (!isSendingCallVideo) {
-            setCallLiveStatus("Receiving the other person's video...");
+            setCallLiveStatus("در حال دریافت ویدیوی طرف مقابل...");
           }
         }}
       />
@@ -4013,13 +4014,13 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         onEnded={() => {
           isCallChunkPlayingRef.current = false;
           if (!isRecordingCallAudio && !isSendingCallAudio) {
-            setCallLiveStatus("Waiting for the other person...");
+            setCallLiveStatus("در انتظار طرف مقابل...");
           }
           playNextCallChunk();
         }}
         onError={() => {
           isCallChunkPlayingRef.current = false;
-          setCallLiveStatus("Incoming call audio could not be played.");
+          setCallLiveStatus("پخش صدای تماس ورودی انجام نشد.");
           playNextCallChunk();
         }}
       />
@@ -4034,26 +4035,26 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
               }}
               disabled={isLoadingOlderHistory}
             >
-              {isLoadingOlderHistory ? "Loading older messages..." : "Load older messages"}
+              {isLoadingOlderHistory ? "در حال بارگذاری پیام‌های قبلی..." : "بارگذاری پیام‌های قبلی"}
             </button>
           </div>
         ) : null}
         {isLoading ? (
           <div className="chat-message-loader" aria-live="polite">
             <div className="app-page-loader-spinner" aria-hidden="true"></div>
-            <div className="app-page-loader-text">Loading chat messages...</div>
+            <div className="app-page-loader-text">در حال بارگذاری پیام‌ها...</div>
           </div>
         ) : null}
         {!isLoading && errorMessage ? (
           <div className="migrationChatErrorCard">
-            <h2 className="migrationStateTitle">Chat could not load</h2>
+            <h2 className="migrationStateTitle">بارگذاری گفتگو انجام نشد</h2>
             <p className="migrationStateCopy">{errorMessage}</p>
           </div>
         ) : null}
         {!isLoading && !errorMessage && messages.length === 0 ? (
           <div className="migrationChatEmptyCard">
-            <h2 className="migrationStateTitle">No messages returned yet</h2>
-            <p className="migrationStateCopy">This chat will populate as soon as the live thread returns messages.</p>
+            <h2 className="migrationStateTitle">هنوز پیامی وجود ندارد</h2>
+            <p className="migrationStateCopy">به محض اینکه مسیر زنده گفتگو پیام برگرداند، پیام‌ها اینجا نمایش داده می‌شوند.</p>
           </div>
         ) : null}
         {!errorMessage ? messages.map((message) => (
@@ -4083,11 +4084,11 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         <div className={`migrationVoiceModal${isRecordingVoice ? " is-open" : ""}`} hidden={!isRecordingVoice}>
           <div className="migrationVoiceModalBackdrop" />
           <div className="migrationVoiceModalDialog" role="dialog" aria-modal="true" aria-labelledby="migration-voice-modal-title">
-            <div className="migrationVoiceModalEyebrow">Voice message</div>
-            <div className="migrationVoiceModalStatus" id="migration-voice-modal-title">Recording is in progress...</div>
+            <div className="migrationVoiceModalEyebrow">پیام صوتی</div>
+            <div className="migrationVoiceModalStatus" id="migration-voice-modal-title">در حال ضبط...</div>
             <div className="migrationVoiceModalTimer">{formatVoiceDuration(recordingDurationMs)}</div>
             <div className="migrationVoiceModalNote">
-              React records voice locally, then sends it through the existing PHP <code>send</code> action with the same limits as the legacy page.
+              نسخه آزمایشی صدا را روی دستگاه ضبط می‌کند و سپس با همان محدودیت‌های صفحه فعلی از مسیر <code>send</code> در PHP می‌فرستد.
             </div>
             <div className="migrationVoiceModalActions">
               <button
@@ -4097,7 +4098,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
                   void finishVoiceRecording({ discard: true });
                 }}
               >
-                Cancel
+                لغو
               </button>
               <button
                 type="button"
@@ -4106,7 +4107,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
                   void finishVoiceRecording();
                 }}
               >
-                Send voice
+                ارسال پیام صوتی
               </button>
             </div>
           </div>
@@ -4119,8 +4120,8 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         <div className={`migrationStickerPicker${isStickerPickerOpen ? " is-open" : ""}`} hidden={!isStickerPickerOpen}>
           <div className="migrationStickerPickerHandle" />
           <div className="migrationStickerPickerHeader">
-            <span className="migrationStickerPickerTitle">Emoji picker</span>
-            <button type="button" className="migrationStickerPickerClose" onClick={closeStickerPicker} aria-label="Close emoji picker">
+            <span className="migrationStickerPickerTitle">انتخاب ایموجی</span>
+            <button type="button" className="migrationStickerPickerClose" onClick={closeStickerPicker} aria-label="بستن انتخاب‌گر ایموجی">
               ×
             </button>
           </div>
@@ -4140,7 +4141,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
           </div>
         </div>
         <div className="chat-edit-bar migrationComposerOverlay" hidden={editingMessageId === ""}>
-          <span className="chat-edit-label">Editing message</span>
+          <span className="chat-edit-label">ویرایش پیام</span>
           <button
             type="button"
             className="chat-edit-cancel"
@@ -4150,15 +4151,15 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
             }}
             disabled={isComposerBusy}
           >
-            Cancel
+            لغو
           </button>
         </div>
         <div className="chat-reply-bar migrationComposerOverlay" hidden={!replyingToMessage}>
           <div className="chat-reply-meta">
-            <span className="chat-reply-label">Replying to {replyAuthorLabel(config, replyingToMessage)}</span>
+            <span className="chat-reply-label">در حال پاسخ به {replyAuthorLabel(config, replyingToMessage)}</span>
             <span className="chat-reply-text">{buildReplyPreviewText(replyingToMessage)}</span>
           </div>
-          <button type="button" className="chat-reply-cancel" onClick={clearReplyState} disabled={isComposerBusy}>Cancel</button>
+          <button type="button" className="chat-reply-cancel" onClick={clearReplyState} disabled={isComposerBusy}>لغو</button>
         </div>
         <div className="chat-attachment-preview migrationComposerOverlay" hidden={!selectedAttachment}>
           {selectedAttachment && looksLikeImageFile(selectedAttachment) ? (
@@ -4178,7 +4179,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
           ) : null}
           <div className="chat-attachment-meta">
             <span className="chat-attachment-name">
-              {selectedAttachment?.name || "Selected attachment"}
+              {selectedAttachment?.name || "فایل انتخاب‌شده"}
             </span>
             <span className="chat-attachment-note">{attachmentLimitNoteText(config)}</span>
           </div>
@@ -4186,7 +4187,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
             type="button"
             className="chat-attachment-remove"
             onClick={clearSelectedAttachment}
-            aria-label="Remove file"
+            aria-label="حذف فایل"
             disabled={isComposerBusy}
           >
             ×
@@ -4203,8 +4204,8 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
           <button
             type="button"
             className="chat-attach-button migrationComposerButton"
-            aria-label="Toggle emoji picker"
-            title="Toggle emoji picker"
+            aria-label="باز کردن انتخاب‌گر ایموجی"
+            title="باز کردن انتخاب‌گر ایموجی"
             onClick={toggleStickerPicker}
             disabled={isComposerBusy || isLoading || !!errorMessage}
           >
@@ -4216,16 +4217,16 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
             className="migrationComposerInput"
             placeholder={
               isOptimizingImage
-                ? "Optimizing image..."
+                ? "در حال بهینه‌سازی تصویر..."
                 : isVoiceCapturePending
-                  ? "Preparing voice recording..."
+                  ? "در حال آماده‌سازی ضبط صدا..."
                 : isSending
-                    ? "Sending message..."
+                    ? "در حال ارسال پیام..."
                   : replyingToMessage
-                    ? "Write your reply..."
+                    ? "پاسخ خود را بنویسید..."
                     : editingMessageId !== ""
-                      ? "Edit your message..."
-                    : "Write a message..."
+                      ? "پیام خود را ویرایش کنید..."
+                    : "پیام خود را بنویسید..."
             }
             rows={1}
             value={composerText}
@@ -4236,8 +4237,8 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
           <button
             type="button"
             className="chat-attach-button migrationComposerButton"
-            aria-label="Add attachment"
-            title={config.uploadLimits.enableVideoUploads ? "Add image, video, audio file, or PDF" : "Add image, audio file, or PDF"}
+            aria-label="افزودن فایل"
+            title={config.uploadLimits.enableVideoUploads ? "افزودن تصویر، ویدیو، فایل صوتی یا PDF" : "افزودن تصویر، فایل صوتی یا PDF"}
             onClick={handleAttachmentButtonClick}
             disabled={editingMessageId !== "" || isComposerBusy || isLoading || !!errorMessage}
           >
@@ -4249,17 +4250,17 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
             className="migrationComposerSendButton"
             aria-label={
               shouldShowVoiceRecorderTrigger
-                ? "Record voice message"
+                ? "ضبط پیام صوتی"
                 : editingMessageId !== ""
-                  ? "Save edited message"
-                  : "Send message"
+                  ? "ذخیره ویرایش"
+                  : "ارسال پیام"
             }
             title={
               shouldShowVoiceRecorderTrigger
-                ? "Record voice message"
+                ? "ضبط پیام صوتی"
                 : editingMessageId !== ""
-                  ? "Save edited message"
-                  : "Send message"
+                  ? "ذخیره ویرایش"
+                  : "ارسال پیام"
             }
             onClick={handlePrimaryComposerAction}
             disabled={(
@@ -4286,7 +4287,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         ) : null}
         {composerError ? <div className="migrationComposerError">{composerError}</div> : null}
         <div className="migrationComposerHint">
-          Text, replies, reactions, edits, emoji insertion, older-history paging, live read receipts, file attachments, voice recording, and direct-chat voice/video relay calls all run through the current PHP chat flow. Images are still optimized in the browser before upload, and attachment uploads report progress.
+          متن، پاسخ، واکنش، ویرایش، درج ایموجی، بارگذاری پیام‌های قبلی، وضعیت خوانده‌شدن، فایل‌ها، پیام صوتی و تماس‌های رله در این نسخه آزمایشی همچنان از مسیر فعلی PHP استفاده می‌کنند.
         </div>
       </form>
     </main>
@@ -4336,7 +4337,7 @@ function RecentThreadsPreview({ config }: { config: MigrationRuntimeConfig }) {
           return;
         }
 
-        setErrorMessage(error instanceof Error ? error.message : "Recent thread fetch failed.");
+        setErrorMessage(error instanceof Error ? error.message : "بارگذاری گفتگوهای اخیر انجام نشد.");
         setIsLoading(false);
       } finally {
         if (!isDisposed) {
@@ -4399,7 +4400,7 @@ function RecentThreadsPreview({ config }: { config: MigrationRuntimeConfig }) {
       const chatUrl = await searchPhpHomeUser(config.apiUrl, body);
       window.location.assign(chatUrl);
     } catch (error) {
-      setSearchError(error instanceof Error ? error.message : "User search failed.");
+      setSearchError(error instanceof Error ? error.message : "جستجوی کاربر انجام نشد.");
     } finally {
       setIsSearching(false);
     }
@@ -4430,7 +4431,7 @@ function RecentThreadsPreview({ config }: { config: MigrationRuntimeConfig }) {
       const chatUrl = await createPhpHomeGroup(config.apiUrl, body);
       window.location.assign(chatUrl);
     } catch (error) {
-      setGroupError(error instanceof Error ? error.message : "Group creation failed.");
+      setGroupError(error instanceof Error ? error.message : "ساخت گروه انجام نشد.");
     } finally {
       setIsCreatingGroup(false);
     }
@@ -4447,7 +4448,7 @@ function RecentThreadsPreview({ config }: { config: MigrationRuntimeConfig }) {
       const redirectUrl = await logoutPhpHome(config.logoutApiUrl || config.apiUrl, body);
       window.location.assign(redirectUrl);
     } catch (error) {
-      setLogoutError(error instanceof Error ? error.message : "Logout failed.");
+      setLogoutError(error instanceof Error ? error.message : "خروج از حساب انجام نشد.");
     } finally {
       setIsLoggingOut(false);
     }
@@ -4455,40 +4456,15 @@ function RecentThreadsPreview({ config }: { config: MigrationRuntimeConfig }) {
 
   return (
     <>
-      <section className="migrationCard migrationHomeCard">
-        <div className="migrationHomeHeader">
-          <div className="migrationHomeIdentity">
-            {config.currentUserAvatarUrl ? (
-              <span className="app-avatar migrationHomeAvatar" aria-hidden="true">
-                <img src={config.currentUserAvatarUrl} alt="" className="app-avatar-image" />
-              </span>
-            ) : (
-              <span className="app-avatar app-avatar-placeholder migrationHomeAvatar" aria-hidden="true">
-                {config.currentUserAvatarInitial || "؟"}
-              </span>
-            )}
-            <div className="migrationHomeIdentityText">
-              <span className="migrationEyebrow">Afteru</span>
-              <h1 className="migrationTitle migrationHomeTitle">خانه در نسخه آزمایشی</h1>
-              <p className="migrationCopy">
-                {config.currentUserDisplayName || config.myEmail}، خوش آمدید. در این مسیر آزمایشی می‌توانید جستجو، ساخت گروه و گفت‌وگوهای اخیر را در نسخه ری‌اکت بررسی کنید.
-              </p>
-            </div>
-          </div>
-          <div className="migrationHomeUtilityActions">
-            {config.settingsUrl ? (
-              <a href={config.settingsUrl} className="migrationUtilityButton">
-                تنظیمات
-              </a>
-            ) : null}
-            {config.legacyHomeUrl ? (
-              <a href={config.legacyHomeUrl} className="migrationUtilityButton">
-                نسخه فعلی
-              </a>
-            ) : null}
+      <div className="top-bar home-top-bar">
+        <div className="home-top-bar-meta">
+          <span className="home-top-bar-status">نسخه آزمایشی ری‌اکت فقط برای بررسی ادمین فعال است.</span>
+          <div className="top-bar-group home-top-bar-actions">
+            {config.settingsUrl ? <a href={config.settingsUrl} className="top-link">تنظیمات</a> : null}
+            {config.legacyHomeUrl ? <a href={config.legacyHomeUrl} className="top-link">نسخه فعلی</a> : null}
             <button
               type="button"
-              className="migrationUtilityButton"
+              className="top-link top-link-button"
               onClick={() => {
                 void handleLogout();
               }}
@@ -4498,104 +4474,96 @@ function RecentThreadsPreview({ config }: { config: MigrationRuntimeConfig }) {
             </button>
           </div>
         </div>
-        <div className="migrationHomeQuickLinks">
-          {config.noticeAdminChatUrl ? (
-            <a href={config.noticeAdminChatUrl} className="migrationQuickLink">
-              گفت‌وگو با ادمین
-            </a>
-          ) : null}
-          {config.showAppDownload && config.appDownloadUrl ? (
-            <a href={config.appDownloadUrl} className="migrationQuickLink" download>
-              دانلود اپلیکیشن اندروید
-            </a>
-          ) : null}
+        <div className="top-bar-account">
+          {config.currentUserAvatarUrl ? (
+            <span className="app-avatar-link" aria-hidden="true">
+              <span className="app-avatar">
+                <img src={config.currentUserAvatarUrl} alt="" className="app-avatar-image" />
+              </span>
+            </span>
+          ) : (
+            <span className="app-avatar-link" aria-hidden="true">
+              <span className="app-avatar app-avatar-placeholder">{config.currentUserAvatarInitial || "؟"}</span>
+            </span>
+          )}
         </div>
-        <div className="migrationHomeControlGrid">
-          <form className="migrationHomeActionCard" onSubmit={handleSearchSubmit}>
-            <div className="migrationHomeActionEyebrow">گفت‌وگوی خصوصی</div>
-            <h2 className="migrationHomeActionTitle">جستجوی کاربر با ایمیل</h2>
-            <p className="migrationHomeActionCopy">از همین‌جا یک گفت‌وگوی خصوصی را در نسخه آزمایشی باز کنید.</p>
-            <input
-              className="migrationHomeInput"
-              type="email"
-              value={searchValue}
-              onChange={(event) => setSearchValue(event.target.value)}
-              placeholder="ایمیل کاربر را وارد کنید"
-              disabled={isSearching}
-            />
-            {searchError ? <div className="migrationHomeError">{searchError}</div> : null}
-            <button type="submit" className="migrationHomePrimaryButton" disabled={isSearching}>
-              {isSearching ? "در حال باز کردن گفت‌وگو..." : "باز کردن گفت‌وگو"}
-            </button>
-          </form>
-          <form className="migrationHomeActionCard" onSubmit={handleCreateGroupSubmit}>
-            <div className="migrationHomeActionEyebrow">گفت‌وگوی گروهی</div>
-            <h2 className="migrationHomeActionTitle">ساخت گروه</h2>
-            <p className="migrationHomeActionCopy">اعضا را اضافه کنید و مستقیماً وارد گروه آزمایشی شوید.</p>
-            <input
-              className="migrationHomeInput"
-              type="text"
-              value={groupName}
-              onChange={(event) => setGroupName(event.target.value)}
-              placeholder="نام گروه"
-              disabled={isCreatingGroup}
-            />
-            <div className="migrationHomeInlineRow">
+      </div>
+
+      {config.showAppDownload && config.appDownloadUrl ? (
+        <a href={config.appDownloadUrl} className="app-download-button home-download-button" download>
+          دانلود اپلیکیشن اندروید
+        </a>
+      ) : null}
+
+      <form className="search-form" onSubmit={handleSearchSubmit}>
+        <input
+          type="text"
+          value={searchValue}
+          onChange={(event) => setSearchValue(event.target.value)}
+          placeholder="ایمیل مخاطب مورد نظر را وارد کنید"
+          disabled={isSearching}
+        />
+        <button type="submit" disabled={isSearching}>
+          {isSearching ? "در حال جستجو..." : "جستجو"}
+        </button>
+      </form>
+
+      {searchError ? <div className="error home-search-error">{searchError}</div> : null}
+      {logoutError ? <div className="error home-search-error">{logoutError}</div> : null}
+
+      <details className="group-create-panel" open={groupError !== "" || groupMembers.length > 0 || groupName.trim() !== ""}>
+        <summary className="group-create-toggle">ساخت گروه جدید</summary>
+        <form className="group-create-form" onSubmit={handleCreateGroupSubmit}>
+          <input
+            type="text"
+            value={groupName}
+            onChange={(event) => setGroupName(event.target.value)}
+            placeholder="نام گروه"
+            disabled={isCreatingGroup}
+          />
+          <div className="group-member-picker">
+            <div className="group-member-row">
               <input
-                className="migrationHomeInput"
                 type="email"
                 value={groupMemberInput}
                 onChange={(event) => setGroupMemberInput(event.target.value)}
-                placeholder="ایمیل عضو"
+                placeholder="ایمیل عضو را وارد کنید"
                 disabled={isCreatingGroup}
               />
-              <button
-                type="button"
-                className="migrationUtilityButton"
-                onClick={addGroupMember}
-                disabled={isCreatingGroup}
-              >
-                افزودن
+              <button type="button" className="group-member-add-button" onClick={addGroupMember} disabled={isCreatingGroup}>
+                افزودن عضو
               </button>
             </div>
             {groupMembers.length > 0 ? (
-              <div className="migrationMemberChipList">
+              <div className="group-selected-members">
                 {groupMembers.map((member) => (
-                  <button
-                    key={member}
-                    type="button"
-                    className="migrationMemberChip"
-                    onClick={() => removeGroupMember(member)}
-                    disabled={isCreatingGroup}
-                  >
+                  <div key={member} className="group-selected-chip">
                     <span>{member}</span>
-                    <span aria-hidden="true">×</span>
-                  </button>
+                    <button type="button" className="group-chip-remove" onClick={() => removeGroupMember(member)} disabled={isCreatingGroup}>
+                      حذف
+                    </button>
+                  </div>
                 ))}
               </div>
-            ) : null}
-            {groupError ? <div className="migrationHomeError">{groupError}</div> : null}
-            <button type="submit" className="migrationHomePrimaryButton" disabled={isCreatingGroup}>
-              {isCreatingGroup ? "در حال ساخت گروه..." : "ایجاد گروه"}
-            </button>
-          </form>
+            ) : (
+              <div className="group-selected-members">
+                <div className="group-selected-empty">هنوز عضوی اضافه نشده است.</div>
+              </div>
+            )}
+          </div>
+          {groupError ? <div className="error" style={{ marginTop: "10px" }}>{groupError}</div> : null}
+          <button type="submit" className="group-create-submit" disabled={isCreatingGroup}>
+            {isCreatingGroup ? "در حال ایجاد گروه..." : "ایجاد گروه"}
+          </button>
+        </form>
+      </details>
+
+      {config.noticeAdminChatUrl ? (
+        <div style={{ textAlign: "center", marginTop: "10px" }}>
+          <a href={config.noticeAdminChatUrl} className="top-link">گفت‌وگو با ادمین</a>
         </div>
-        {logoutError ? <div className="migrationHomeError migrationHomeErrorStandalone">{logoutError}</div> : null}
-        <dl className="migrationFacts">
-          <div>
-            <dt>منبع</dt>
-            <dd>داده زنده گفت‌وگوهای اخیر</dd>
-          </div>
-          <div>
-            <dt>مسیر</dt>
-            <dd>مسیر فعلی `message_notifications` در PHP</dd>
-          </div>
-          <div>
-            <dt>وضعیت</dt>
-            <dd>این صفحه فقط برای آزمایش نسخه ری‌اکت است و نسخه اصلی سایت همچنان جداگانه فعال است.</dd>
-          </div>
-        </dl>
-      </section>
+      ) : null}
+
       <RecentThreadsSection config={config} threads={threads} isLoading={isLoading} errorMessage={errorMessage} />
     </>
   );
@@ -4626,7 +4594,7 @@ export function App() {
             cache: "no-store"
           });
           if (!bootstrap.ok) {
-            throw new Error("Chat bootstrap failed.");
+            throw new Error("راه‌اندازی اولیه گفت‌وگو انجام نشد.");
           }
           nextConfig = buildRuntimeConfigFromChatBootstrap(currentPageConfig, bootstrap);
         } else {
@@ -4635,7 +4603,7 @@ export function App() {
             cache: "no-store"
           });
           if (!bootstrap.ok) {
-            throw new Error("Recent chats bootstrap failed.");
+            throw new Error("راه‌اندازی اولیه صفحه گفتگوهای اخیر انجام نشد.");
           }
           nextConfig = buildRuntimeConfigFromRecentBootstrap(currentPageConfig, bootstrap);
         }
@@ -4659,7 +4627,7 @@ export function App() {
           return;
         }
 
-        setBootstrapError(error instanceof Error ? error.message : "Bootstrap failed.");
+        setBootstrapError(error instanceof Error ? error.message : "راه‌اندازی اولیه برنامه انجام نشد.");
       } finally {
         if (!isDisposed) {
           setIsBootstrapping(false);
@@ -4684,7 +4652,7 @@ export function App() {
         <section className="migrationThreadsSection">
           <div className="migrationInlineLoader" aria-live="polite">
             <div className="app-page-loader-spinner" aria-hidden="true"></div>
-            <div className="app-page-loader-text">Loading app bootstrap...</div>
+            <div className="app-page-loader-text">در حال آماده‌سازی برنامه...</div>
           </div>
         </section>
       </main>
@@ -4696,8 +4664,8 @@ export function App() {
       <main className="migrationAppShell">
         <section className="migrationThreadsSection">
           <div className="migrationStateCard migrationStateCardError">
-            <h1 className="migrationStateTitle">App could not start</h1>
-            <p className="migrationStateCopy">{bootstrapError || "Bootstrap returned no usable data."}</p>
+            <h1 className="migrationStateTitle">برنامه شروع نشد</h1>
+            <p className="migrationStateCopy">{bootstrapError || "داده قابل استفاده‌ای از راه‌اندازی اولیه دریافت نشد."}</p>
           </div>
         </section>
       </main>
