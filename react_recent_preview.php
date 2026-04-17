@@ -12,11 +12,11 @@ $entryStylePaths = is_array($frontendEntry['style_paths'] ?? null) ? $frontendEn
 $nonce = app_csp_nonce();
 ?>
 <!DOCTYPE html>
-<html lang="en" class="home-page">
+<html lang="fa" class="home-page">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Afteru</title>
+    <title>نسخه آزمایشی Afteru</title>
     <?=app_render_pwa_head_tags()?>
     <?php foreach ($entryStylePaths as $stylePath): ?>
         <?php if (is_string($stylePath) && $stylePath !== ''): ?>
@@ -25,15 +25,15 @@ $nonce = app_csp_nonce();
     <?php endforeach; ?>
 </head>
 <body class="home-page">
-<?=app_render_page_loader('Loading chats...')?>
+<?=app_render_page_loader('در حال بارگذاری نسخه آزمایشی...')?>
 <div id="root">
     <?php if ($entryScriptPath === ''): ?>
         <main style="min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box;">
             <section style="width:min(720px,100%);padding:32px;border-radius:28px;background:rgba(15,23,32,.82);border:1px solid rgba(148,163,184,.2);box-shadow:0 24px 60px rgba(0,0,0,.28);backdrop-filter:blur(14px);color:#f8fafc;">
-                <h1 style="margin:0 0 12px;font-size:2rem;">Chat build is missing</h1>
+                <h1 style="margin:0 0 12px;font-size:2rem;">فایل نسخه آزمایشی در دسترس نیست</h1>
                 <p style="margin:0;color:#cbd5e1;line-height:1.7;">
-                    The React recent chats route is ready, but <code>frontend/dist/manifest.json</code> is not available on this host yet.
-                    Run <code>npm run build</code> locally and upload the generated <code>frontend/dist</code> folder.
+                    مسیر آزمایشی ری‌اکت آماده است، اما فایل <code>frontend/dist/manifest.json</code> هنوز روی این میزبان در دسترس نیست.
+                    ابتدا <code>npm run build</code> را اجرا کنید و سپس پوشه <code>frontend/dist</code> را روی سرور قرار دهید.
                 </p>
             </section>
         </main>
@@ -41,11 +41,11 @@ $nonce = app_csp_nonce();
 </div>
 <script nonce="<?=htmlspecialchars($nonce)?>">
 window.AfteruMigrationConfig = <?=json_encode([
-    'pageTitle' => 'Afteru',
+    'pageTitle' => 'نسخه آزمایشی Afteru',
     'pageKind' => 'recentThreads',
     'bootstrapApiUrl' => app_url('api'),
-    'reactChatPreviewUrl' => app_react_chat_url(),
-    'reactRecentPreviewUrl' => app_react_recent_url(),
+    'reactChatPreviewUrl' => app_preview_chat_url(),
+    'reactRecentPreviewUrl' => app_preview_recent_url(),
     'legacyHomeUrl' => app_legacy_home_url(),
     'pollIntervalMs' => 12000,
 ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)?>;

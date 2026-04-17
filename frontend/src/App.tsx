@@ -4469,21 +4469,21 @@ function RecentThreadsPreview({ config }: { config: MigrationRuntimeConfig }) {
             )}
             <div className="migrationHomeIdentityText">
               <span className="migrationEyebrow">Afteru</span>
-              <h1 className="migrationTitle migrationHomeTitle">Home in React</h1>
+              <h1 className="migrationTitle migrationHomeTitle">خانه در نسخه آزمایشی</h1>
               <p className="migrationCopy">
-                Welcome back, {config.currentUserDisplayName || config.myEmail}. Search, group creation, and recent chats now run from the React home route.
+                {config.currentUserDisplayName || config.myEmail}، خوش آمدید. در این مسیر آزمایشی می‌توانید جستجو، ساخت گروه و گفت‌وگوهای اخیر را در نسخه ری‌اکت بررسی کنید.
               </p>
             </div>
           </div>
           <div className="migrationHomeUtilityActions">
             {config.settingsUrl ? (
               <a href={config.settingsUrl} className="migrationUtilityButton">
-                Settings
+                تنظیمات
               </a>
             ) : null}
             {config.legacyHomeUrl ? (
               <a href={config.legacyHomeUrl} className="migrationUtilityButton">
-                Legacy home
+                نسخه فعلی
               </a>
             ) : null}
             <button
@@ -4494,50 +4494,50 @@ function RecentThreadsPreview({ config }: { config: MigrationRuntimeConfig }) {
               }}
               disabled={isLoggingOut}
             >
-              {isLoggingOut ? "Logging out..." : "Logout"}
+              {isLoggingOut ? "در حال خروج..." : "خروج"}
             </button>
           </div>
         </div>
         <div className="migrationHomeQuickLinks">
           {config.noticeAdminChatUrl ? (
             <a href={config.noticeAdminChatUrl} className="migrationQuickLink">
-              Contact admin
+              گفت‌وگو با ادمین
             </a>
           ) : null}
           {config.showAppDownload && config.appDownloadUrl ? (
             <a href={config.appDownloadUrl} className="migrationQuickLink" download>
-              Download Android app
+              دانلود اپلیکیشن اندروید
             </a>
           ) : null}
         </div>
         <div className="migrationHomeControlGrid">
           <form className="migrationHomeActionCard" onSubmit={handleSearchSubmit}>
-            <div className="migrationHomeActionEyebrow">Direct chat</div>
-            <h2 className="migrationHomeActionTitle">Find a user by email</h2>
-            <p className="migrationHomeActionCopy">Start a private chat on the modern route without going back to the legacy home page.</p>
+            <div className="migrationHomeActionEyebrow">گفت‌وگوی خصوصی</div>
+            <h2 className="migrationHomeActionTitle">جستجوی کاربر با ایمیل</h2>
+            <p className="migrationHomeActionCopy">از همین‌جا یک گفت‌وگوی خصوصی را در نسخه آزمایشی باز کنید.</p>
             <input
               className="migrationHomeInput"
               type="email"
               value={searchValue}
               onChange={(event) => setSearchValue(event.target.value)}
-              placeholder="friend@example.com"
+              placeholder="ایمیل کاربر را وارد کنید"
               disabled={isSearching}
             />
             {searchError ? <div className="migrationHomeError">{searchError}</div> : null}
             <button type="submit" className="migrationHomePrimaryButton" disabled={isSearching}>
-              {isSearching ? "Opening chat..." : "Open chat"}
+              {isSearching ? "در حال باز کردن گفت‌وگو..." : "باز کردن گفت‌وگو"}
             </button>
           </form>
           <form className="migrationHomeActionCard" onSubmit={handleCreateGroupSubmit}>
-            <div className="migrationHomeActionEyebrow">Group chat</div>
-            <h2 className="migrationHomeActionTitle">Create a group</h2>
-            <p className="migrationHomeActionCopy">Add members here and jump straight into the new group thread in React.</p>
+            <div className="migrationHomeActionEyebrow">گفت‌وگوی گروهی</div>
+            <h2 className="migrationHomeActionTitle">ساخت گروه</h2>
+            <p className="migrationHomeActionCopy">اعضا را اضافه کنید و مستقیماً وارد گروه آزمایشی شوید.</p>
             <input
               className="migrationHomeInput"
               type="text"
               value={groupName}
               onChange={(event) => setGroupName(event.target.value)}
-              placeholder="Group name"
+              placeholder="نام گروه"
               disabled={isCreatingGroup}
             />
             <div className="migrationHomeInlineRow">
@@ -4546,7 +4546,7 @@ function RecentThreadsPreview({ config }: { config: MigrationRuntimeConfig }) {
                 type="email"
                 value={groupMemberInput}
                 onChange={(event) => setGroupMemberInput(event.target.value)}
-                placeholder="member@example.com"
+                placeholder="ایمیل عضو"
                 disabled={isCreatingGroup}
               />
               <button
@@ -4555,7 +4555,7 @@ function RecentThreadsPreview({ config }: { config: MigrationRuntimeConfig }) {
                 onClick={addGroupMember}
                 disabled={isCreatingGroup}
               >
-                Add
+                افزودن
               </button>
             </div>
             {groupMembers.length > 0 ? (
@@ -4576,23 +4576,23 @@ function RecentThreadsPreview({ config }: { config: MigrationRuntimeConfig }) {
             ) : null}
             {groupError ? <div className="migrationHomeError">{groupError}</div> : null}
             <button type="submit" className="migrationHomePrimaryButton" disabled={isCreatingGroup}>
-              {isCreatingGroup ? "Creating group..." : "Create group"}
+              {isCreatingGroup ? "در حال ساخت گروه..." : "ایجاد گروه"}
             </button>
           </form>
         </div>
         {logoutError ? <div className="migrationHomeError migrationHomeErrorStandalone">{logoutError}</div> : null}
         <dl className="migrationFacts">
           <div>
-            <dt>Source</dt>
-            <dd>Live recent-thread data</dd>
+            <dt>منبع</dt>
+            <dd>داده زنده گفت‌وگوهای اخیر</dd>
           </div>
           <div>
-            <dt>Endpoint</dt>
-            <dd>Current `message_notifications` PHP endpoint</dd>
+            <dt>مسیر</dt>
+            <dd>مسیر فعلی `message_notifications` در PHP</dd>
           </div>
           <div>
-            <dt>Behavior</dt>
-            <dd>Home and chat routes now open the React experience by default.</dd>
+            <dt>وضعیت</dt>
+            <dd>این صفحه فقط برای آزمایش نسخه ری‌اکت است و نسخه اصلی سایت همچنان جداگانه فعال است.</dd>
           </div>
         </dl>
       </section>

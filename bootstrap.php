@@ -826,6 +826,10 @@ function app_react_recent_url($params = []) {
     return app_url('home', $params);
 }
 
+function app_preview_recent_url($params = []) {
+    return app_url('react-recent-preview', $params);
+}
+
 function app_legacy_home_url($params = []) {
     $params = is_array($params) ? $params : [];
     $params['legacy'] = '1';
@@ -834,6 +838,10 @@ function app_legacy_home_url($params = []) {
 
 function app_react_chat_url($params = []) {
     return app_url('chat', $params);
+}
+
+function app_preview_chat_url($params = []) {
+    return app_url('react-chat-preview', $params);
 }
 
 function app_legacy_chat_url($params = []) {

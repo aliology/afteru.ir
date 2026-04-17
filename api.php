@@ -3400,7 +3400,7 @@ if ($action === 'react_recent_preview_bootstrap') {
         'current_user_avatar_initial' => app_avatar_initial($currentUserDisplayName),
         'show_app_download' => !app_is_embedded_app_request() && !app_is_ios_request(),
         'app_download_url' => app_download_url(),
-        'notice_admin_chat_url' => app_react_chat_url(['cid' => build_cid($myEmail, 'admin@afteru.ir')]),
+        'notice_admin_chat_url' => app_preview_chat_url(['cid' => build_cid($myEmail, 'admin@afteru.ir')]),
         'poll_interval_ms' => 12000,
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
@@ -3436,7 +3436,7 @@ if ($action === 'react_home_search_user') {
 
     echo json_encode([
         'ok' => true,
-        'chat_url' => app_react_chat_url(['cid' => build_cid($myEmail, $searchEmail)]),
+        'chat_url' => app_preview_chat_url(['cid' => build_cid($myEmail, $searchEmail)]),
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
 }
@@ -3516,7 +3516,7 @@ if ($action === 'react_home_create_group') {
     app_invalidate_recent_thread_items_cache_for_emails($allMembers);
     echo json_encode([
         'ok' => true,
-        'chat_url' => app_react_chat_url(['gid' => $groupId]),
+        'chat_url' => app_preview_chat_url(['gid' => $groupId]),
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
 }
@@ -3591,7 +3591,7 @@ if ($action === 'react_chat_preview_bootstrap') {
         }
 
         $threadTitle = (string) ($group['name'] ?? 'Group');
-        $threadSubtitle = 'Group chat';
+        $threadSubtitle = 'گفت‌وگوی گروهی';
         $threadAvatarUrl = app_group_avatar_url($group);
         $threadAvatarInitial = app_avatar_initial($threadTitle, 'گ');
     } else {
@@ -3621,7 +3621,7 @@ if ($action === 'react_chat_preview_bootstrap') {
         }
 
         $threadTitle = $emailMap[$otherEmail] ?? email_local_part($otherEmail);
-        $threadSubtitle = 'Direct chat';
+        $threadSubtitle = 'گفت‌وگوی خصوصی';
         $threadAvatarUrl = app_user_profile_image_url(app_user_summary_record($otherEmail));
         $threadAvatarInitial = app_avatar_initial($threadTitle);
         $chatCid = build_cid($userOne, $userTwo);

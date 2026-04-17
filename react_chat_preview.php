@@ -23,7 +23,7 @@ $nonce = app_csp_nonce();
 <html lang="fa" class="chat-page">
 <head>
     <meta charset="utf-8">
-    <title>Afteru Chat</title>
+    <title>گفت‌وگوی آزمایشی Afteru</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <?=app_render_pwa_head_tags()?>
     <link rel="stylesheet" href="assets/styles.css?v=<?=filemtime(__DIR__ . '/assets/styles.css')?>">
@@ -32,15 +32,15 @@ $nonce = app_csp_nonce();
     <?php endforeach; ?>
 </head>
 <body class="chat-page">
-<?=app_render_page_loader('Loading chat...')?>
+<?=app_render_page_loader('در حال بارگذاری گفت‌وگوی آزمایشی...')?>
 <div id="root">
     <?php if ($entryScriptPath === ''): ?>
         <main style="min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box;">
             <section style="width:min(720px,100%);padding:32px;border-radius:28px;background:rgba(15,23,32,.82);border:1px solid rgba(148,163,184,.2);box-shadow:0 24px 60px rgba(0,0,0,.28);backdrop-filter:blur(14px);color:#f8fafc;">
-                <h1 style="margin:0 0 12px;font-size:2rem;">Chat build is missing</h1>
+                <h1 style="margin:0 0 12px;font-size:2rem;">فایل نسخه آزمایشی در دسترس نیست</h1>
                 <p style="margin:0;color:#cbd5e1;line-height:1.7;">
-                    The React chat route is ready, but <code>frontend/dist/manifest.json</code> is not available on this host yet.
-                    Run <code>npm run build</code> locally and upload the generated <code>frontend/dist</code> folder.
+                    مسیر آزمایشی گفت‌وگو آماده است، اما فایل <code>frontend/dist/manifest.json</code> هنوز روی این میزبان در دسترس نیست.
+                    ابتدا <code>npm run build</code> را اجرا کنید و سپس پوشه <code>frontend/dist</code> را روی سرور قرار دهید.
                 </p>
             </section>
         </main>
@@ -49,11 +49,11 @@ $nonce = app_csp_nonce();
 <script nonce="<?=htmlspecialchars($nonce)?>">
 window.CHAT_CRYPTO_AUTO_INIT = false;
 window.AfteruMigrationConfig = <?=json_encode([
-    'pageTitle' => 'Afteru Chat',
+    'pageTitle' => 'گفت‌وگوی آزمایشی Afteru',
     'pageKind' => 'chatPreview',
     'bootstrapApiUrl' => app_url('api'),
-    'reactChatPreviewUrl' => app_react_chat_url(),
-    'reactRecentPreviewUrl' => app_react_recent_url(),
+    'reactChatPreviewUrl' => app_preview_chat_url(),
+    'reactRecentPreviewUrl' => app_preview_recent_url(),
     'legacyChatUrl' => app_legacy_chat_url($threadParams),
     'pollIntervalMs' => 8000,
     'cid' => $chatCid,

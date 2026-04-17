@@ -37,6 +37,7 @@ $noticeAdminChatUrl = app_url('chat', ['cid' => build_cid($myEmail, 'admin@after
 $switchableAccountEmails = app_settings_admin_emails();
 $normalizedMyEmail = normalize_email($myEmail);
 $canAccessAdminPanel = app_can_access_settings_admin_panel($myEmail);
+$canUseReactPreview = $normalizedMyEmail === normalize_email('admin@afteru.ir');
 $canViewWebsiteStats = $canAccessAdminPanel;
 $canUseAccountSwitcher = $canAccessAdminPanel;
 $canManageGlobalVideoUploads = $canAccessAdminPanel;
@@ -348,6 +349,8 @@ $displayWebsiteUserCount = 0;
 $globalVideoUploadsEnabled = app_global_video_upload_enabled();
 $currentUserStorageMode = app_user_storage_mode();
 $chatCleanupStatus = $canAccessAdminPanel ? app_chat_retention_cleanup_status() : [];
+$legacyHomeUrl = app_url('home');
+$reactPreviewHomeUrl = app_preview_recent_url();
 
 if ($canViewWebsiteStats) {
     $websiteUserCount = app_user_storage_count_users();
@@ -462,15 +465,26 @@ if ($canViewWebsiteStats) {
             <h2>پنل ادمین</h2>
             <?php if ($canViewWebsiteStats): ?>
                 <div class="settings-admin-stat">
-                    <div class="settings-admin-stat-label">Application users</div>
+                    <div class="settings-admin-stat-label">تعداد نمایشی کاربران</div>
                     <div class="settings-admin-stat-value"><?=htmlspecialchars((string) $displayWebsiteUserCount)?></div>
                 </div>
                 <div class="settings-admin-stat">
-                    <div class="settings-admin-stat-label">Hash Rate</div>
+                    <div class="settings-admin-stat-label">تعداد واقعی حساب‌ها</div>
                     <div class="settings-admin-stat-value"><?=htmlspecialchars((string) $websiteUserCount)?></div>
                 </div>
             <?php endif; ?>
             <div style="display:flex; flex-direction:column; align-items:center; gap:0.75rem; margin-top:0.5rem;">
+                <?php if ($canUseReactPreview): ?>
+                    <div class="settings-form settings-admin-preview-actions">
+                        <div class="settings-muted">
+                            از این بخش فقط برای بررسی نسخه آزمایشی استفاده کنید. نسخه اصلی سایت همچنان همان نسخه فعلی است.
+                        </div>
+                        <div class="settings-admin-preview-links">
+                            <a href="<?=htmlspecialchars($legacyHomeUrl)?>" class="settings-link-button">باز کردن نسخه فعلی</a>
+                            <a href="<?=htmlspecialchars($reactPreviewHomeUrl)?>" class="settings-link-button" target="_blank" rel="noopener noreferrer">باز کردن نسخه آزمایشی ری‌اکت</a>
+                        </div>
+                    </div>
+                <?php endif; ?>
                 <?php if ($canManageGlobalVideoUploads): ?>
                     <form method="POST" class="settings-form">
                         <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
