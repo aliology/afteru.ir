@@ -174,6 +174,7 @@ function readMigrationPageConfig(): MigrationPageConfig {
 
 const migrationPageConfig = typeof window !== "undefined" ? readMigrationPageConfig() : null;
 const quickReactionEmojis = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+const voiceWaveformHeights = [30, 52, 42, 68, 47, 58, 35, 72, 50, 76, 45, 64, 34, 57, 41, 70, 54, 78, 49, 60, 37, 66, 43, 74, 46, 62, 33, 56];
 const stickerPack = [
   { emoji: "😀", label: "خنده" },
   { emoji: "😁", label: "شاد" },
@@ -1308,7 +1309,9 @@ function MessageReactions({ message }: { message: ChatMessage }) {
           className={`chat-message-reaction${reaction.reacted ? " is-reacted" : ""}`}
         >
           <span className="chat-message-reaction-emoji">{reaction.emoji}</span>
-          <span className="chat-message-reaction-count">{reaction.count}</span>
+          {reaction.count > 1 ? (
+            <span className="chat-message-reaction-count">{reaction.count}</span>
+          ) : null}
         </span>
       ))}
     </div>
@@ -1348,12 +1351,269 @@ function MessageAttachments({
   message: ChatMessage;
   onVoicePlay: (message: ChatMessage) => void;
 }) {
+  function buildVoiceAriaValueText(progressRatio: number, totalDurationMs: number) {
+    const currentDurationMs = Math.round(Math.max(0, Math.min(1, progressRatio)) * totalDurationMs);
+    return `${formatVoiceDuration(currentDurationMs)} از ${formatVoiceDuration(totalDurationMs)}`;
+  }
+
+  function VoiceMessagePlayer({
+    currentMessage
+  }: {
+    currentMessage: ChatMessage;
+  }) {
+    const audioRef = useRef<HTMLAudioElement | null>(null);
+    const pendingSeekRatioRef = useRef<number | null>(null);
+    const isSeekingRef = useRef(false);
+    const [progressRatio, setProgressRatio] = useState(0);
+    const [displayDurationMs, setDisplayDurationMs] = useState(Math.max(0, currentMessage.voiceDurationMs));
+    const [isPlaying, setIsPlaying] = useState(false);
+    const [rateIndex, setRateIndex] = useState(0);
+
+    function effectiveDurationMs() {
+      const nextDuration = Number(audioRef.current?.duration || 0);
+      return Number.isFinite(nextDuration) && nextDuration > 0
+        ? Math.round(nextDuration * 1000)
+        : Math.max(0, currentMessage.voiceDurationMs);
+    }
+
+    function syncFromAudio() {
+      if (!audioRef.current || isSeekingRef.current) {
+        return;
+      }
+
+      const nextDurationMs = effectiveDurationMs();
+      const currentTimeMs = Math.max(0, Math.round((audioRef.current.currentTime || 0) * 1000));
+      const nextProgressRatio = nextDurationMs > 0 ? Math.max(0, Math.min(1, currentTimeMs / nextDurationMs)) : 0;
+      setDisplayDurationMs(currentTimeMs);
+      setProgressRatio(nextProgressRatio);
+    }
+
+    function applyPendingSeek() {
+      if (!audioRef.current || pendingSeekRatioRef.current === null) {
+        return;
+      }
+
+      const nextDurationSeconds = Number(audioRef.current.duration || 0);
+      if (!Number.isFinite(nextDurationSeconds) || nextDurationSeconds <= 0) {
+        return;
+      }
+
+      audioRef.current.currentTime = pendingSeekRatioRef.current * nextDurationSeconds;
+      pendingSeekRatioRef.current = null;
+      syncFromAudio();
+    }
+
+    function scheduleSeek(nextProgressRatio: number) {
+      const normalizedProgressRatio = Math.max(0, Math.min(1, nextProgressRatio));
+      pendingSeekRatioRef.current = normalizedProgressRatio;
+      setProgressRatio(normalizedProgressRatio);
+      setDisplayDurationMs(Math.round(effectiveDurationMs() * normalizedProgressRatio));
+
+      if (!audioRef.current) {
+        return;
+      }
+
+      const nextDurationSeconds = Number(audioRef.current.duration || 0);
+      if (Number.isFinite(nextDurationSeconds) && nextDurationSeconds > 0) {
+        applyPendingSeek();
+      }
+    }
+
+    async function togglePlayback() {
+      if (!audioRef.current) {
+        return;
+      }
+
+      if (audioRef.current.paused) {
+        try {
+          await audioRef.current.play();
+        } catch {
+          if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+            window.ChatCrypto.setStatus("پخش پیام صوتی انجام نشد.", true);
+          }
+        }
+        return;
+      }
+
+      audioRef.current.pause();
+    }
+
+    useEffect(() => {
+      if (!audioRef.current) {
+        return;
+      }
+
+      audioRef.current.playbackRate = [1, 1.5, 2][rateIndex];
+    }, [rateIndex]);
+
+    useEffect(() => {
+      const audioNode = audioRef.current;
+      if (!audioNode) {
+        return;
+      }
+
+      const handleLoaded = () => {
+        applyPendingSeek();
+        syncFromAudio();
+      };
+      const handleTimeUpdate = () => {
+        syncFromAudio();
+      };
+      const handlePlay = () => {
+        document.querySelectorAll<HTMLAudioElement>(".chat-voice-audio-element").forEach((otherAudioNode) => {
+          if (otherAudioNode !== audioNode) {
+            otherAudioNode.pause();
+          }
+        });
+        setIsPlaying(true);
+        onVoicePlay(currentMessage);
+      };
+      const handlePause = () => {
+        setIsPlaying(false);
+      };
+      const handleEnded = () => {
+        setIsPlaying(false);
+        syncFromAudio();
+      };
+      const handleError = () => {
+        if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+          window.ChatCrypto.setStatus("پخش پیام صوتی انجام نشد.", true);
+        }
+      };
+
+      audioNode.addEventListener("loadedmetadata", handleLoaded);
+      audioNode.addEventListener("canplay", handleLoaded);
+      audioNode.addEventListener("timeupdate", handleTimeUpdate);
+      audioNode.addEventListener("play", handlePlay);
+      audioNode.addEventListener("pause", handlePause);
+      audioNode.addEventListener("ended", handleEnded);
+      audioNode.addEventListener("error", handleError);
+
+      handleLoaded();
+
+      return () => {
+        audioNode.removeEventListener("loadedmetadata", handleLoaded);
+        audioNode.removeEventListener("canplay", handleLoaded);
+        audioNode.removeEventListener("timeupdate", handleTimeUpdate);
+        audioNode.removeEventListener("play", handlePlay);
+        audioNode.removeEventListener("pause", handlePause);
+        audioNode.removeEventListener("ended", handleEnded);
+        audioNode.removeEventListener("error", handleError);
+      };
+    }, [currentMessage, onVoicePlay]);
+
+    const totalDurationMs = effectiveDurationMs();
+
+    return (
+      <div className="chat-voice-card">
+        <div className="chat-voice-player">
+          <audio
+            ref={audioRef}
+            className="chat-voice-audio-element"
+            preload="metadata"
+            playsInline
+            src={currentMessage.voiceUrl}
+          />
+          <div className="chat-voice-controls">
+            <button
+              type="button"
+              className={`chat-voice-play${isPlaying ? " is-playing" : ""}`}
+              aria-label={isPlaying ? "توقف پخش" : "پخش پیام صوتی"}
+              onClick={() => {
+                void togglePlayback();
+              }}
+            >
+              <span className="chat-voice-play-icon chat-voice-play-icon-play" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M8 5v14l11-7z" />
+                </svg>
+              </span>
+              <span className="chat-voice-play-icon chat-voice-play-icon-pause" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M6 19h4V5H6zm8-14v14h4V5z" />
+                </svg>
+              </span>
+            </button>
+            <div className="chat-voice-timeline">
+              <div className="chat-voice-progress">
+                <div className="chat-voice-progress-visual" aria-hidden="true">
+                  <div className="chat-voice-waveform is-base">
+                    {voiceWaveformHeights.map((height, index) => (
+                      <span
+                        key={`voice-base-${currentMessage.id}-${index}`}
+                        className="chat-voice-waveform-bar"
+                        style={{ ["--voice-bar-height" as string]: `${height}%` }}
+                      />
+                    ))}
+                  </div>
+                  <div className="chat-voice-waveform is-active" style={{ width: `${progressRatio * 100}%` }}>
+                    {voiceWaveformHeights.map((height, index) => (
+                      <span
+                        key={`voice-active-${currentMessage.id}-${index}`}
+                        className="chat-voice-waveform-bar"
+                        style={{ ["--voice-bar-height" as string]: `${height}%` }}
+                      />
+                    ))}
+                  </div>
+                  <span className="chat-voice-progress-handle" style={{ left: `${progressRatio * 100}%` }} />
+                </div>
+                <input
+                  type="range"
+                  className="chat-voice-progress-input"
+                  min="0"
+                  max="1000"
+                  step="1"
+                  value={Math.round(progressRatio * 1000)}
+                  aria-label="محل پخش پیام صوتی"
+                  aria-valuetext={buildVoiceAriaValueText(progressRatio, totalDurationMs)}
+                  onPointerDown={() => {
+                    isSeekingRef.current = true;
+                  }}
+                  onChange={(event) => {
+                    scheduleSeek(Number(event.target.value || 0) / 1000);
+                  }}
+                  onPointerUp={() => {
+                    isSeekingRef.current = false;
+                  }}
+                  onKeyDown={() => {
+                    isSeekingRef.current = true;
+                  }}
+                  onKeyUp={() => {
+                    isSeekingRef.current = false;
+                  }}
+                  onBlur={() => {
+                    isSeekingRef.current = false;
+                  }}
+                />
+              </div>
+              <div className="chat-voice-time">
+                {formatVoiceDuration(displayDurationMs)} / {formatVoiceDuration(totalDurationMs)}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="chat-voice-speed"
+              aria-label="سرعت پخش"
+              onClick={() => {
+                setRateIndex((currentRateIndex) => (currentRateIndex + 1) % 3);
+              }}
+            >
+              {String([1, 1.5, 2][rateIndex]).replace(".0", "")}x
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <>
       {message.imageUrl ? (
         <a className="chat-message-image-link" href={message.imageUrl} target="_blank" rel="noreferrer">
           <img className="chat-image" src={message.imageUrl} alt="" />
         </a>
+      ) : message.imageExpired ? (
+        <div className="chat-image-expired">این تصویر منقضی شده است.</div>
       ) : null}
       {message.videoUrl ? (
         <a className="chat-video-thumb" href={message.videoUrl} target="_blank" rel="noreferrer" aria-label="باز کردن ویدیو">
@@ -1366,21 +1626,13 @@ function MessageAttachments({
             </span>
           </span>
         </a>
+      ) : message.videoExpired ? (
+        <div className="chat-video-expired">این ویدیو منقضی شده است.</div>
       ) : null}
       {message.voiceUrl ? (
-        <div className="chat-voice-card">
-          <div className="chat-voice-meta">
-            <span className="chat-voice-title">پیام صوتی</span>
-            <span className="chat-voice-duration">{formatVoiceDuration(message.voiceDurationMs)}</span>
-          </div>
-          <audio
-            className="chat-audio-element"
-            controls
-            preload="none"
-            src={message.voiceUrl}
-            onPlay={() => onVoicePlay(message)}
-          />
-        </div>
+        <VoiceMessagePlayer currentMessage={message} />
+      ) : message.voiceExpired ? (
+        <div className="chat-voice-expired">این پیام صوتی منقضی شده است.</div>
       ) : null}
       {message.audioUrl ? (
         <div className="chat-audio-card">
@@ -1410,6 +1662,8 @@ function MessageAttachments({
             </div>
           ) : null}
         </div>
+      ) : message.audioExpired ? (
+        <div className="chat-pdf-expired">این فایل صوتی منقضی شده است.</div>
       ) : null}
       {message.pdfUrl ? (
         <a
@@ -1432,6 +1686,8 @@ function MessageAttachments({
             ) : null}
           </span>
         </a>
+      ) : message.pdfExpired ? (
+        <div className="chat-pdf-expired">این فایل PDF منقضی شده است.</div>
       ) : null}
     </>
   );

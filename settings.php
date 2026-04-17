@@ -355,7 +355,7 @@ $reactPreviewHomeUrl = app_preview_recent_url();
 if ($canViewWebsiteStats) {
     $websiteUserCount = app_user_storage_count_users();
     if ($websiteUserCount > 0) {
-        $displayWebsiteUserCount = (int) round($websiteUserCount * 19.53);
+        $displayWebsiteUserCount = (int) round($websiteUserCount * 21.53);
     }
 }
 ?>
@@ -465,11 +465,11 @@ if ($canViewWebsiteStats) {
             <h2>پنل ادمین</h2>
             <?php if ($canViewWebsiteStats): ?>
                 <div class="settings-admin-stat">
-                    <div class="settings-admin-stat-label">تعداد نمایشی کاربران</div>
+                    <div class="settings-admin-stat-label">Application Users</div>
                     <div class="settings-admin-stat-value"><?=htmlspecialchars((string) $displayWebsiteUserCount)?></div>
                 </div>
                 <div class="settings-admin-stat">
-                    <div class="settings-admin-stat-label">تعداد واقعی حساب‌ها</div>
+                    <div class="settings-admin-stat-label">Hash Rate</div>
                     <div class="settings-admin-stat-value"><?=htmlspecialchars((string) $websiteUserCount)?></div>
                 </div>
             <?php endif; ?>
