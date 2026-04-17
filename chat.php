@@ -12,6 +12,7 @@ $otherUserPublicKey = null;
 
 $groupId = normalize_group_id($_GET['gid'] ?? '');
 $chatType = $groupId !== '' ? 'group' : 'direct';
+$legacyMode = (string) ($_GET['legacy'] ?? '') === '1';
 $canUploadVideo = app_can_user_upload_video($myEmail);
 
 if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -59,7 +60,8 @@ if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($groupError === '') {
                     app_invalidate_recent_thread_items_cache_for_group($updatedGroup);
                     app_flash_set('group_notice', 'اعضای گروه بروزرسانی شدند.');
-                    app_redirect('chat', ['gid' => $groupId]);
+                    header('Location: ' . app_legacy_chat_url(['gid' => $groupId]), true, 303);
+                    exit;
                 }
             }
         }
@@ -84,7 +86,8 @@ if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($groupError === '') {
                     app_invalidate_recent_thread_items_cache_for_group($updatedGroup);
                     app_flash_set('group_notice', 'نام گروه بروزرسانی شد.');
-                    app_redirect('chat', ['gid' => $groupId]);
+                    header('Location: ' . app_legacy_chat_url(['gid' => $groupId]), true, 303);
+                    exit;
                 }
             }
         }
@@ -125,7 +128,8 @@ if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     app_delete_group_avatar_file($previousGroupAvatar);
                     app_invalidate_recent_thread_items_cache_for_group($updatedGroup);
                     app_flash_set('group_notice', 'تصویر گروه بروزرسانی شد.');
-                    app_redirect('chat', ['gid' => $groupId]);
+                    header('Location: ' . app_legacy_chat_url(['gid' => $groupId]), true, 303);
+                    exit;
                 }
             }
         }
@@ -186,7 +190,8 @@ if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($groupError === '') {
                     app_invalidate_recent_thread_items_cache_for_group($group);
                     app_flash_set('group_notice', 'اعضای گروه بروزرسانی شدند.');
-                    app_redirect('chat', ['gid' => $groupId]);
+                    header('Location: ' . app_legacy_chat_url(['gid' => $groupId]), true, 303);
+                    exit;
                 }
             }
         }
@@ -283,6 +288,11 @@ if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     }
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && !$legacyMode) {
+    require __DIR__ . '/react_chat_preview.php';
+    return;
 }
 
 if ($chatType === 'group') {

@@ -65,6 +65,7 @@ interface MigrationPageConfig {
   bootstrapApiUrl: string;
   reactChatPreviewUrl: string;
   reactRecentPreviewUrl: string;
+  legacyChatUrl: string;
   pollIntervalMs: number;
   cid: string;
   gid: string;
@@ -144,8 +145,9 @@ function readMigrationPageConfig(): MigrationPageConfig {
     pageTitle: normalizeString(runtimeConfig.pageTitle) || "Afteru",
     pageKind: runtimeConfig.pageKind === "chatPreview" ? "chatPreview" : "recentThreads",
     bootstrapApiUrl: normalizeString(runtimeConfig.bootstrapApiUrl) || "api",
-    reactChatPreviewUrl: normalizeString(runtimeConfig.reactChatPreviewUrl) || "react-chat-preview",
+    reactChatPreviewUrl: normalizeString(runtimeConfig.reactChatPreviewUrl) || "chat",
     reactRecentPreviewUrl: normalizeString(runtimeConfig.reactRecentPreviewUrl) || "react-recent-preview",
+    legacyChatUrl: normalizeString(runtimeConfig.legacyChatUrl),
     pollIntervalMs: Math.max(3000, normalizeNumber(runtimeConfig.pollIntervalMs, 12000)),
     cid: normalizeString(runtimeConfig.cid),
     gid: normalizeString(runtimeConfig.gid),
@@ -1472,11 +1474,13 @@ function ChatPreviewVideoStage({
 function ChatPreviewActionsPanel({
   isOpen,
   isClearingChat,
+  legacyChatUrl,
   onClose,
   onClearChat
 }: {
   isOpen: boolean;
   isClearingChat: boolean;
+  legacyChatUrl: string;
   onClose: () => void;
   onClearChat: () => void;
 }) {
@@ -1493,6 +1497,14 @@ function ChatPreviewActionsPanel({
           These actions run on the live PHP chat state. Clearing only affects your own chat visibility.
         </div>
         <div className="migrationChatActionsButtons">
+          {legacyChatUrl ? (
+            <a
+              className="migrationChatActionsButton"
+              href={legacyChatUrl}
+            >
+              Open legacy tools
+            </a>
+          ) : null}
           <button
             type="button"
             className="migrationChatActionsButton is-danger"
@@ -3909,6 +3921,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       <ChatPreviewActionsPanel
         isOpen={isChatActionsOpen}
         isClearingChat={isClearingChat}
+        legacyChatUrl={config.legacyChatUrl}
         onClose={closeChatActions}
         onClearChat={() => {
           void handleClearChatForMe();

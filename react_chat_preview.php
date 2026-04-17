@@ -5,6 +5,7 @@ app_bootstrap_session();
 require_logged_in_user_or_403();
 $groupId = normalize_group_id($_GET['gid'] ?? '');
 $chatCid = $groupId === '' ? trim((string) ($_GET['cid'] ?? '')) : '';
+$threadParams = $groupId !== '' ? ['gid' => $groupId] : ['cid' => $chatCid];
 $autoAnswerCallSessionId = strtolower(trim((string) ($_GET['auto_answer_call'] ?? ($_GET['answer_call'] ?? ''))));
 if ($autoAnswerCallSessionId !== '' && preg_match('/^[a-f0-9]{32}$/', $autoAnswerCallSessionId) !== 1) {
     $autoAnswerCallSessionId = '';
@@ -51,7 +52,9 @@ window.AfteruMigrationConfig = <?=json_encode([
     'pageTitle' => 'Afteru Chat',
     'pageKind' => 'chatPreview',
     'bootstrapApiUrl' => app_url('api'),
+    'reactChatPreviewUrl' => app_react_chat_url(),
     'reactRecentPreviewUrl' => app_react_recent_url(),
+    'legacyChatUrl' => app_legacy_chat_url($threadParams),
     'pollIntervalMs' => 8000,
     'cid' => $chatCid,
     'gid' => $groupId,

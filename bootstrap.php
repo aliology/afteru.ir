@@ -827,7 +827,13 @@ function app_react_recent_url($params = []) {
 }
 
 function app_react_chat_url($params = []) {
-    return app_url('react-chat-preview', $params);
+    return app_url('chat', $params);
+}
+
+function app_legacy_chat_url($params = []) {
+    $params = is_array($params) ? $params : [];
+    $params['legacy'] = '1';
+    return app_url('chat', $params);
 }
 
 function app_frontend_build_entry($entryName = 'index.html') {
