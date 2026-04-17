@@ -3407,6 +3407,9 @@ if ($action === 'react_chat_preview_bootstrap') {
     $threadAvatarUrl = '';
     $threadAvatarInitial = '';
     $chatCid = '';
+    $otherEmail = '';
+    $otherPublicKey = null;
+    $groupMemberKeys = [];
     $currentUser = app_user_record($myEmail);
 
     if ($chatType === 'group') {
@@ -3434,6 +3437,9 @@ if ($action === 'react_chat_preview_bootstrap') {
                 'url' => app_user_profile_image_url($memberUser),
                 'initial' => app_avatar_initial($memberLabel),
             ];
+        }
+        foreach (app_group_public_key_map($group, $users) as $memberEmail => $memberPublicKey) {
+            $groupMemberKeys[$memberEmail] = app_validate_public_key_jwk($memberPublicKey);
         }
 
         $threadTitle = (string) ($group['name'] ?? 'Group');
@@ -3471,6 +3477,8 @@ if ($action === 'react_chat_preview_bootstrap') {
         $threadAvatarUrl = app_user_profile_image_url(app_user_summary_record($otherEmail));
         $threadAvatarInitial = app_avatar_initial($threadTitle);
         $chatCid = build_cid($userOne, $userTwo);
+        $otherUser = app_user_record($otherEmail, $users);
+        $otherPublicKey = is_array($otherUser) ? app_validate_public_key_jwk($otherUser['public_key'] ?? null) : null;
     }
 
     echo json_encode([
@@ -3490,6 +3498,9 @@ if ($action === 'react_chat_preview_bootstrap') {
         'csrf_token' => csrf_token(),
         'email_name_map' => $emailMap,
         'email_avatar_map' => $emailAvatarMap,
+        'other_email' => $otherEmail,
+        'other_public_key' => $otherPublicKey,
+        'group_member_keys' => $groupMemberKeys,
         'current_user_crypto' => [
             'email' => $myEmail,
             'cryptoVersion' => is_array($currentUser) ? ($currentUser['crypto_version'] ?? null) : null,

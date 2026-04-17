@@ -1,3 +1,4 @@
+import type { ChatPublicKeyJwk } from "./authTypes";
 import type { CurrentUserCryptoState, MessageVersion, ThreadType } from "./chatTypes";
 
 export interface PhpChatReactionSummaryItem {
@@ -143,6 +144,8 @@ export interface PhpPreviewAvatarEntry {
   initial: string;
 }
 
+export type PhpPreviewPublicKeyMap = Record<string, ChatPublicKeyJwk | null>;
+
 export interface PhpRecentPreviewBootstrapResponse {
   ok: boolean;
   page_title: string;
@@ -168,5 +171,8 @@ export interface PhpChatPreviewBootstrapResponse {
   csrf_token: string;
   email_name_map: Record<string, string>;
   email_avatar_map: Record<string, PhpPreviewAvatarEntry>;
+  other_email: string;
+  other_public_key: ChatPublicKeyJwk | null;
+  group_member_keys: PhpPreviewPublicKeyMap;
   current_user_crypto: CurrentUserCryptoState | null;
 }

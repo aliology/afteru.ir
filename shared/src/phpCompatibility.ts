@@ -14,6 +14,7 @@ import type {
   PhpReadStateResponse,
   PhpRtcDescription
 } from "./phpApiTypes";
+import type { ChatPublicKeyJwk } from "./authTypes";
 import type { CurrentUserCryptoState, RecentThreadItem } from "./chatTypes";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -82,6 +83,41 @@ function normalizePreviewAvatarMap(value: unknown): Record<string, PhpPreviewAva
     if (normalizedEntry !== null) {
       nextEntries[key] = normalizedEntry;
     }
+    return nextEntries;
+  }, {});
+}
+
+function normalizePublicKeyJwk(value: unknown): ChatPublicKeyJwk | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const kty = normalizeString(value.kty);
+  const n = normalizeString(value.n);
+  const e = normalizeString(value.e);
+  if (kty !== "RSA" || !n || !e) {
+    return null;
+  }
+
+  return {
+    kty: "RSA",
+    n,
+    e,
+    alg: normalizeString(value.alg) || undefined,
+    ext: Object.prototype.hasOwnProperty.call(value, "ext") ? normalizeBoolean(value.ext) : undefined,
+    key_ops: Array.isArray(value.key_ops)
+      ? value.key_ops.map(normalizeString).filter((entry) => entry !== "")
+      : undefined
+  };
+}
+
+function normalizePreviewPublicKeyMap(value: unknown): Record<string, ChatPublicKeyJwk | null> {
+  if (!isRecord(value)) {
+    return {};
+  }
+
+  return Object.entries(value).reduce<Record<string, ChatPublicKeyJwk | null>>((nextEntries, [key, entryValue]) => {
+    nextEntries[key] = normalizePublicKeyJwk(entryValue);
     return nextEntries;
   }, {});
 }
@@ -354,6 +390,9 @@ export function normalizePhpChatPreviewBootstrapResponse(payload: unknown): PhpC
       csrf_token: "",
       email_name_map: {},
       email_avatar_map: {},
+      other_email: "",
+      other_public_key: null,
+      group_member_keys: {},
       current_user_crypto: null
     };
   }
@@ -377,6 +416,9 @@ export function normalizePhpChatPreviewBootstrapResponse(payload: unknown): PhpC
     csrf_token: normalizeString(payload.csrf_token),
     email_name_map: normalizeStringMap(payload.email_name_map),
     email_avatar_map: normalizePreviewAvatarMap(payload.email_avatar_map),
+    other_email: normalizeString(payload.other_email),
+    other_public_key: normalizePublicKeyJwk(payload.other_public_key),
+    group_member_keys: normalizePreviewPublicKeyMap(payload.group_member_keys),
     current_user_crypto: normalizeCurrentUserCryptoState(payload.current_user_crypto)
   };
 }

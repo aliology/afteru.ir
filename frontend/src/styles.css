@@ -371,6 +371,21 @@ body {
   box-shadow: 0 8px 18px rgba(0, 0, 0, 0.18);
   font-size: 1.15rem;
   opacity: 0.72;
+  transition: transform 140ms ease, opacity 140ms ease, background-color 140ms ease;
+}
+
+.migrationComposerButton:disabled,
+.migrationComposerSendButton:disabled {
+  cursor: not-allowed;
+}
+
+.migrationComposerSendButton:not(:disabled) {
+  opacity: 1;
+  cursor: pointer;
+}
+
+.migrationComposerSendButton:not(:disabled):hover {
+  transform: translateY(-1px);
 }
 
 .migrationComposerSendButton {
@@ -393,8 +408,25 @@ body {
   opacity: 0.95;
 }
 
+.migrationComposerInput:disabled {
+  cursor: not-allowed;
+  opacity: 0.68;
+}
+
 .migrationComposerInput::placeholder {
   color: rgba(226, 232, 240, 0.72);
+}
+
+.migrationComposerError {
+  width: min(960px, calc(100vw - 24px));
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: rgba(127, 29, 29, 0.88);
+  border: 1px solid rgba(254, 202, 202, 0.24);
+  color: #fee2e2;
+  text-align: center;
+  font-size: 0.88rem;
+  line-height: 1.5;
 }
 
 .migrationComposerHint {

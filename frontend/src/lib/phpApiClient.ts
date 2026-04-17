@@ -1,4 +1,5 @@
 import {
+  normalizePhpChatMessageRow,
   mapPhpNotificationThreadToRecentThreadItem,
   normalizePhpChatPreviewBootstrapResponse,
   normalizePhpChatFetchPayload,
@@ -8,9 +9,11 @@ import {
   normalizePhpReadStateResponse
 } from "@afteru/shared";
 import type {
+  PhpChatSendResponse,
   PhpChatPreviewBootstrapResponse,
   NormalizedPhpChatFetchPayload,
   NormalizedPhpReadStateResponse,
+  PhpChatMessageRow,
   PhpIncomingCallPollResponse,
   PhpMessageNotificationsResponse,
   PhpRecentPreviewBootstrapResponse,
@@ -80,4 +83,13 @@ export async function fetchPhpChatPreviewBootstrap(
   init?: RequestInit
 ): Promise<PhpChatPreviewBootstrapResponse> {
   return normalizePhpChatPreviewBootstrapResponse(await fetchJson(url, init));
+}
+
+export async function sendPhpChatMessage(url: string, init?: RequestInit): Promise<PhpChatMessageRow> {
+  const payload = await fetchJson(url, init);
+  if (!payload || typeof payload !== "object" || !("ok" in payload) || !("message" in payload)) {
+    throw new Error("The PHP send endpoint returned an invalid JSON response.");
+  }
+
+  return normalizePhpChatMessageRow((payload as PhpChatSendResponse).message);
 }

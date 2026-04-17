@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type {
+  ChatPublicKeyJwk,
   ChatMessage,
   CurrentUserCryptoState,
   PhpChatMessageRow,
@@ -12,7 +13,8 @@ import {
   fetchPhpChatMessages,
   fetchPhpChatPreviewBootstrap,
   fetchPhpRecentPreviewBootstrap,
-  fetchPhpRecentThreads
+  fetchPhpRecentThreads,
+  sendPhpChatMessage
 } from "./lib/phpApiClient";
 
 type PageKind = "recentThreads" | "chatPreview";
@@ -46,6 +48,9 @@ interface MigrationRuntimeConfig extends MigrationPageConfig {
   csrfToken: string;
   emailNameMap: Record<string, string>;
   emailAvatarMap: Record<string, MigrationAvatarEntry>;
+  otherEmail: string;
+  otherPublicKey: ChatPublicKeyJwk | null;
+  groupMemberKeys: Record<string, ChatPublicKeyJwk | null>;
   currentUserCrypto: CurrentUserCryptoState | null;
 }
 
@@ -58,6 +63,10 @@ declare global {
       cryptoUnavailableMessage: () => string;
       decryptMessage: (row: unknown) => Promise<string>;
       ensureCurrentUserReady: () => Promise<void>;
+      encryptMessageFor: (otherEmail: string, otherPublicJwk: ChatPublicKeyJwk, plaintext: string) => Promise<unknown>;
+      encryptMessageForMany: (publicKeyMap: Record<string, ChatPublicKeyJwk>, plaintext: string) => Promise<unknown>;
+      hasAllPeerPublicKeys: (publicKeyMap: Record<string, ChatPublicKeyJwk | null | undefined>) => boolean;
+      hasPeerPublicKey: (publicKey: ChatPublicKeyJwk | null | undefined) => boolean;
       setStatus: (message: string, isError?: boolean) => void;
       supportsRequiredCrypto: () => boolean;
     };
@@ -127,6 +136,9 @@ function buildRuntimeConfigFromRecentBootstrap(
     csrfToken: "",
     emailNameMap: {},
     emailAvatarMap: {},
+    otherEmail: "",
+    otherPublicKey: null,
+    groupMemberKeys: {},
     currentUserCrypto: null
   };
 }
@@ -152,6 +164,9 @@ function buildRuntimeConfigFromChatBootstrap(
     csrfToken: bootstrap.csrf_token,
     emailNameMap: bootstrap.email_name_map,
     emailAvatarMap: bootstrap.email_avatar_map,
+    otherEmail: bootstrap.other_email,
+    otherPublicKey: bootstrap.other_public_key,
+    groupMemberKeys: bootstrap.group_member_keys,
     currentUserCrypto: bootstrap.current_user_crypto
   };
 }
@@ -186,6 +201,10 @@ function buildChatFetchUrl(config: MigrationRuntimeConfig, lastCursorTime: numbe
   }
 
   return `${config.chatFetchApiUrl}?${params.toString()}`;
+}
+
+function buildChatSendUrl(config: MigrationRuntimeConfig) {
+  return config.apiUrl;
 }
 
 function resolveChatPreviewUrl(config: MigrationRuntimeConfig, thread: RecentThreadItem) {
@@ -542,7 +561,7 @@ function ChatPreviewTopBar({ config }: { config: MigrationRuntimeConfig }) {
         </div>
       </div>
       <div className="migrationPreviewBanner" role="note">
-        This preview renders the live thread safely. Sending, editing, and uploads remain on the PHP page for now.
+        This preview renders the live thread safely. Text messages now post through the live PHP endpoint, while attachments and advanced actions stay on the PHP page for now.
       </div>
     </div>
   );
@@ -596,7 +615,11 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [errorMessage, setErrorMessage] = useState("");
   const [isLoading, setIsLoading] = useState(true);
+  const [composerText, setComposerText] = useState("");
+  const [composerError, setComposerError] = useState("");
+  const [isSending, setIsSending] = useState(false);
   const chatBoxRef = useRef<HTMLDivElement | null>(null);
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const lastCursorTimeRef = useRef(0);
 
   useEffect(() => {
@@ -675,6 +698,123 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     chatBoxRef.current.scrollTop = chatBoxRef.current.scrollHeight;
   }, [messages]);
 
+  async function handleComposerSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    const messageText = composerText.trim();
+    if (!messageText || isSending || isLoading || !!errorMessage) {
+      return;
+    }
+
+    const body = new FormData();
+    body.set("action", "send");
+    body.set("csrf_token", config.csrfToken);
+    body.set("response_format", "json");
+
+    let sentSecurely = false;
+
+    try {
+      setIsSending(true);
+      setComposerError("");
+
+      if (config.threadType === "group") {
+        body.set("gid", config.gid);
+        const peerKeys = Object.entries(config.groupMemberKeys).reduce<Record<string, ChatPublicKeyJwk>>(
+          (nextKeys, [email, publicKey]) => {
+            if (email !== config.myEmail && publicKey) {
+              nextKeys[email] = publicKey;
+            }
+            return nextKeys;
+          },
+          {}
+        );
+
+        if (
+          window.ChatCrypto &&
+          typeof window.ChatCrypto.encryptMessageForMany === "function" &&
+          typeof window.ChatCrypto.hasAllPeerPublicKeys === "function" &&
+          window.ChatCrypto.hasAllPeerPublicKeys(peerKeys)
+        ) {
+          await window.ChatCrypto.ensureCurrentUserReady();
+          body.set("payload", JSON.stringify(await window.ChatCrypto.encryptMessageForMany(peerKeys, messageText)));
+          sentSecurely = true;
+        } else {
+          body.set("msg", messageText);
+        }
+      } else {
+        body.set("cid", config.cid);
+
+        if (
+          config.otherEmail &&
+          config.otherPublicKey &&
+          window.ChatCrypto &&
+          typeof window.ChatCrypto.encryptMessageFor === "function" &&
+          typeof window.ChatCrypto.hasPeerPublicKey === "function" &&
+          window.ChatCrypto.hasPeerPublicKey(config.otherPublicKey)
+        ) {
+          await window.ChatCrypto.ensureCurrentUserReady();
+          body.set(
+            "payload",
+            JSON.stringify(await window.ChatCrypto.encryptMessageFor(config.otherEmail, config.otherPublicKey, messageText))
+          );
+          sentSecurely = true;
+        } else {
+          body.set("msg", messageText);
+        }
+      }
+
+      const sentRow = await sendPhpChatMessage(buildChatSendUrl(config), {
+        method: "POST",
+        body,
+        credentials: "same-origin",
+        cache: "no-store"
+      });
+      const [nextMessage] = await decryptChatRows([sentRow], config.myEmail);
+
+      setMessages((currentMessages) => {
+        const mergedMessages = mergeMessages(currentMessages, nextMessage ? [nextMessage] : []);
+        lastCursorTimeRef.current = mergedMessages.reduce((latestCursorTime, message) => {
+          const nextCursorTime = message.cursorTime || message.time;
+          return nextCursorTime > latestCursorTime ? nextCursorTime : latestCursorTime;
+        }, lastCursorTimeRef.current);
+        return mergedMessages;
+      });
+      setComposerText("");
+
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+        window.ChatCrypto.setStatus(
+          sentSecurely ? "Message sent with end-to-end encryption." : "Message sent using PHP compatibility mode.",
+          false
+        );
+      }
+
+      window.setTimeout(() => {
+        composerRef.current?.focus();
+      }, 0);
+    } catch (error) {
+      const nextMessage = error instanceof Error ? error.message : "Message send failed.";
+      setComposerError(nextMessage);
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+        window.ChatCrypto.setStatus(nextMessage, true);
+      }
+    } finally {
+      setIsSending(false);
+    }
+  }
+
+  function handleComposerKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key !== "Enter" || event.shiftKey) {
+      return;
+    }
+
+    event.preventDefault();
+    if (!composerText.trim() || isSending || isLoading || !!errorMessage) {
+      return;
+    }
+
+    event.currentTarget.form?.requestSubmit();
+  }
+
   return (
     <main className="chat-container migrationChatPreviewRoot">
       <ChatPreviewTopBar config={config} />
@@ -703,7 +843,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
           <ChatPreviewMessage key={message.id} config={config} message={message} />
         )) : null}
       </div>
-      <form className="chat-form migrationChatForm" onSubmit={(event) => event.preventDefault()}>
+      <form className="chat-form migrationChatForm" onSubmit={handleComposerSubmit}>
         <div className="chat-edit-bar migrationComposerOverlay" hidden>
           <span className="chat-edit-label">Editing will be connected in a later migration step</span>
           <button type="button" className="chat-edit-cancel" disabled>Cancel</button>
@@ -726,24 +866,28 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
           <button
             type="button"
             className="chat-attach-button migrationComposerButton"
-            aria-label="Emoji picker preview"
-            title="Emoji picker preview"
+            aria-label="Emoji picker comes next"
+            title="Emoji picker comes next"
             disabled
           >
             <span aria-hidden="true">☺</span>
           </button>
           <textarea
             id="msg"
+            ref={composerRef}
             className="migrationComposerInput"
-            placeholder="Message sending stays on the live PHP chat for now..."
+            placeholder={isSending ? "Sending message..." : "Write a message in the React migration preview..."}
             rows={1}
-            disabled
+            value={composerText}
+            onChange={(event) => setComposerText(event.target.value)}
+            onKeyDown={handleComposerKeyDown}
+            disabled={isSending || isLoading || !!errorMessage}
           />
           <button
             type="button"
             className="chat-attach-button migrationComposerButton"
-            aria-label="Attachment preview"
-            title="Attachment preview"
+            aria-label="Attachments come next"
+            title="Attachments come next"
             disabled
           >
             <span aria-hidden="true">📎</span>
@@ -752,15 +896,16 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
             type="submit"
             id="send-btn"
             className="migrationComposerSendButton"
-            aria-label="Send preview"
-            title="Send preview"
-            disabled
+            aria-label="Send message"
+            title="Send message"
+            disabled={!composerText.trim() || isSending || isLoading || !!errorMessage}
           >
             <span aria-hidden="true">➤</span>
           </button>
         </div>
+        {composerError ? <div className="migrationComposerError">{composerError}</div> : null}
         <div className="migrationComposerHint">
-          Next migration step here will connect this composer to the current PHP send flow without changing the UI.
+          Text sending is now using the current PHP `send` endpoint. Attachments, reply, edit, and emoji are still queued for the next step.
         </div>
       </form>
     </main>
