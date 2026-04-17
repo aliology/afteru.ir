@@ -3,6 +3,7 @@ import {
   mapPhpNotificationThreadToRecentThreadItem,
   normalizePhpChatPreviewBootstrapResponse,
   normalizePhpChatFetchPayload,
+  normalizePhpCurrentCall,
   normalizePhpIncomingCallPollResponse,
   normalizePhpMessageNotificationsResponse,
   normalizePhpRecentPreviewBootstrapResponse,
@@ -16,6 +17,7 @@ import type {
   PhpChatMessageRow,
   PhpIncomingCallPollResponse,
   PhpMessageNotificationsResponse,
+  PhpCurrentCall,
   PhpRecentPreviewBootstrapResponse,
   RecentThreadItem
 } from "@afteru/shared";
@@ -24,6 +26,35 @@ interface UploadProgressResponse {
   ok: boolean;
   status: number;
   text: () => Promise<string>;
+}
+
+export interface PhpCallAudioChunk {
+  id: string;
+  seq: number;
+  from: string;
+  mime: string;
+  durationMs: number;
+  streamUrl: string;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function parseCallApiError(responseText: string, fallbackMessage: string): Error {
+  const normalizedText = responseText.trim();
+
+  if (normalizedText !== "") {
+    try {
+      const payload = JSON.parse(normalizedText) as unknown;
+      if (isRecord(payload) && typeof payload.error === "string" && payload.error.trim() !== "") {
+        return new Error(payload.error);
+      }
+    } catch {
+    }
+  }
+
+  return new Error(normalizedText || fallbackMessage);
 }
 
 async function expectOkTextResponse(url: string, init: RequestInit, fallbackMessage: string): Promise<void> {
@@ -209,4 +240,65 @@ export async function deletePhpMessageForMe(url: string, body: URLSearchParams):
     credentials: "same-origin",
     cache: "no-store"
   }, "Message delete failed.");
+}
+
+export async function markPhpVoicePlayed(url: string, body: URLSearchParams): Promise<number> {
+  const payload = await fetchJson(url, {
+    method: "POST",
+    body,
+    credentials: "same-origin",
+    cache: "no-store"
+  });
+
+  if (!payload || typeof payload !== "object" || !("ok" in payload)) {
+    throw new Error("Voice playback acknowledgement failed.");
+  }
+
+  const deleteAfter = "delete_after" in payload ? Number((payload as { delete_after?: unknown }).delete_after) : 0;
+  return Number.isFinite(deleteAfter) ? Math.max(0, deleteAfter) : 0;
+}
+
+export async function submitPhpCallAction(url: string, body: FormData, fallbackMessage: string): Promise<PhpCurrentCall | null> {
+  const response = await fetch(url, {
+    method: "POST",
+    body,
+    credentials: "same-origin",
+    cache: "no-store"
+  });
+  const responseText = await response.text();
+
+  let payload: unknown = null;
+  if (responseText.trim() !== "") {
+    try {
+      payload = JSON.parse(responseText) as unknown;
+    } catch {
+      throw new Error(fallbackMessage);
+    }
+  }
+
+  if (!response.ok || !isRecord(payload) || payload.ok === false) {
+    throw parseCallApiError(responseText, fallbackMessage);
+  }
+
+  return normalizePhpCurrentCall(payload.call);
+}
+
+export async function fetchPhpCallAudioChunks(url: string, init?: RequestInit): Promise<PhpCallAudioChunk[]> {
+  const payload = await fetchJson(url, init);
+  if (!isRecord(payload)) {
+    return [];
+  }
+
+  const rawChunks = Array.isArray(payload.chunks) ? payload.chunks : [];
+  return rawChunks
+    .filter(isRecord)
+    .map((chunk) => ({
+      id: typeof chunk.id === "string" ? chunk.id : "",
+      seq: Math.max(0, Number(chunk.seq) || 0),
+      from: typeof chunk.from === "string" ? chunk.from : "",
+      mime: typeof chunk.mime === "string" && chunk.mime.trim() !== "" ? chunk.mime : "audio/webm",
+      durationMs: Math.max(0, Number(chunk.duration_ms) || 0),
+      streamUrl: typeof chunk.stream_url === "string" ? chunk.stream_url : ""
+    }))
+    .filter((chunk) => chunk.id !== "" && chunk.streamUrl !== "");
 }

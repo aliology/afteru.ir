@@ -3511,6 +3511,12 @@ if ($action === 'react_chat_preview_bootstrap') {
             'audio_max_label' => app_format_upload_limit_label(APP_AUDIO_UPLOAD_MAX_BYTES),
             'pdf_max_bytes' => APP_PDF_UPLOAD_MAX_BYTES,
             'pdf_max_label' => app_format_upload_limit_label(APP_PDF_UPLOAD_MAX_BYTES),
+            'enable_voice_messages' => true,
+            'voice_max_bytes' => APP_VOICE_UPLOAD_MAX_BYTES,
+            'voice_max_duration_seconds' => APP_VOICE_MAX_DURATION_SECONDS,
+            'voice_recording_bits_per_second' => APP_VOICE_RECORDING_BITS_PER_SECOND,
+            'call_audio_max_bytes' => APP_CALL_AUDIO_MAX_BYTES,
+            'call_audio_max_duration_seconds' => APP_CALL_AUDIO_MAX_DURATION_SECONDS,
             'media_retention_hours' => app_effective_media_retention_hours($myEmail),
         ],
         'current_user_crypto' => [

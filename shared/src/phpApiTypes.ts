@@ -156,6 +156,12 @@ export interface PhpChatUploadLimits {
   audio_max_label: string;
   pdf_max_bytes: number;
   pdf_max_label: string;
+  enable_voice_messages: boolean;
+  voice_max_bytes: number;
+  voice_max_duration_seconds: number;
+  voice_recording_bits_per_second: number;
+  call_audio_max_bytes: number;
+  call_audio_max_duration_seconds: number;
   media_retention_hours: number;
 }
 

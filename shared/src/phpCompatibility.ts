@@ -135,6 +135,12 @@ function normalizePhpChatUploadLimits(value: unknown): PhpChatUploadLimits {
       audio_max_label: "",
       pdf_max_bytes: 0,
       pdf_max_label: "",
+      enable_voice_messages: false,
+      voice_max_bytes: 0,
+      voice_max_duration_seconds: 90,
+      voice_recording_bits_per_second: 24000,
+      call_audio_max_bytes: 0,
+      call_audio_max_duration_seconds: 20,
       media_retention_hours: 24
     };
   }
@@ -149,6 +155,12 @@ function normalizePhpChatUploadLimits(value: unknown): PhpChatUploadLimits {
     audio_max_label: normalizeString(value.audio_max_label),
     pdf_max_bytes: Math.max(0, normalizeNumber(value.pdf_max_bytes)),
     pdf_max_label: normalizeString(value.pdf_max_label),
+    enable_voice_messages: normalizeBoolean(value.enable_voice_messages),
+    voice_max_bytes: Math.max(0, normalizeNumber(value.voice_max_bytes)),
+    voice_max_duration_seconds: Math.max(1, normalizeNumber(value.voice_max_duration_seconds) || 90),
+    voice_recording_bits_per_second: Math.max(1, normalizeNumber(value.voice_recording_bits_per_second) || 24000),
+    call_audio_max_bytes: Math.max(0, normalizeNumber(value.call_audio_max_bytes)),
+    call_audio_max_duration_seconds: Math.max(1, normalizeNumber(value.call_audio_max_duration_seconds) || 20),
     media_retention_hours: Math.max(1, normalizeNumber(value.media_retention_hours) || 24)
   };
 }

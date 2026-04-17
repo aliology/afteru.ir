@@ -5,23 +5,30 @@ import type {
   CurrentUserCryptoState,
   PhpChatMessageRow,
   PhpChatPreviewBootstrapResponse,
+  PhpCurrentCall,
   PhpRecentPreviewBootstrapResponse,
   RecentThreadItem,
   ThreadType
 } from "@afteru/shared";
 import {
+  fetchPhpCallAudioChunks,
   deletePhpMessageForMe,
   editPhpOwnMessage,
   fetchPhpChatMessages,
   fetchPhpChatPreviewBootstrap,
   fetchPhpRecentPreviewBootstrap,
   fetchPhpRecentThreads,
+  markPhpVoicePlayed,
   sendPhpChatMessage,
   sendPhpChatMessageWithUploadProgress,
+  submitPhpCallAction,
   setPhpMessageReaction
 } from "./lib/phpApiClient";
+import type { PhpCallAudioChunk } from "./lib/phpApiClient";
 
 type PageKind = "recentThreads" | "chatPreview";
+
+const CALL_AUDIO_SEGMENT_MS = 1200;
 
 interface MigrationAvatarEntry {
   url: string;
@@ -38,6 +45,12 @@ interface MigrationUploadLimits {
   audioMaxLabel: string;
   pdfMaxBytes: number;
   pdfMaxLabel: string;
+  enableVoiceMessages: boolean;
+  voiceMaxBytes: number;
+  voiceMaxDurationSeconds: number;
+  voiceRecordingBitsPerSecond: number;
+  callAudioMaxBytes: number;
+  callAudioMaxDurationSeconds: number;
   mediaRetentionHours: number;
 }
 
@@ -255,6 +268,12 @@ function buildRuntimeConfigFromRecentBootstrap(
       audioMaxLabel: "",
       pdfMaxBytes: 0,
       pdfMaxLabel: "",
+      enableVoiceMessages: false,
+      voiceMaxBytes: 0,
+      voiceMaxDurationSeconds: 90,
+      voiceRecordingBitsPerSecond: 24000,
+      callAudioMaxBytes: 0,
+      callAudioMaxDurationSeconds: 20,
       mediaRetentionHours: 24
     },
     currentUserCrypto: null
@@ -295,6 +314,12 @@ function buildRuntimeConfigFromChatBootstrap(
       audioMaxLabel: bootstrap.upload_limits.audio_max_label,
       pdfMaxBytes: bootstrap.upload_limits.pdf_max_bytes,
       pdfMaxLabel: bootstrap.upload_limits.pdf_max_label,
+      enableVoiceMessages: bootstrap.upload_limits.enable_voice_messages,
+      voiceMaxBytes: bootstrap.upload_limits.voice_max_bytes,
+      voiceMaxDurationSeconds: bootstrap.upload_limits.voice_max_duration_seconds,
+      voiceRecordingBitsPerSecond: bootstrap.upload_limits.voice_recording_bits_per_second,
+      callAudioMaxBytes: bootstrap.upload_limits.call_audio_max_bytes,
+      callAudioMaxDurationSeconds: bootstrap.upload_limits.call_audio_max_duration_seconds,
       mediaRetentionHours: bootstrap.upload_limits.media_retention_hours
     },
     currentUserCrypto: bootstrap.current_user_crypto
@@ -313,7 +338,7 @@ function buildRecentThreadsUrl(apiUrl: string, version: number) {
   return `${apiUrl}?${params.toString()}`;
 }
 
-function buildChatFetchUrl(config: MigrationRuntimeConfig, lastCursorTime: number) {
+function buildChatFetchUrl(config: MigrationRuntimeConfig, lastCursorTime: number, beforeCursorTime = 0, limit = 0) {
   const params = new URLSearchParams({
     action: "fetch",
     include_meta: "1",
@@ -329,12 +354,29 @@ function buildChatFetchUrl(config: MigrationRuntimeConfig, lastCursorTime: numbe
   if (lastCursorTime > 0) {
     params.set("last", String(lastCursorTime));
   }
+  if (beforeCursorTime > 0) {
+    params.set("before", String(beforeCursorTime));
+  }
+  if (limit > 0) {
+    params.set("limit", String(limit));
+  }
 
   return `${config.chatFetchApiUrl}?${params.toString()}`;
 }
 
 function buildChatSendUrl(config: MigrationRuntimeConfig) {
   return config.apiUrl;
+}
+
+function buildCallAudioFetchUrl(config: MigrationRuntimeConfig, sessionId: string, afterSeq: number) {
+  const params = new URLSearchParams({
+    action: "call_audio_fetch",
+    cid: config.cid,
+    session_id: sessionId,
+    after_seq: String(Math.max(0, afterSeq))
+  });
+
+  return `${config.apiUrl}?${params.toString()}`;
 }
 
 function uploadAcceptValue(config: MigrationRuntimeConfig) {
@@ -495,6 +537,66 @@ function uploadActivityLabel(file: File | null, isOptimizingImage: boolean, uplo
   return `Uploading ${attachmentLabel}... ${Math.max(1, Math.min(100, Math.round(uploadProgress)))}%`;
 }
 
+function formatVoiceDuration(durationMs: number) {
+  const totalSeconds = Math.max(0, Math.floor(durationMs / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
+function voiceUploadTimeoutMs(file: File | null) {
+  const sizeBytes = Math.max(0, Number(file?.size || 0));
+  const sizeBlocks = Math.ceil(sizeBytes / (512 * 1024));
+  return Math.min(600000, 210000 + sizeBlocks * 15000);
+}
+
+function selectSupportedVoiceMimeType() {
+  if (typeof MediaRecorder === "undefined") {
+    return "";
+  }
+
+  const candidateMimeTypes = [
+    "audio/mp4",
+    "audio/webm;codecs=opus",
+    "audio/webm",
+    "video/webm;codecs=opus",
+    "video/webm",
+    "audio/ogg;codecs=opus",
+    "audio/ogg"
+  ];
+
+  if (typeof MediaRecorder.isTypeSupported !== "function") {
+    return candidateMimeTypes[0];
+  }
+
+  return candidateMimeTypes.find((mimeType) => MediaRecorder.isTypeSupported(mimeType)) || "";
+}
+
+function createVoiceMediaRecorder(stream: MediaStream, audioBitsPerSecond: number) {
+  const mimeType = selectSupportedVoiceMimeType();
+  const options: MediaRecorderOptions = {};
+
+  if (audioBitsPerSecond > 0) {
+    options.audioBitsPerSecond = audioBitsPerSecond;
+  }
+  if (mimeType) {
+    options.mimeType = mimeType;
+  }
+
+  return new MediaRecorder(stream, options);
+}
+
+function voiceFileExtension(mimeType: string) {
+  const normalizedMimeType = mimeType.toLowerCase();
+  if (normalizedMimeType.includes("ogg")) {
+    return "ogg";
+  }
+  if (normalizedMimeType.includes("mp4") || normalizedMimeType.includes("m4a") || normalizedMimeType.includes("aac")) {
+    return "m4a";
+  }
+  return "webm";
+}
+
 function canvasToBlob(canvas: HTMLCanvasElement, mimeType: string, quality?: number) {
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((blob) => {
@@ -614,6 +716,91 @@ function formatMessageTime(timestamp: number) {
     hour: "2-digit",
     minute: "2-digit"
   });
+}
+
+function callMediaModeLabel(call: PhpCurrentCall | null) {
+  if (!call) {
+    return "";
+  }
+
+  return call.media_mode === "voice_relay" ? "Voice" : "Video";
+}
+
+function currentCallStatusText(call: PhpCurrentCall | null, myEmail: string) {
+  if (!call) {
+    return "";
+  }
+
+  const isInitiator = call.initiator.trim().toLowerCase() === myEmail.trim().toLowerCase();
+  const mediaLabel = callMediaModeLabel(call);
+
+  if (call.status === "ringing") {
+    return isInitiator ? `${mediaLabel} call is ringing...` : `Incoming ${mediaLabel.toLowerCase()} call...`;
+  }
+
+  if (call.status === "active") {
+    return `${mediaLabel} call is active.`;
+  }
+
+  if (call.status === "declined") {
+    return `${mediaLabel} call was declined.`;
+  }
+
+  if (call.end_reason === "missed") {
+    return `Missed ${mediaLabel.toLowerCase()} call.`;
+  }
+
+  return `${mediaLabel} call ended.`;
+}
+
+function callSupportsRequiredFeatures() {
+  return !!(
+    window.isSecureContext !== false &&
+    navigator.mediaDevices &&
+    typeof navigator.mediaDevices.getUserMedia === "function" &&
+    typeof MediaRecorder !== "undefined"
+  );
+}
+
+function currentCallActionLabel(call: PhpCurrentCall | null, myEmail: string) {
+  if (!call) {
+    return "";
+  }
+
+  const isIncoming = call.recipient.trim().toLowerCase() === myEmail.trim().toLowerCase();
+  if (call.status === "ringing") {
+    if (call.media_mode !== "voice_relay") {
+      return "Video call signaling is visible here, but the full video migration still stays on the PHP page.";
+    }
+    return isIncoming ? "Your answer will join the live PHP voice relay." : "Waiting for the other person to answer.";
+  }
+
+  if (call.status === "active" && call.media_mode === "voice_relay") {
+    return "Talk mode records short voice segments and relays them through the existing PHP call endpoints.";
+  }
+
+  return "Current call state is coming from the live PHP chat thread.";
+}
+
+function mapCallErrorMessage(errorMessage: string, fallbackMessage: string) {
+  const normalizedErrorMessage = errorMessage.trim().toUpperCase();
+  if (normalizedErrorMessage === "BUSY") {
+    return "A call is already in progress for this chat.";
+  }
+  if (normalizedErrorMessage === "STATE") {
+    return "The call state changed before the action completed.";
+  }
+  if (normalizedErrorMessage === "CALL") {
+    return "That call session is no longer available.";
+  }
+  if (normalizedErrorMessage === "CHAT") {
+    return "This chat is no longer available for calling.";
+  }
+  if (normalizedErrorMessage === "REQUEST" || normalizedErrorMessage === "DENIED") {
+    return fallbackMessage;
+  }
+
+  return errorMessage.trim() !== "" ? errorMessage : fallbackMessage;
 }
 
 function isEmojiOnlyMessage(text: string) {
@@ -954,7 +1141,13 @@ function MessageReactionPicker({
   );
 }
 
-function MessageAttachments({ message }: { message: ChatMessage }) {
+function MessageAttachments({
+  message,
+  onVoicePlay
+}: {
+  message: ChatMessage;
+  onVoicePlay: (message: ChatMessage) => void;
+}) {
   return (
     <>
       {message.imageUrl ? (
@@ -966,7 +1159,13 @@ function MessageAttachments({ message }: { message: ChatMessage }) {
         <video className="migrationMediaPreview" controls preload="metadata" src={message.videoUrl} />
       ) : null}
       {message.voiceUrl ? (
-        <audio className="migrationAudioPreview" controls preload="none" src={message.voiceUrl} />
+        <audio
+          className="migrationAudioPreview"
+          controls
+          preload="none"
+          src={message.voiceUrl}
+          onPlay={() => onVoicePlay(message)}
+        />
       ) : null}
       {message.audioUrl ? (
         <audio className="migrationAudioPreview" controls preload="none" src={message.audioUrl} />
@@ -982,19 +1181,42 @@ function MessageAttachments({ message }: { message: ChatMessage }) {
 
 function PreviewActionButton({
   label,
-  icon
+  icon,
+  disabled = false,
+  onClick
 }: {
   label: string;
   icon: string;
+  disabled?: boolean;
+  onClick?: () => void;
 }) {
   return (
-    <button type="button" className="migrationChatActionButton" aria-label={label} title={label} disabled>
+    <button
+      type="button"
+      className="migrationChatActionButton"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+    >
       <span aria-hidden="true">{icon}</span>
     </button>
   );
 }
 
-function ChatPreviewTopBar({ config }: { config: MigrationRuntimeConfig }) {
+function ChatPreviewTopBar({
+  config,
+  currentCall,
+  isCallActionBusy,
+  onStartVoiceCall
+}: {
+  config: MigrationRuntimeConfig;
+  currentCall: PhpCurrentCall | null;
+  isCallActionBusy: boolean;
+  onStartVoiceCall: () => void;
+}) {
+  const hasLiveCall = !!currentCall && (currentCall.status === "ringing" || currentCall.status === "active");
+
   return (
     <div className="top-bar chat-top-bar migrationChatTopBar">
       <a href={config.reactRecentPreviewUrl || "react-recent-preview"} className="chat-top-link migrationChatBackLink">
@@ -1002,8 +1224,21 @@ function ChatPreviewTopBar({ config }: { config: MigrationRuntimeConfig }) {
       </a>
       <div className="migrationChatHeaderRow">
         <div className="migrationChatHeaderActions migrationChatHeaderActionsStart">
-          {config.threadType === "direct" ? <PreviewActionButton label="Voice call preview" icon="📞" /> : null}
-          {config.threadType === "direct" ? <PreviewActionButton label="Video call preview" icon="📹" /> : null}
+          {config.threadType === "direct" ? (
+            <PreviewActionButton
+              label={hasLiveCall ? "Voice call is already active" : "Start voice call"}
+              icon="📞"
+              disabled={isCallActionBusy || hasLiveCall}
+              onClick={onStartVoiceCall}
+            />
+          ) : null}
+          {config.threadType === "direct" ? (
+            <PreviewActionButton
+              label="Video call migration comes next"
+              icon="📹"
+              disabled
+            />
+          ) : null}
         </div>
         <div className="migrationChatHeaderIdentity">
           <span className="chat-top-avatar migrationChatTopAvatar" aria-hidden="true">
@@ -1028,7 +1263,98 @@ function ChatPreviewTopBar({ config }: { config: MigrationRuntimeConfig }) {
         </div>
       </div>
       <div className="migrationPreviewBanner" role="note">
-        This preview renders the live thread safely. Text, replies, reactions, edits, deletes, and standard file attachments now run through the live PHP chat actions, while full emoji-picker parity still stays on the PHP page for now.
+        This preview renders the live thread safely. Text, voice messages, replies, reactions, edits, deletes, older-history paging, live seen-state updates, and voice-call relay controls now run through the live PHP chat actions, while full UI parity still stays on the PHP page for now.
+      </div>
+    </div>
+  );
+}
+
+function ChatPreviewCallBanner({
+  call,
+  myEmail,
+  isCallActionBusy,
+  isRecordingCallAudio,
+  isSendingCallAudio,
+  callLiveStatus,
+  onAnswerCall,
+  onDeclineCall,
+  onEndCall,
+  onToggleTalkCapture
+}: {
+  call: PhpCurrentCall | null;
+  myEmail: string;
+  isCallActionBusy: boolean;
+  isRecordingCallAudio: boolean;
+  isSendingCallAudio: boolean;
+  callLiveStatus: string;
+  onAnswerCall: () => void;
+  onDeclineCall: () => void;
+  onEndCall: () => void;
+  onToggleTalkCapture: () => void;
+}) {
+  if (!call) {
+    return null;
+  }
+
+  const isIncoming = call.recipient.trim().toLowerCase() === myEmail.trim().toLowerCase();
+  const isVoiceRelayCall = call.media_mode === "voice_relay";
+  const isActiveVoiceCall = call.status === "active" && isVoiceRelayCall;
+
+  return (
+    <div className={`migrationCallStateBanner is-${call.status}`}>
+      <span className="migrationCallStateLabel">{currentCallStatusText(call, myEmail)}</span>
+      <span className="migrationCallStateDetail">{callLiveStatus || currentCallActionLabel(call, myEmail)}</span>
+      <div className="migrationCallStateActions">
+        {call.status === "ringing" && isIncoming && isVoiceRelayCall ? (
+          <button
+            type="button"
+            className="migrationCallStateButton is-answer"
+            onClick={onAnswerCall}
+            disabled={isCallActionBusy}
+          >
+            Answer
+          </button>
+        ) : null}
+        {call.status === "ringing" && isIncoming && isVoiceRelayCall ? (
+          <button
+            type="button"
+            className="migrationCallStateButton is-danger"
+            onClick={onDeclineCall}
+            disabled={isCallActionBusy}
+          >
+            Decline
+          </button>
+        ) : null}
+        {call.status === "ringing" && !isIncoming ? (
+          <button
+            type="button"
+            className="migrationCallStateButton is-secondary"
+            onClick={onEndCall}
+            disabled={isCallActionBusy}
+          >
+            Cancel
+          </button>
+        ) : null}
+        {isActiveVoiceCall ? (
+          <button
+            type="button"
+            className={`migrationCallStateButton${isRecordingCallAudio ? " is-live" : ""}`}
+            onClick={onToggleTalkCapture}
+            disabled={isCallActionBusy}
+          >
+            {isRecordingCallAudio ? "Stop talking" : isSendingCallAudio ? "Sending..." : "Talk"}
+          </button>
+        ) : null}
+        {call.status === "active" ? (
+          <button
+            type="button"
+            className="migrationCallStateButton is-danger"
+            onClick={onEndCall}
+            disabled={isCallActionBusy}
+          >
+            End call
+          </button>
+        ) : null}
       </div>
     </div>
   );
@@ -1047,7 +1373,8 @@ function ChatPreviewMessage({
   isReactionPickerOpen,
   onEditMessage,
   onDeleteMessage,
-  deletingMessageId
+  deletingMessageId,
+  onVoicePlay
 }: {
   config: MigrationRuntimeConfig;
   message: ChatMessage;
@@ -1062,6 +1389,7 @@ function ChatPreviewMessage({
   onEditMessage: (message: ChatMessage) => void;
   onDeleteMessage: (message: ChatMessage) => void;
   deletingMessageId: string;
+  onVoicePlay: (message: ChatMessage) => void;
 }) {
   const isMine = message.from.trim().toLowerCase() === config.myEmail.trim().toLowerCase();
   const authorLabel = getDisplayName(config, message.from);
@@ -1095,7 +1423,7 @@ function ChatPreviewMessage({
         {message.text ? (
           <div className={`chat-message-text${isEmojiOnlyMessage(message.text) ? " is-emoji-only" : ""}`}>{message.text}</div>
         ) : null}
-        <MessageAttachments message={message} />
+        <MessageAttachments message={message} onVoicePlay={onVoicePlay} />
         {isReactionPickerOpen ? (
           <MessageReactionPicker
             message={message}
@@ -1147,10 +1475,23 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [errorMessage, setErrorMessage] = useState("");
   const [isLoading, setIsLoading] = useState(true);
+  const [isLoadingOlderHistory, setIsLoadingOlderHistory] = useState(false);
+  const [hasOlderHistory, setHasOlderHistory] = useState(false);
+  const [currentCall, setCurrentCall] = useState<PhpCurrentCall | null>(null);
+  const [callLiveStatus, setCallLiveStatus] = useState("");
+  const [isStartingVoiceCall, setIsStartingVoiceCall] = useState(false);
+  const [isAnsweringCall, setIsAnsweringCall] = useState(false);
+  const [isEndingCall, setIsEndingCall] = useState(false);
+  const [isRecordingCallAudio, setIsRecordingCallAudio] = useState(false);
+  const [isSendingCallAudio, setIsSendingCallAudio] = useState(false);
   const [composerText, setComposerText] = useState("");
   const [composerError, setComposerError] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [isOptimizingImage, setIsOptimizingImage] = useState(false);
+  const [isVoiceCapturePending, setIsVoiceCapturePending] = useState(false);
+  const [isRecordingVoice, setIsRecordingVoice] = useState(false);
+  const [isUploadingVoice, setIsUploadingVoice] = useState(false);
+  const [recordingDurationMs, setRecordingDurationMs] = useState(0);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [highlightedMessageId, setHighlightedMessageId] = useState("");
   const [editingMessageId, setEditingMessageId] = useState("");
@@ -1166,6 +1507,30 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
   const lastCursorTimeRef = useRef(0);
   const selectedAttachmentPreviewUrlRef = useRef("");
   const highlightedMessageTimerRef = useRef(0);
+  const markedVoicePlaybackIdsRef = useRef(new Set<string>());
+  const voiceRecorderRef = useRef<MediaRecorder | null>(null);
+  const voiceStreamRef = useRef<MediaStream | null>(null);
+  const voiceChunksRef = useRef<Blob[]>([]);
+  const voiceStartedAtRef = useRef(0);
+  const voiceRecordingTickerRef = useRef(0);
+  const voiceRecordingMimeTypeRef = useRef("");
+  const olderHistoryScrollRestoreRef = useRef<{ previousScrollHeight: number; previousScrollTop: number } | null>(null);
+  const shouldScrollToBottomRef = useRef(true);
+  const callRemoteAudioRef = useRef<HTMLAudioElement | null>(null);
+  const callLocalStreamRef = useRef<MediaStream | null>(null);
+  const callRecorderRef = useRef<MediaRecorder | null>(null);
+  const callTalkPressActiveRef = useRef(false);
+  const callRecordingChunkStartedAtRef = useRef(0);
+  const callTalkTimerRef = useRef(0);
+  const callOutgoingAudioQueueRef = useRef<Array<{ blob: Blob; durationMs: number }>>([]);
+  const callOutgoingAudioDrainInFlightRef = useRef(false);
+  const callAudioPollTimerRef = useRef(0);
+  const callAudioPollInFlightRef = useRef(false);
+  const callPlaybackQueueRef = useRef<PhpCallAudioChunk[]>([]);
+  const playedCallChunkIdsRef = useRef(new Set<string>());
+  const isCallChunkPlayingRef = useRef(false);
+  const lastCallAudioSeqRef = useRef(0);
+  const currentCallAudioSessionIdRef = useRef("");
 
   useEffect(() => {
     let isDisposed = false;
@@ -1196,14 +1561,31 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
           return;
         }
 
+        shouldScrollToBottomRef.current = isInitialLoad || nextMessages.length > 0;
         setMessages((currentMessages) => {
           const mergedMessages = isInitialLoad ? nextMessages : mergeMessages(currentMessages, nextMessages);
           lastCursorTimeRef.current = mergedMessages.reduce((latestCursorTime, message) => {
             const nextCursorTime = message.cursorTime || message.time;
             return nextCursorTime > latestCursorTime ? nextCursorTime : latestCursorTime;
           }, lastCursorTimeRef.current);
-          return mergedMessages;
+          if (config.threadType !== "direct" || payload.peerLastRead === null) {
+            return mergedMessages;
+          }
+
+          const peerLastRead = payload.peerLastRead;
+          return mergedMessages.map((message) => (
+            message.from.trim().toLowerCase() === config.myEmail.trim().toLowerCase()
+              ? {
+                  ...message,
+                  seenByPeer: message.time > 0 && message.time <= peerLastRead
+                }
+              : message
+          ));
         });
+        setHasOlderHistory(payload.hasOlder);
+        if (config.threadType === "direct" && payload.currentCall !== undefined) {
+          setCurrentCall(payload.currentCall);
+        }
 
         setErrorMessage("");
         setIsLoading(false);
@@ -1240,8 +1622,365 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       return;
     }
 
+    if (olderHistoryScrollRestoreRef.current) {
+      const { previousScrollHeight, previousScrollTop } = olderHistoryScrollRestoreRef.current;
+      chatBoxRef.current.scrollTop = chatBoxRef.current.scrollHeight - previousScrollHeight + previousScrollTop;
+      olderHistoryScrollRestoreRef.current = null;
+      return;
+    }
+
+    if (!shouldScrollToBottomRef.current) {
+      return;
+    }
+
     chatBoxRef.current.scrollTop = chatBoxRef.current.scrollHeight;
+    shouldScrollToBottomRef.current = false;
   }, [messages]);
+
+  function stopCallTalkTimer() {
+    window.clearTimeout(callTalkTimerRef.current);
+    callTalkTimerRef.current = 0;
+  }
+
+  function stopCallAudioPolling() {
+    window.clearTimeout(callAudioPollTimerRef.current);
+    callAudioPollTimerRef.current = 0;
+  }
+
+  function stopCallLocalStream() {
+    if (!callLocalStreamRef.current) {
+      return;
+    }
+
+    callLocalStreamRef.current.getTracks().forEach((track) => {
+      track.stop();
+    });
+    callLocalStreamRef.current = null;
+  }
+
+  function resetCallAudioPlayback() {
+    stopCallAudioPolling();
+    callPlaybackQueueRef.current = [];
+    playedCallChunkIdsRef.current = new Set<string>();
+    isCallChunkPlayingRef.current = false;
+    lastCallAudioSeqRef.current = 0;
+    currentCallAudioSessionIdRef.current = "";
+    if (callRemoteAudioRef.current) {
+      try {
+        callRemoteAudioRef.current.pause();
+      } catch {
+      }
+      callRemoteAudioRef.current.removeAttribute("src");
+      callRemoteAudioRef.current.load();
+    }
+  }
+
+  function resetCallPeerState() {
+    stopCallTalkTimer();
+    if (callRecorderRef.current && callRecorderRef.current.state !== "inactive") {
+      try {
+        callRecorderRef.current.stop();
+      } catch {
+      }
+    }
+    callRecorderRef.current = null;
+    callTalkPressActiveRef.current = false;
+    callRecordingChunkStartedAtRef.current = 0;
+    callOutgoingAudioQueueRef.current = [];
+    callOutgoingAudioDrainInFlightRef.current = false;
+    setIsRecordingCallAudio(false);
+    setIsSendingCallAudio(false);
+    stopCallLocalStream();
+    resetCallAudioPlayback();
+  }
+
+  async function ensureCallLocalStream() {
+    if (callLocalStreamRef.current) {
+      return callLocalStreamRef.current;
+    }
+
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        channelCount: 1,
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true
+      }
+    });
+    callLocalStreamRef.current = stream;
+    return stream;
+  }
+
+  function scheduleCallAudioPoll(delayMs: number) {
+    stopCallAudioPolling();
+    callAudioPollTimerRef.current = window.setTimeout(() => {
+      void runCallAudioPollCycle();
+    }, Math.max(300, delayMs));
+  }
+
+  function playNextCallChunk() {
+    if (isCallChunkPlayingRef.current || !callRemoteAudioRef.current || callPlaybackQueueRef.current.length === 0) {
+      return;
+    }
+
+    const nextChunk = callPlaybackQueueRef.current.shift();
+    if (!nextChunk || nextChunk.streamUrl === "") {
+      playNextCallChunk();
+      return;
+    }
+
+    isCallChunkPlayingRef.current = true;
+    setCallLiveStatus("Playing the other person's voice...");
+    callRemoteAudioRef.current.src = nextChunk.streamUrl;
+    callRemoteAudioRef.current.play().catch(() => {
+      isCallChunkPlayingRef.current = false;
+      setCallLiveStatus("Auto-play was blocked for the incoming call audio.");
+      playNextCallChunk();
+    });
+  }
+
+  async function runCallAudioPollCycle() {
+    if (
+      !currentCall ||
+      currentCall.status !== "active" ||
+      currentCall.media_mode !== "voice_relay" ||
+      currentCall.session_id === ""
+    ) {
+      stopCallAudioPolling();
+      return;
+    }
+
+    if (callAudioPollInFlightRef.current) {
+      scheduleCallAudioPoll(700);
+      return;
+    }
+
+    callAudioPollInFlightRef.current = true;
+
+    try {
+      const chunks = await fetchPhpCallAudioChunks(
+        buildCallAudioFetchUrl(config, currentCall.session_id, lastCallAudioSeqRef.current),
+        {
+          credentials: "same-origin",
+          cache: "no-store"
+        }
+      );
+
+      chunks.forEach((chunk) => {
+        if (playedCallChunkIdsRef.current.has(chunk.id)) {
+          return;
+        }
+
+        playedCallChunkIdsRef.current.add(chunk.id);
+        lastCallAudioSeqRef.current = Math.max(lastCallAudioSeqRef.current, chunk.seq);
+        callPlaybackQueueRef.current.push(chunk);
+      });
+
+      playNextCallChunk();
+      scheduleCallAudioPoll(450);
+    } catch {
+      setCallLiveStatus("Incoming call audio could not be fetched. Retrying...");
+      scheduleCallAudioPoll(1200);
+    } finally {
+      callAudioPollInFlightRef.current = false;
+    }
+  }
+
+  async function sendCallAudioChunk(blob: Blob, durationMs: number) {
+    if (!currentCall || currentCall.status !== "active" || currentCall.session_id === "") {
+      return;
+    }
+
+    if (blob.size <= 0) {
+      return;
+    }
+
+    if (config.uploadLimits.callAudioMaxBytes > 0 && blob.size > config.uploadLimits.callAudioMaxBytes) {
+      throw new Error("Call audio is larger than the current PHP limit.");
+    }
+
+    const mimeType = blob.type || "audio/webm";
+    const voiceFile = new File([blob], `call-${Date.now()}.${voiceFileExtension(mimeType)}`, {
+      type: mimeType,
+      lastModified: Date.now()
+    });
+    const body = new FormData();
+    body.set("action", "call_audio_push");
+    body.set("csrf_token", config.csrfToken);
+    body.set("cid", config.cid);
+    body.set("session_id", currentCall.session_id);
+    body.set("voice", voiceFile);
+    body.set("voice_duration_ms", String(durationMs));
+
+    setIsSendingCallAudio(true);
+    setCallLiveStatus("Sending your live call audio...");
+
+    try {
+      await submitPhpCallAction(buildChatSendUrl(config), body, "Call audio could not be sent.");
+      if (!isRecordingCallAudio) {
+        setCallLiveStatus("Latest call audio sent. Waiting for the other person...");
+      }
+    } finally {
+      setIsSendingCallAudio(false);
+    }
+  }
+
+  async function drainCallAudioChunkQueue() {
+    if (callOutgoingAudioDrainInFlightRef.current) {
+      return;
+    }
+
+    callOutgoingAudioDrainInFlightRef.current = true;
+
+    try {
+      while (callOutgoingAudioQueueRef.current.length > 0) {
+        const nextChunk = callOutgoingAudioQueueRef.current.shift();
+        if (!nextChunk || nextChunk.blob.size <= 0) {
+          continue;
+        }
+
+        await sendCallAudioChunk(nextChunk.blob, nextChunk.durationMs);
+      }
+    } finally {
+      callOutgoingAudioDrainInFlightRef.current = false;
+    }
+  }
+
+  function queueCallAudioChunk(blob: Blob, durationMs: number) {
+    if (blob.size <= 0) {
+      return;
+    }
+
+    callOutgoingAudioQueueRef.current.push({
+      blob,
+      durationMs: Math.max(1, durationMs)
+    });
+
+    void drainCallAudioChunkQueue().catch((error) => {
+      const nextMessage = error instanceof Error ? error.message : "Call audio could not be sent.";
+      setCallLiveStatus(nextMessage);
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+        window.ChatCrypto.setStatus(nextMessage, true);
+      }
+    });
+  }
+
+  async function startCallAudioSegment(stream: MediaStream) {
+    if (!callTalkPressActiveRef.current || !currentCall || currentCall.status !== "active") {
+      return;
+    }
+
+    const recorder = createVoiceMediaRecorder(stream, config.uploadLimits.voiceRecordingBitsPerSecond);
+    callRecorderRef.current = recorder;
+    callRecordingChunkStartedAtRef.current = Date.now();
+    let segmentFinalized = false;
+
+    recorder.addEventListener("dataavailable", (event) => {
+      if (segmentFinalized || !event.data || event.data.size <= 0) {
+        return;
+      }
+
+      segmentFinalized = true;
+      queueCallAudioChunk(event.data, Date.now() - callRecordingChunkStartedAtRef.current);
+    });
+
+    recorder.addEventListener("stop", () => {
+      if (callRecorderRef.current === recorder) {
+        callRecorderRef.current = null;
+      }
+      callRecordingChunkStartedAtRef.current = 0;
+
+      if (callTalkPressActiveRef.current && currentCall && currentCall.status === "active") {
+        void startCallAudioSegment(stream);
+        return;
+      }
+
+      setIsRecordingCallAudio(false);
+      if (!isSendingCallAudio) {
+        setCallLiveStatus("Waiting for the other person...");
+      }
+    }, { once: true });
+
+    recorder.start();
+    window.setTimeout(() => {
+      if (callRecorderRef.current !== recorder || recorder.state === "inactive") {
+        return;
+      }
+
+      try {
+        recorder.stop();
+      } catch {
+      }
+    }, CALL_AUDIO_SEGMENT_MS);
+  }
+
+  async function beginCallTalkCapture() {
+    if (!currentCall || currentCall.status !== "active" || isRecordingCallAudio) {
+      return;
+    }
+
+    if (!callSupportsRequiredFeatures()) {
+      const nextMessage = "This browser does not support live voice relay.";
+      setCallLiveStatus(nextMessage);
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+        window.ChatCrypto.setStatus(nextMessage, true);
+      }
+      return;
+    }
+
+    try {
+      const stream = await ensureCallLocalStream();
+      if (!callTalkPressActiveRef.current) {
+        return;
+      }
+
+      setIsRecordingCallAudio(true);
+      setCallLiveStatus("Talking live...");
+      await startCallAudioSegment(stream);
+      stopCallTalkTimer();
+      callTalkTimerRef.current = window.setTimeout(() => {
+        callTalkPressActiveRef.current = false;
+        stopCallTalkCapture();
+      }, config.uploadLimits.callAudioMaxDurationSeconds * 1000);
+    } catch {
+      callTalkPressActiveRef.current = false;
+      setIsRecordingCallAudio(false);
+      setCallLiveStatus("Call microphone capture could not start.");
+    }
+  }
+
+  function stopCallTalkCapture() {
+    stopCallTalkTimer();
+
+    if (!callRecorderRef.current || callRecorderRef.current.state === "inactive") {
+      callTalkPressActiveRef.current = false;
+      setIsRecordingCallAudio(false);
+      return;
+    }
+
+    try {
+      callRecorderRef.current.stop();
+    } catch {
+      callTalkPressActiveRef.current = false;
+      setIsRecordingCallAudio(false);
+      callRecorderRef.current = null;
+    }
+  }
+
+  function toggleCallTalkCapture() {
+    if (!currentCall || currentCall.status !== "active" || currentCall.media_mode !== "voice_relay") {
+      return;
+    }
+
+    if (isRecordingCallAudio || callTalkPressActiveRef.current) {
+      callTalkPressActiveRef.current = false;
+      stopCallTalkCapture();
+      return;
+    }
+
+    callTalkPressActiveRef.current = true;
+    void beginCallTalkCapture();
+  }
 
   useEffect(() => {
     return () => {
@@ -1249,8 +1988,52 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         URL.revokeObjectURL(selectedAttachmentPreviewUrlRef.current);
       }
       window.clearTimeout(highlightedMessageTimerRef.current);
+      window.clearInterval(voiceRecordingTickerRef.current);
+      if (voiceRecorderRef.current && voiceRecorderRef.current.state !== "inactive") {
+        try {
+          voiceRecorderRef.current.stop();
+        } catch {
+        }
+      }
+      if (voiceStreamRef.current) {
+        voiceStreamRef.current.getTracks().forEach((track) => {
+          track.stop();
+        });
+      }
+      resetCallPeerState();
     };
   }, []);
+
+  useEffect(() => {
+    if (!currentCall) {
+      setCallLiveStatus("");
+      resetCallPeerState();
+      return;
+    }
+
+    if (currentCall.status === "active" && currentCall.media_mode === "voice_relay") {
+      if (currentCallAudioSessionIdRef.current !== currentCall.session_id) {
+        resetCallAudioPlayback();
+        currentCallAudioSessionIdRef.current = currentCall.session_id;
+      }
+      if (!isRecordingCallAudio && !isSendingCallAudio) {
+        setCallLiveStatus("Waiting for the other person...");
+      }
+      scheduleCallAudioPoll(250);
+      return;
+    }
+
+    if (currentCall.status === "ringing") {
+      setCallLiveStatus("");
+      resetCallPeerState();
+      return;
+    }
+
+    if (currentCall.status === "declined" || currentCall.status === "ended") {
+      setCallLiveStatus("");
+      resetCallPeerState();
+    }
+  }, [currentCall, isRecordingCallAudio, isSendingCallAudio]);
 
   function focusComposer() {
     window.setTimeout(() => {
@@ -1268,6 +2051,32 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
 
   function closeStickerPicker() {
     setIsStickerPickerOpen(false);
+  }
+
+  function stopVoiceRecordingTicker() {
+    window.clearInterval(voiceRecordingTickerRef.current);
+    voiceRecordingTickerRef.current = 0;
+  }
+
+  function stopVoiceRecordingStream() {
+    if (!voiceStreamRef.current) {
+      return;
+    }
+
+    voiceStreamRef.current.getTracks().forEach((track) => {
+      track.stop();
+    });
+    voiceStreamRef.current = null;
+  }
+
+  function resetVoiceRecordingState() {
+    voiceRecorderRef.current = null;
+    voiceChunksRef.current = [];
+    voiceStartedAtRef.current = 0;
+    voiceRecordingMimeTypeRef.current = "";
+    setRecordingDurationMs(0);
+    setIsRecordingVoice(false);
+    setIsVoiceCapturePending(false);
   }
 
   function toggleReactionPicker(messageId: string) {
@@ -1341,6 +2150,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     try {
       setDeletingMessageId(message.id);
       await deletePhpMessageForMe(buildChatSendUrl(config), body);
+      shouldScrollToBottomRef.current = false;
       setMessages((currentMessages) => currentMessages.filter((currentMessage) => currentMessage.id !== message.id));
       if (editingMessageId === message.id) {
         clearEditingState();
@@ -1383,6 +2193,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       const updatedRow = await setPhpMessageReaction(buildChatSendUrl(config), body);
       const [updatedMessage] = await decryptChatRows([updatedRow], config.myEmail);
       if (updatedMessage) {
+        shouldScrollToBottomRef.current = false;
         setMessages((currentMessages) => mergeMessages(currentMessages, [updatedMessage]));
       }
       setReactionPickerMessageId("");
@@ -1394,6 +2205,499 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       }
     } finally {
       setReactingMessageId("");
+    }
+  }
+
+  async function handleVoicePlay(message: ChatMessage) {
+    if (
+      config.threadType !== "direct" ||
+      !message.id ||
+      !message.voiceNeedsRecipientPlayAck ||
+      markedVoicePlaybackIdsRef.current.has(message.id)
+    ) {
+      return;
+    }
+
+    const body = new URLSearchParams({
+      action: "mark_voice_played",
+      csrf_token: config.csrfToken,
+      cid: config.cid,
+      message_id: message.id
+    });
+
+    markedVoicePlaybackIdsRef.current.add(message.id);
+
+    try {
+      await markPhpVoicePlayed(buildChatSendUrl(config), body);
+      shouldScrollToBottomRef.current = false;
+      setMessages((currentMessages) => currentMessages.map((currentMessage) => (
+        currentMessage.id === message.id
+          ? {
+              ...currentMessage,
+              voiceNeedsRecipientPlayAck: false
+            }
+          : currentMessage
+      )));
+    } catch (error) {
+      markedVoicePlaybackIdsRef.current.delete(message.id);
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+        window.ChatCrypto.setStatus(
+          error instanceof Error ? error.message : "Voice playback acknowledgement failed.",
+          true
+        );
+      }
+    }
+  }
+
+  async function startVoiceCall() {
+    if (
+      config.threadType !== "direct" ||
+      isStartingVoiceCall ||
+      isAnsweringCall ||
+      isEndingCall ||
+      (currentCall && (currentCall.status === "ringing" || currentCall.status === "active"))
+    ) {
+      return;
+    }
+
+    if (!callSupportsRequiredFeatures()) {
+      const nextMessage = "This browser does not support the PHP voice relay call flow.";
+      setCallLiveStatus(nextMessage);
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+        window.ChatCrypto.setStatus(nextMessage, true);
+      }
+      return;
+    }
+
+    try {
+      setIsStartingVoiceCall(true);
+      setCallLiveStatus("");
+      resetCallPeerState();
+
+      const body = new FormData();
+      body.set("action", "call_start");
+      body.set("csrf_token", config.csrfToken);
+      body.set("cid", config.cid);
+      body.set("media_mode", "voice_relay");
+      body.set("offer", JSON.stringify({
+        type: "offer",
+        sdp: "relay-call"
+      }));
+
+      setCurrentCall(await submitPhpCallAction(buildChatSendUrl(config), body, "Voice call could not be started."));
+    } catch (error) {
+      const nextMessage = mapCallErrorMessage(
+        error instanceof Error ? error.message : "",
+        "Voice call could not be started."
+      );
+      setCallLiveStatus(nextMessage);
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+        window.ChatCrypto.setStatus(nextMessage, true);
+      }
+    } finally {
+      setIsStartingVoiceCall(false);
+    }
+  }
+
+  async function answerIncomingCall() {
+    if (
+      config.threadType !== "direct" ||
+      !currentCall ||
+      currentCall.status !== "ringing" ||
+      currentCall.recipient.trim().toLowerCase() !== config.myEmail.trim().toLowerCase() ||
+      currentCall.media_mode !== "voice_relay" ||
+      isAnsweringCall ||
+      isStartingVoiceCall
+    ) {
+      return;
+    }
+
+    if (!callSupportsRequiredFeatures()) {
+      const nextMessage = "This browser does not support the PHP voice relay call flow.";
+      setCallLiveStatus(nextMessage);
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+        window.ChatCrypto.setStatus(nextMessage, true);
+      }
+      return;
+    }
+
+    try {
+      setIsAnsweringCall(true);
+      resetCallPeerState();
+
+      const body = new FormData();
+      body.set("action", "call_answer");
+      body.set("csrf_token", config.csrfToken);
+      body.set("cid", config.cid);
+      body.set("session_id", currentCall.session_id);
+      body.set("answer", JSON.stringify({
+        type: "answer",
+        sdp: "relay-call"
+      }));
+
+      setCurrentCall(await submitPhpCallAction(buildChatSendUrl(config), body, "Voice call could not be answered."));
+    } catch (error) {
+      const nextMessage = mapCallErrorMessage(
+        error instanceof Error ? error.message : "",
+        "Voice call could not be answered."
+      );
+      setCallLiveStatus(nextMessage);
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+        window.ChatCrypto.setStatus(nextMessage, true);
+      }
+    } finally {
+      setIsAnsweringCall(false);
+    }
+  }
+
+  async function endCurrentCall(nextAction: "call_decline" | "call_end") {
+    if (config.threadType !== "direct" || !currentCall || isEndingCall) {
+      return;
+    }
+
+    try {
+      setIsEndingCall(true);
+
+      const body = new FormData();
+      body.set("action", nextAction);
+      body.set("csrf_token", config.csrfToken);
+      body.set("cid", config.cid);
+      body.set("session_id", currentCall.session_id);
+
+      setCurrentCall(await submitPhpCallAction(
+        buildChatSendUrl(config),
+        body,
+        nextAction === "call_decline" ? "Voice call could not be declined." : "Voice call could not be ended."
+      ));
+    } catch (error) {
+      const nextMessage = mapCallErrorMessage(
+        error instanceof Error ? error.message : "",
+        nextAction === "call_decline" ? "Voice call could not be declined." : "Voice call could not be ended."
+      );
+      setCallLiveStatus(nextMessage);
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+        window.ChatCrypto.setStatus(nextMessage, true);
+      }
+    } finally {
+      setIsEndingCall(false);
+    }
+  }
+
+  async function handleLoadOlderHistory() {
+    if (isLoadingOlderHistory || !hasOlderHistory || messages.length === 0) {
+      return;
+    }
+
+    const oldestLoadedCursorTime = messages.reduce((oldestCursorTime, message) => {
+      const currentCursorTime = message.cursorTime || message.time;
+      if (currentCursorTime <= 0) {
+        return oldestCursorTime;
+      }
+
+      return oldestCursorTime === 0 || currentCursorTime < oldestCursorTime ? currentCursorTime : oldestCursorTime;
+    }, 0);
+
+    if (oldestLoadedCursorTime <= 0) {
+      return;
+    }
+
+    try {
+      setIsLoadingOlderHistory(true);
+      const previousScrollHeight = chatBoxRef.current?.scrollHeight || 0;
+      const previousScrollTop = chatBoxRef.current?.scrollTop || 0;
+      const payload = await fetchPhpChatMessages(buildChatFetchUrl(config, 0, oldestLoadedCursorTime, 100), {
+        credentials: "same-origin",
+        cache: "no-store"
+      });
+      const olderMessages = await decryptChatRows(payload.messages, config.myEmail);
+
+      if (olderMessages.length === 0) {
+        setHasOlderHistory(false);
+        if (config.threadType === "direct" && payload.currentCall !== undefined) {
+          setCurrentCall(payload.currentCall);
+        }
+        return;
+      }
+
+      olderHistoryScrollRestoreRef.current = {
+        previousScrollHeight,
+        previousScrollTop
+      };
+
+      shouldScrollToBottomRef.current = false;
+      setMessages((currentMessages) => {
+        const mergedMessages = mergeMessages(currentMessages, olderMessages);
+        if (config.threadType !== "direct" || payload.peerLastRead === null) {
+          return mergedMessages;
+        }
+
+        const peerLastRead = payload.peerLastRead;
+        return mergedMessages.map((message) => (
+          message.from.trim().toLowerCase() === config.myEmail.trim().toLowerCase()
+            ? {
+                ...message,
+                seenByPeer: message.time > 0 && message.time <= peerLastRead
+              }
+            : message
+        ));
+      });
+      setHasOlderHistory(payload.hasOlder);
+      if (config.threadType === "direct" && payload.currentCall !== undefined) {
+        setCurrentCall(payload.currentCall);
+      }
+    } catch (error) {
+      const nextMessage = error instanceof Error ? error.message : "Older messages could not be loaded.";
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+        window.ChatCrypto.setStatus(nextMessage, true);
+      }
+    } finally {
+      setIsLoadingOlderHistory(false);
+    }
+  }
+
+  async function beginVoiceRecording() {
+    if (
+      !config.uploadLimits.enableVoiceMessages ||
+      isVoiceCapturePending ||
+      isRecordingVoice ||
+      isSending ||
+      isLoading ||
+      !!errorMessage ||
+      editingMessageId !== "" ||
+      !!selectedAttachment ||
+      composerText.trim() !== ""
+    ) {
+      return;
+    }
+
+    closeStickerPicker();
+    setReactionPickerMessageId("");
+    setComposerError("");
+
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function" || typeof MediaRecorder === "undefined") {
+      const nextMessage = "This browser does not support voice recording.";
+      setComposerError(nextMessage);
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+        window.ChatCrypto.setStatus(nextMessage, true);
+      }
+      return;
+    }
+
+    if (window.isSecureContext === false) {
+      const nextMessage = "Voice recording requires a secure HTTPS chat page.";
+      setComposerError(nextMessage);
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+        window.ChatCrypto.setStatus(nextMessage, true);
+      }
+      return;
+    }
+
+    setIsVoiceCapturePending(true);
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true
+        }
+      });
+      const recorder = createVoiceMediaRecorder(stream, config.uploadLimits.voiceRecordingBitsPerSecond);
+
+      voiceRecorderRef.current = recorder;
+      voiceStreamRef.current = stream;
+      voiceChunksRef.current = [];
+      voiceStartedAtRef.current = Date.now();
+      voiceRecordingMimeTypeRef.current = recorder.mimeType || selectSupportedVoiceMimeType() || "audio/webm";
+
+      recorder.addEventListener("dataavailable", (event) => {
+        if (event.data && event.data.size > 0) {
+          voiceChunksRef.current.push(event.data);
+        }
+      });
+
+      recorder.start(1000);
+      setIsRecordingVoice(true);
+      setRecordingDurationMs(0);
+
+      voiceRecordingTickerRef.current = window.setInterval(() => {
+        const elapsedMs = Date.now() - voiceStartedAtRef.current;
+        const maxDurationMs = config.uploadLimits.voiceMaxDurationSeconds * 1000;
+        const nextDurationMs = Math.min(elapsedMs, maxDurationMs);
+        setRecordingDurationMs(nextDurationMs);
+        if (elapsedMs >= maxDurationMs) {
+          void finishVoiceRecording();
+        }
+      }, 250);
+
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+        window.ChatCrypto.setStatus("Recording voice message...", false);
+      }
+    } catch (error) {
+      stopVoiceRecordingStream();
+      resetVoiceRecordingState();
+
+      let nextMessage = "Voice recording could not start.";
+      if (error instanceof DOMException && error.name === "NotAllowedError") {
+        nextMessage = "Microphone permission was denied.";
+      } else if (error instanceof DOMException && error.name === "NotFoundError") {
+        nextMessage = "No microphone was found.";
+      } else if (error instanceof DOMException && error.name === "NotReadableError") {
+        nextMessage = "The microphone is busy or unavailable.";
+      }
+
+      setComposerError(nextMessage);
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+        window.ChatCrypto.setStatus(nextMessage, true);
+      }
+    } finally {
+      setIsVoiceCapturePending(false);
+    }
+  }
+
+  async function finishVoiceRecording(options?: { discard?: boolean }) {
+    const recorder = voiceRecorderRef.current;
+    if (!recorder || recorder.state === "inactive") {
+      return;
+    }
+
+    const shouldDiscard = !!options?.discard;
+    const durationMs = Math.max(1, Date.now() - voiceStartedAtRef.current);
+
+    stopVoiceRecordingTicker();
+    setIsRecordingVoice(false);
+    setRecordingDurationMs(durationMs);
+    if (!shouldDiscard) {
+      setIsSending(true);
+      setIsUploadingVoice(true);
+      setUploadProgress(1);
+    }
+
+    voiceRecorderRef.current = null;
+
+    recorder.addEventListener("stop", async () => {
+      stopVoiceRecordingStream();
+
+      const recordedChunks = voiceChunksRef.current.slice();
+      const recordedMimeType = voiceRecordingMimeTypeRef.current || recorder.mimeType || "audio/webm";
+      resetVoiceRecordingState();
+
+      if (shouldDiscard) {
+        if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+          window.ChatCrypto.setStatus("Voice recording canceled.", false);
+        }
+        focusComposer();
+        return;
+      }
+
+      const voiceBlob = new Blob(recordedChunks, { type: recordedMimeType });
+      if (voiceBlob.size <= 0) {
+        const nextMessage = "Voice message was not recorded.";
+        setComposerError(nextMessage);
+        if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+          window.ChatCrypto.setStatus(nextMessage, true);
+        }
+        setIsUploadingVoice(false);
+        setUploadProgress(0);
+        setIsSending(false);
+        focusComposer();
+        return;
+      }
+
+      if (config.uploadLimits.voiceMaxBytes > 0 && voiceBlob.size > config.uploadLimits.voiceMaxBytes) {
+        const nextMessage = `Voice message is too large. Max ${uploadLimitLabel("", config.uploadLimits.voiceMaxBytes)}.`;
+        setComposerError(nextMessage);
+        if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+          window.ChatCrypto.setStatus(nextMessage, true);
+        }
+        setIsUploadingVoice(false);
+        setUploadProgress(0);
+        setIsSending(false);
+        focusComposer();
+        return;
+      }
+
+      const voiceFile = new File([voiceBlob], `voice-${Date.now()}.${voiceFileExtension(recordedMimeType)}`, {
+        type: recordedMimeType,
+        lastModified: Date.now()
+      });
+
+      try {
+        const body = new FormData();
+        body.set("action", "send");
+        body.set("csrf_token", config.csrfToken);
+        body.set("response_format", "json");
+        body.set("voice", voiceFile);
+        body.set("voice_duration_ms", String(durationMs));
+        if (replyingToMessage?.id) {
+          body.set("reply_to_id", replyingToMessage.id);
+        }
+        if (config.threadType === "group") {
+          body.set("gid", config.gid);
+        } else {
+          body.set("cid", config.cid);
+        }
+
+        const sentRow = await sendPhpChatMessageWithUploadProgress(
+          buildChatSendUrl(config),
+          body,
+          voiceUploadTimeoutMs(voiceFile),
+          (progressValue) => {
+            setUploadProgress(progressValue);
+          }
+        );
+        const [nextMessage] = await decryptChatRows([sentRow], config.myEmail);
+
+        shouldScrollToBottomRef.current = true;
+        setMessages((currentMessages) => {
+          const mergedMessages = mergeMessages(currentMessages, nextMessage ? [nextMessage] : []);
+          lastCursorTimeRef.current = mergedMessages.reduce((latestCursorTime, currentMessage) => {
+            const nextCursorTime = currentMessage.cursorTime || currentMessage.time;
+            return nextCursorTime > latestCursorTime ? nextCursorTime : latestCursorTime;
+          }, lastCursorTimeRef.current);
+          return mergedMessages;
+        });
+
+        clearReplyState();
+        setReactionPickerMessageId("");
+        closeStickerPicker();
+        if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+          window.ChatCrypto.setStatus("Voice message sent using PHP compatibility mode.", false);
+        }
+      } catch (error) {
+        const nextMessage = error instanceof Error ? error.message : "Voice message send failed.";
+        setComposerError(nextMessage);
+        if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+          window.ChatCrypto.setStatus(nextMessage, true);
+        }
+      } finally {
+        setIsUploadingVoice(false);
+        setUploadProgress(0);
+        setIsSending(false);
+        focusComposer();
+      }
+    }, { once: true });
+
+    try {
+      if (typeof recorder.requestData === "function" && recorder.state === "recording") {
+        try {
+          recorder.requestData();
+        } catch {
+        }
+      }
+      recorder.stop();
+    } catch {
+      stopVoiceRecordingStream();
+      resetVoiceRecordingState();
+      setIsUploadingVoice(false);
+      setUploadProgress(0);
+      setIsSending(false);
+      const nextMessage = "Voice recording could not be finalized.";
+      setComposerError(nextMessage);
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+        window.ChatCrypto.setStatus(nextMessage, true);
+      }
     }
   }
 
@@ -1563,6 +2867,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         }
 
         await editPhpOwnMessage(buildChatSendUrl(config), body);
+        shouldScrollToBottomRef.current = false;
         setMessages((currentMessages) => currentMessages.map((currentMessage) => (
           currentMessage.id === editingMessageId
             ? {
@@ -1682,6 +2987,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
           });
       const [nextMessage] = await decryptChatRows([sentRow], config.myEmail);
 
+      shouldScrollToBottomRef.current = true;
       setMessages((currentMessages) => {
         const mergedMessages = mergeMessages(currentMessages, nextMessage ? [nextMessage] : []);
         lastCursorTimeRef.current = mergedMessages.reduce((latestCursorTime, message) => {
@@ -1735,13 +3041,87 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     event.currentTarget.form?.requestSubmit();
   }
 
-  const isComposerBusy = isSending || isOptimizingImage;
-  const uploadActivityText = uploadActivityLabel(selectedAttachment, isOptimizingImage, uploadProgress);
+  function handlePrimaryComposerAction() {
+    if (shouldShowVoiceRecorderTrigger) {
+      void beginVoiceRecording();
+      return;
+    }
+
+    composerRef.current?.form?.requestSubmit();
+  }
+
+  const isComposerBusy = isSending || isOptimizingImage || isVoiceCapturePending || isRecordingVoice;
+  const isCallActionBusy = isStartingVoiceCall || isAnsweringCall || isEndingCall;
+  const shouldShowVoiceRecorderTrigger =
+    config.uploadLimits.enableVoiceMessages &&
+    editingMessageId === "" &&
+    !selectedAttachment &&
+    composerText.trim() === "" &&
+    !isComposerBusy &&
+    !isLoading &&
+    !errorMessage;
+  const uploadActivityText = isUploadingVoice && uploadProgress > 0
+    ? `Uploading voice message... ${Math.max(1, Math.min(100, Math.round(uploadProgress)))}%`
+    : uploadActivityLabel(selectedAttachment, isOptimizingImage, uploadProgress);
 
   return (
     <main className="chat-container migrationChatPreviewRoot">
-      <ChatPreviewTopBar config={config} />
+      <ChatPreviewTopBar
+        config={config}
+        currentCall={currentCall}
+        isCallActionBusy={isCallActionBusy}
+        onStartVoiceCall={startVoiceCall}
+      />
+      {config.threadType === "direct" ? (
+        <ChatPreviewCallBanner
+          call={currentCall}
+          myEmail={config.myEmail}
+          isCallActionBusy={isCallActionBusy}
+          isRecordingCallAudio={isRecordingCallAudio}
+          isSendingCallAudio={isSendingCallAudio}
+          callLiveStatus={callLiveStatus}
+          onAnswerCall={answerIncomingCall}
+          onDeclineCall={() => {
+            void endCurrentCall("call_decline");
+          }}
+          onEndCall={() => {
+            void endCurrentCall("call_end");
+          }}
+          onToggleTalkCapture={toggleCallTalkCapture}
+        />
+      ) : null}
+      <audio
+        ref={callRemoteAudioRef}
+        hidden
+        preload="none"
+        onEnded={() => {
+          isCallChunkPlayingRef.current = false;
+          if (!isRecordingCallAudio && !isSendingCallAudio) {
+            setCallLiveStatus("Waiting for the other person...");
+          }
+          playNextCallChunk();
+        }}
+        onError={() => {
+          isCallChunkPlayingRef.current = false;
+          setCallLiveStatus("Incoming call audio could not be played.");
+          playNextCallChunk();
+        }}
+      />
       <div className="chat-box migrationChatBox" ref={chatBoxRef}>
+        {!isLoading && !errorMessage && hasOlderHistory ? (
+          <div className="migrationOlderHistoryBar">
+            <button
+              type="button"
+              className="migrationOlderHistoryButton"
+              onClick={() => {
+                void handleLoadOlderHistory();
+              }}
+              disabled={isLoadingOlderHistory}
+            >
+              {isLoadingOlderHistory ? "Loading older messages..." : "Load older messages"}
+            </button>
+          </div>
+        ) : null}
         {isLoading ? (
           <div className="chat-message-loader" aria-live="polite">
             <div className="app-page-loader-spinner" aria-hidden="true"></div>
@@ -1778,13 +3158,45 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
             onEditMessage={handleEditMessage}
             onDeleteMessage={handleDeleteMessage}
             deletingMessageId={deletingMessageId}
+            onVoicePlay={handleVoicePlay}
           />
         )) : null}
       </div>
       <form
-        className={`chat-form migrationChatForm${(editingMessageId !== "" || replyingToMessage !== null || selectedAttachment !== null) ? " has-composer-overlay" : ""}`}
+        className={`chat-form migrationChatForm${(editingMessageId !== "" || replyingToMessage !== null || selectedAttachment !== null || isRecordingVoice) ? " has-composer-overlay" : ""}`}
         onSubmit={handleComposerSubmit}
       >
+        <div className={`migrationVoiceModal${isRecordingVoice ? " is-open" : ""}`} hidden={!isRecordingVoice}>
+          <div className="migrationVoiceModalBackdrop" />
+          <div className="migrationVoiceModalDialog" role="dialog" aria-modal="true" aria-labelledby="migration-voice-modal-title">
+            <div className="migrationVoiceModalEyebrow">Voice message</div>
+            <div className="migrationVoiceModalStatus" id="migration-voice-modal-title">Recording is in progress...</div>
+            <div className="migrationVoiceModalTimer">{formatVoiceDuration(recordingDurationMs)}</div>
+            <div className="migrationVoiceModalNote">
+              React now records voice locally, then sends it through the existing PHP <code>send</code> action with the same limits as the legacy page.
+            </div>
+            <div className="migrationVoiceModalActions">
+              <button
+                type="button"
+                className="migrationVoiceModalButton is-cancel"
+                onClick={() => {
+                  void finishVoiceRecording({ discard: true });
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="migrationVoiceModalButton is-send"
+                onClick={() => {
+                  void finishVoiceRecording();
+                }}
+              >
+                Send voice
+              </button>
+            </div>
+          </div>
+        </div>
         <div
           className={`migrationStickerBackdrop${isStickerPickerOpen ? " is-open" : ""}`}
           hidden={!isStickerPickerOpen}
@@ -1891,6 +3303,8 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
             placeholder={
               isOptimizingImage
                 ? "Optimizing image..."
+                : isVoiceCapturePending
+                  ? "Preparing voice recording..."
                 : isSending
                   ? "Sending message..."
                   : replyingToMessage
@@ -1916,14 +3330,33 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
             <span aria-hidden="true">📎</span>
           </button>
           <button
-            type="submit"
+            type="button"
             id="send-btn"
             className="migrationComposerSendButton"
-            aria-label={editingMessageId !== "" ? "Save edited message" : "Send message"}
-            title={editingMessageId !== "" ? "Save edited message" : "Send message"}
-            disabled={((editingMessageId === "" && !composerText.trim() && !selectedAttachment) || (editingMessageId !== "" && !composerText.trim())) || isComposerBusy || isLoading || !!errorMessage}
+            aria-label={
+              shouldShowVoiceRecorderTrigger
+                ? "Record voice message"
+                : editingMessageId !== ""
+                  ? "Save edited message"
+                  : "Send message"
+            }
+            title={
+              shouldShowVoiceRecorderTrigger
+                ? "Record voice message"
+                : editingMessageId !== ""
+                  ? "Save edited message"
+                  : "Send message"
+            }
+            onClick={handlePrimaryComposerAction}
+            disabled={(
+              !shouldShowVoiceRecorderTrigger &&
+              (
+                (editingMessageId === "" && !composerText.trim() && !selectedAttachment) ||
+                (editingMessageId !== "" && !composerText.trim())
+              )
+            ) || isComposerBusy || isLoading || !!errorMessage}
           >
-            <span aria-hidden="true">➤</span>
+            <span aria-hidden="true">{shouldShowVoiceRecorderTrigger ? "🎙" : "➤"}</span>
           </button>
         </div>
         {uploadActivityText ? (
@@ -1939,7 +3372,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         ) : null}
         {composerError ? <div className="migrationComposerError">{composerError}</div> : null}
         <div className="migrationComposerHint">
-          Text, replies, reactions, edits, emoji insertion, and file attachments now use the current PHP chat flow. Images are optimized in the browser before upload, and attachment sends now report progress.
+          Text, replies, reactions, edits, emoji insertion, older-history paging, live read receipts, file attachments, voice recording, and direct-chat voice relay calls now use the current PHP chat flow. Images are still optimized in the browser before upload, and attachment uploads report progress.
         </div>
       </form>
     </main>
