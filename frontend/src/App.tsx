@@ -135,6 +135,77 @@ function readMigrationPageConfig(): MigrationPageConfig {
 
 const migrationPageConfig = typeof window !== "undefined" ? readMigrationPageConfig() : null;
 const quickReactionEmojis = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+const stickerPack = [
+  { emoji: "😀", label: "خنده" },
+  { emoji: "😁", label: "شاد" },
+  { emoji: "😂", label: "خنده شدید" },
+  { emoji: "🤣", label: "از خنده" },
+  { emoji: "😊", label: "لبخند" },
+  { emoji: "😍", label: "عاشق" },
+  { emoji: "😘", label: "بوس" },
+  { emoji: "😎", label: "خفن" },
+  { emoji: "🥳", label: "جشن" },
+  { emoji: "🤩", label: "هیجان" },
+  { emoji: "😇", label: "معصوم" },
+  { emoji: "🙂", label: "آرام" },
+  { emoji: "😉", label: "چشمک" },
+  { emoji: "🤔", label: "فکر" },
+  { emoji: "😴", label: "خواب" },
+  { emoji: "😢", label: "ناراحت" },
+  { emoji: "😭", label: "گریه" },
+  { emoji: "😡", label: "عصبانی" },
+  { emoji: "🥺", label: "ملتمس" },
+  { emoji: "😱", label: "شوکه" },
+  { emoji: "👍", label: "اوکی" },
+  { emoji: "👏", label: "تشویق" },
+  { emoji: "🙏", label: "ممنون" },
+  { emoji: "❤️", label: "قلب" },
+  { emoji: "🔥", label: "آتش" },
+  { emoji: "🎉", label: "تبریک" },
+  { emoji: "🌹", label: "گل" },
+  { emoji: "🤝", label: "همراهی" },
+  { emoji: "💯", label: "عالی" },
+  { emoji: "✨", label: "درخشش" },
+  { emoji: "😄", label: "خوشحال" },
+  { emoji: "😅", label: "خنده با عرق" },
+  { emoji: "😆", label: "خنده چشم بسته" },
+  { emoji: "😋", label: "خوشمزه" },
+  { emoji: "😌", label: "راحت" },
+  { emoji: "🥰", label: "با محبت" },
+  { emoji: "😜", label: "شیطون" },
+  { emoji: "🤗", label: "بغل" },
+  { emoji: "🫡", label: "احترام" },
+  { emoji: "🤭", label: "خجالتی" },
+  { emoji: "🫠", label: "آب شدن" },
+  { emoji: "🙃", label: "وارونه" },
+  { emoji: "😐", label: "معمولی" },
+  { emoji: "😶", label: "بی‌حرف" },
+  { emoji: "🙄", label: "چشم غره" },
+  { emoji: "😏", label: "با نیشخند" },
+  { emoji: "🤤", label: "هوس" },
+  { emoji: "😬", label: "معذب" },
+  { emoji: "🤯", label: "ذهن منفجر" },
+  { emoji: "😮", label: "تعجب" },
+  { emoji: "🥲", label: "اشک شوق" },
+  { emoji: "😤", label: "پافشاری" },
+  { emoji: "🤨", label: "مشکوک" },
+  { emoji: "🫢", label: "دهان بسته" },
+  { emoji: "👌", label: "عالیه" },
+  { emoji: "✌️", label: "پیروزی" },
+  { emoji: "🤟", label: "عشق" },
+  { emoji: "💪", label: "قدرت" },
+  { emoji: "🙌", label: "هورا" },
+  { emoji: "🫶", label: "قلب با دست" },
+  { emoji: "💖", label: "قلب درخشان" },
+  { emoji: "💔", label: "قلب شکسته" },
+  { emoji: "💐", label: "دسته گل" },
+  { emoji: "🎁", label: "هدیه" },
+  { emoji: "🎈", label: "بادکنک" },
+  { emoji: "⭐", label: "ستاره" },
+  { emoji: "🌟", label: "ستاره روشن" },
+  { emoji: "⚡", label: "انرژی" },
+  { emoji: "☀️", label: "آفتاب" }
+];
 
 function buildPreviewBootstrapUrl(config: MigrationPageConfig) {
   const params = new URLSearchParams({
@@ -1083,6 +1154,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
   const [uploadProgress, setUploadProgress] = useState(0);
   const [highlightedMessageId, setHighlightedMessageId] = useState("");
   const [editingMessageId, setEditingMessageId] = useState("");
+  const [isStickerPickerOpen, setIsStickerPickerOpen] = useState(false);
   const [replyingToMessage, setReplyingToMessage] = useState<ReplyTargetMessage | null>(null);
   const [reactionPickerMessageId, setReactionPickerMessageId] = useState("");
   const [reactingMessageId, setReactingMessageId] = useState("");
@@ -1194,6 +1266,10 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     setEditingMessageId("");
   }
 
+  function closeStickerPicker() {
+    setIsStickerPickerOpen(false);
+  }
+
   function toggleReactionPicker(messageId: string) {
     setReactionPickerMessageId((currentMessageId) => currentMessageId === messageId ? "" : messageId);
   }
@@ -1223,6 +1299,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
   function handleReplyMessage(message: ChatMessage) {
     clearEditingState();
     setReactionPickerMessageId("");
+    closeStickerPicker();
     setReplyingToMessage(buildReplyTargetMessage(message));
     setComposerError("");
     if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
@@ -1235,6 +1312,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     clearReplyState();
     clearSelectedAttachment();
     setReactionPickerMessageId("");
+    closeStickerPicker();
     setComposerError("");
     setEditingMessageId(message.id);
     setComposerText(message.text);
@@ -1272,6 +1350,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         clearReplyState();
       }
       setReactionPickerMessageId("");
+      closeStickerPicker();
     } catch (error) {
       const nextMessage = error instanceof Error ? error.message : "Message delete failed.";
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
@@ -1307,6 +1386,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         setMessages((currentMessages) => mergeMessages(currentMessages, [updatedMessage]));
       }
       setReactionPickerMessageId("");
+      closeStickerPicker();
     } catch (error) {
       const nextMessage = error instanceof Error ? error.message : "Reaction could not be saved.";
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
@@ -1329,6 +1409,39 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     }
     setUploadProgress(0);
     setSelectedAttachment(null);
+  }
+
+  function insertStickerAtCursor(emoji: string) {
+    if (!emoji || !composerRef.current) {
+      return;
+    }
+
+    const input = composerRef.current;
+    const start = typeof input.selectionStart === "number" ? input.selectionStart : composerText.length;
+    const end = typeof input.selectionEnd === "number" ? input.selectionEnd : composerText.length;
+    const nextText = composerText.slice(0, start) + emoji + composerText.slice(end);
+    const nextCaretPosition = start + emoji.length;
+
+    setComposerText(nextText);
+    closeStickerPicker();
+    window.requestAnimationFrame(() => {
+      input.focus();
+      if (typeof input.setSelectionRange === "function") {
+        input.setSelectionRange(nextCaretPosition, nextCaretPosition);
+      }
+    });
+  }
+
+  function toggleStickerPicker() {
+    if (isComposerBusy || isLoading || !!errorMessage) {
+      return;
+    }
+
+    setReactionPickerMessageId("");
+    setIsStickerPickerOpen((currentValue) => !currentValue);
+    window.requestAnimationFrame(() => {
+      composerRef.current?.focus();
+    });
   }
 
   function selectedAttachmentPreviewUrl() {
@@ -1458,9 +1571,10 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
               }
             : currentMessage
         )));
-        setComposerText("");
-        clearEditingState();
-        if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+      setComposerText("");
+      clearEditingState();
+      closeStickerPicker();
+      if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
           window.ChatCrypto.setStatus(
             sentSecurely ? "Message edited with end-to-end encryption." : "Message edited using PHP compatibility mode.",
             false
@@ -1580,6 +1694,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
       setUploadProgress(0);
       clearReplyState();
       setReactionPickerMessageId("");
+      closeStickerPicker();
       clearSelectedAttachment();
 
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
@@ -1666,7 +1781,38 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
           />
         )) : null}
       </div>
-      <form className="chat-form migrationChatForm" onSubmit={handleComposerSubmit}>
+      <form
+        className={`chat-form migrationChatForm${(editingMessageId !== "" || replyingToMessage !== null || selectedAttachment !== null) ? " has-composer-overlay" : ""}`}
+        onSubmit={handleComposerSubmit}
+      >
+        <div
+          className={`migrationStickerBackdrop${isStickerPickerOpen ? " is-open" : ""}`}
+          hidden={!isStickerPickerOpen}
+          onClick={closeStickerPicker}
+        />
+        <div className={`migrationStickerPicker${isStickerPickerOpen ? " is-open" : ""}`} hidden={!isStickerPickerOpen}>
+          <div className="migrationStickerPickerHandle" />
+          <div className="migrationStickerPickerHeader">
+            <span className="migrationStickerPickerTitle">Emoji picker</span>
+            <button type="button" className="migrationStickerPickerClose" onClick={closeStickerPicker} aria-label="Close emoji picker">
+              ×
+            </button>
+          </div>
+          <div className="migrationStickerGrid">
+            {stickerPack.map((sticker) => (
+              <button
+                key={`${sticker.emoji}-${sticker.label}`}
+                type="button"
+                className="migrationStickerItem"
+                aria-label={sticker.label}
+                title={sticker.label}
+                onClick={() => insertStickerAtCursor(sticker.emoji)}
+              >
+                <span className="migrationStickerGlyph" aria-hidden="true">{sticker.emoji}</span>
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="chat-edit-bar migrationComposerOverlay" hidden={editingMessageId === ""}>
           <span className="chat-edit-label">Editing message</span>
           <button
@@ -1731,9 +1877,10 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
           <button
             type="button"
             className="chat-attach-button migrationComposerButton"
-            aria-label="Emoji picker stays on the PHP page for now"
-            title="Emoji picker stays on the PHP page for now"
-            disabled
+            aria-label="Toggle emoji picker"
+            title="Toggle emoji picker"
+            onClick={toggleStickerPicker}
+            disabled={isComposerBusy || isLoading || !!errorMessage}
           >
             <span aria-hidden="true">☺</span>
           </button>
@@ -1792,7 +1939,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         ) : null}
         {composerError ? <div className="migrationComposerError">{composerError}</div> : null}
         <div className="migrationComposerHint">
-          Text, replies, reactions, edits, and file attachments now use the current PHP chat actions. Images are optimized in the browser before upload, and attachment sends now report progress. Emoji picker parity is still queued for the next step.
+          Text, replies, reactions, edits, emoji insertion, and file attachments now use the current PHP chat flow. Images are optimized in the browser before upload, and attachment sends now report progress.
         </div>
       </form>
     </main>
