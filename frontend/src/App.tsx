@@ -14,7 +14,8 @@ import {
   fetchPhpChatPreviewBootstrap,
   fetchPhpRecentPreviewBootstrap,
   fetchPhpRecentThreads,
-  sendPhpChatMessage
+  sendPhpChatMessage,
+  sendPhpChatMessageWithUploadProgress
 } from "./lib/phpApiClient";
 
 type PageKind = "recentThreads" | "chatPreview";
@@ -363,6 +364,129 @@ function attachmentKind(file: File | null) {
     return "video";
   }
   return "image";
+}
+
+function attachmentUploadTimeoutMs(file: File | null) {
+  const sizeBytes = Math.max(0, Number(file?.size || 0));
+  const sizeBlocks = Math.ceil(sizeBytes / (5 * 1024 * 1024));
+  let timeoutMs = 300000;
+
+  if (looksLikeVideoFile(file)) {
+    timeoutMs = 900000;
+  } else if (looksLikeAudioAttachmentFile(file)) {
+    timeoutMs = 300000;
+  } else if (looksLikePdfFile(file)) {
+    timeoutMs = 480000;
+  } else if (file) {
+    timeoutMs = 420000;
+  }
+
+  return Math.min(1800000, timeoutMs + sizeBlocks * 45000);
+}
+
+function uploadActivityLabel(file: File | null, isOptimizingImage: boolean, uploadProgress: number) {
+  if (isOptimizingImage) {
+    return "Optimizing image before upload...";
+  }
+
+  if (!file || uploadProgress <= 0) {
+    return "";
+  }
+
+  const attachmentLabel = attachmentKind(file) === "pdf"
+    ? "PDF"
+    : attachmentKind(file) === "audio"
+      ? "audio"
+      : attachmentKind(file) === "video"
+        ? "video"
+        : "image";
+
+  return `Uploading ${attachmentLabel}... ${Math.max(1, Math.min(100, Math.round(uploadProgress)))}%`;
+}
+
+function canvasToBlob(canvas: HTMLCanvasElement, mimeType: string, quality?: number) {
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        reject(new Error("Image compression failed."));
+        return;
+      }
+
+      resolve(blob);
+    }, mimeType, quality);
+  });
+}
+
+function loadImageElementFromFile(file: File) {
+  return new Promise<HTMLImageElement>((resolve, reject) => {
+    const fileReader = new FileReader();
+    fileReader.onerror = () => reject(new Error("Image preview could not be prepared."));
+    fileReader.onload = () => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error("Image preview could not be prepared."));
+      image.src = typeof fileReader.result === "string" ? fileReader.result : "";
+    };
+    fileReader.readAsDataURL(file);
+  });
+}
+
+async function optimizeImageForUpload(file: File) {
+  if (!looksLikeImageFile(file)) {
+    return file;
+  }
+
+  const normalizedType = file.type.toLowerCase();
+  const shouldOptimize = normalizedType === "image/jpeg" || normalizedType === "image/png" || normalizedType === "image/webp";
+  if (!shouldOptimize || typeof document.createElement !== "function" || typeof HTMLCanvasElement === "undefined") {
+    return file;
+  }
+
+  const maxDimension = 1920;
+  const jpegQuality = 0.82;
+  const webpQuality = 0.8;
+  const maxClientOptimizationBytes = 12 * 1024 * 1024;
+
+  if ((file.size || 0) > maxClientOptimizationBytes) {
+    return file;
+  }
+
+  const image = await loadImageElementFromFile(file);
+  const sourceWidth = Math.max(1, Number(image.naturalWidth || image.width || 0));
+  const sourceHeight = Math.max(1, Number(image.naturalHeight || image.height || 0));
+  const scale = Math.min(1, maxDimension / sourceWidth, maxDimension / sourceHeight);
+  const targetWidth = Math.max(1, Math.round(sourceWidth * scale));
+  const targetHeight = Math.max(1, Math.round(sourceHeight * scale));
+
+  const canvas = document.createElement("canvas");
+  canvas.width = targetWidth;
+  canvas.height = targetHeight;
+
+  const context = canvas.getContext("2d", { alpha: true });
+  if (!context) {
+    return file;
+  }
+
+  context.drawImage(image, 0, 0, targetWidth, targetHeight);
+
+  let outputType = "image/jpeg";
+  let outputQuality = jpegQuality;
+  if (file.type === "image/png" || file.type === "image/webp") {
+    outputType = "image/webp";
+    outputQuality = webpQuality;
+  }
+
+  const optimizedBlob = await canvasToBlob(canvas, outputType, outputQuality);
+  if (optimizedBlob.size >= file.size && scale >= 1 && outputType === file.type) {
+    return file;
+  }
+
+  const optimizedExtension = outputType === "image/webp" ? "webp" : "jpg";
+  const optimizedName = file.name.replace(/\.[^.]+$/, "") + "." + optimizedExtension;
+  return new File([optimizedBlob], optimizedName, {
+    type: outputType,
+    lastModified: Date.now()
+  });
 }
 
 function resolveChatPreviewUrl(config: MigrationRuntimeConfig, thread: RecentThreadItem) {
@@ -719,7 +843,7 @@ function ChatPreviewTopBar({ config }: { config: MigrationRuntimeConfig }) {
         </div>
       </div>
       <div className="migrationPreviewBanner" role="note">
-        This preview renders the live thread safely. Text and standard file attachments now post through the live PHP endpoint, while reply, edit, emoji, and upload progress still stay on the PHP page for now.
+        This preview renders the live thread safely. Text and standard file attachments now post through the live PHP endpoint with client-side image optimization and upload progress, while reply, edit, and emoji still stay on the PHP page for now.
       </div>
     </div>
   );
@@ -776,6 +900,8 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
   const [composerText, setComposerText] = useState("");
   const [composerError, setComposerError] = useState("");
   const [isSending, setIsSending] = useState(false);
+  const [isOptimizingImage, setIsOptimizingImage] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [selectedAttachment, setSelectedAttachment] = useState<File | null>(null);
   const chatBoxRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
@@ -875,6 +1001,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     if (attachmentInputRef.current) {
       attachmentInputRef.current.value = "";
     }
+    setUploadProgress(0);
     setSelectedAttachment(null);
   }
 
@@ -921,6 +1048,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     }
 
     setComposerError("");
+    setUploadProgress(0);
     setSelectedAttachment(file);
     if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
       window.ChatCrypto.setStatus("Attachment is ready to send.", false);
@@ -945,16 +1073,32 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     try {
       setIsSending(true);
       setComposerError("");
+      setUploadProgress(0);
 
-      if (selectedAttachment) {
-        if (attachmentKind(selectedAttachment) === "pdf") {
-          body.set("pdf", selectedAttachment);
-        } else if (attachmentKind(selectedAttachment) === "audio") {
-          body.set("audio", selectedAttachment);
-        } else if (attachmentKind(selectedAttachment) === "video") {
-          body.set("video", selectedAttachment);
+      let attachmentToSend = selectedAttachment;
+      if (attachmentToSend && attachmentKind(attachmentToSend) === "image") {
+        setIsOptimizingImage(true);
+        if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
+          window.ChatCrypto.setStatus("Optimizing image before upload...", false);
+        }
+        attachmentToSend = await optimizeImageForUpload(attachmentToSend);
+        setIsOptimizingImage(false);
+      }
+
+      const attachmentError = validateSelectedAttachment(attachmentToSend, config);
+      if (attachmentError) {
+        throw new Error(attachmentError);
+      }
+
+      if (attachmentToSend) {
+        if (attachmentKind(attachmentToSend) === "pdf") {
+          body.set("pdf", attachmentToSend);
+        } else if (attachmentKind(attachmentToSend) === "audio") {
+          body.set("audio", attachmentToSend);
+        } else if (attachmentKind(attachmentToSend) === "video") {
+          body.set("video", attachmentToSend);
         } else {
-          body.set("image", selectedAttachment);
+          body.set("image", attachmentToSend);
         }
       }
 
@@ -1004,12 +1148,21 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         }
       }
 
-      const sentRow = await sendPhpChatMessage(buildChatSendUrl(config), {
-        method: "POST",
-        body,
-        credentials: "same-origin",
-        cache: "no-store"
-      });
+      const sentRow = attachmentToSend
+        ? await sendPhpChatMessageWithUploadProgress(
+            buildChatSendUrl(config),
+            body,
+            attachmentUploadTimeoutMs(attachmentToSend),
+            (progressValue) => {
+              setUploadProgress(progressValue);
+            }
+          )
+        : await sendPhpChatMessage(buildChatSendUrl(config), {
+            method: "POST",
+            body,
+            credentials: "same-origin",
+            cache: "no-store"
+          });
       const [nextMessage] = await decryptChatRows([sentRow], config.myEmail);
 
       setMessages((currentMessages) => {
@@ -1021,13 +1174,14 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         return mergedMessages;
       });
       setComposerText("");
+      setUploadProgress(0);
       clearSelectedAttachment();
 
       if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
         window.ChatCrypto.setStatus(
           sentSecurely
-            ? (selectedAttachment ? "Attachment and message sent with end-to-end encryption." : "Message sent with end-to-end encryption.")
-            : (selectedAttachment ? "Attachment sent using PHP compatibility mode." : "Message sent using PHP compatibility mode."),
+            ? (attachmentToSend ? "Attachment and message sent with end-to-end encryption." : "Message sent with end-to-end encryption.")
+            : (attachmentToSend ? "Attachment sent using PHP compatibility mode." : "Message sent using PHP compatibility mode."),
           false
         );
       }
@@ -1042,6 +1196,8 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
         window.ChatCrypto.setStatus(nextMessage, true);
       }
     } finally {
+      setIsOptimizingImage(false);
+      setUploadProgress(0);
       setIsSending(false);
     }
   }
@@ -1052,12 +1208,15 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
     }
 
     event.preventDefault();
-    if ((!composerText.trim() && !selectedAttachment) || isSending || isLoading || !!errorMessage) {
+    if ((!composerText.trim() && !selectedAttachment) || isComposerBusy || isLoading || !!errorMessage) {
       return;
     }
 
     event.currentTarget.form?.requestSubmit();
   }
+
+  const isComposerBusy = isSending || isOptimizingImage;
+  const uploadActivityText = uploadActivityLabel(selectedAttachment, isOptimizingImage, uploadProgress);
 
   return (
     <main className="chat-container migrationChatPreviewRoot">
@@ -1121,7 +1280,15 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
             </span>
             <span className="chat-attachment-note">{attachmentLimitNoteText(config)}</span>
           </div>
-          <button type="button" className="chat-attachment-remove" onClick={clearSelectedAttachment} aria-label="Remove file">×</button>
+          <button
+            type="button"
+            className="chat-attachment-remove"
+            onClick={clearSelectedAttachment}
+            aria-label="Remove file"
+            disabled={isComposerBusy}
+          >
+            ×
+          </button>
         </div>
         <div id="chat-bar" className="migrationChatComposer">
           <input
@@ -1144,12 +1311,12 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
             id="msg"
             ref={composerRef}
             className="migrationComposerInput"
-            placeholder={isSending ? "Sending message..." : "Write a message in the React migration preview..."}
+            placeholder={isOptimizingImage ? "Optimizing image..." : isSending ? "Sending message..." : "Write a message in the React migration preview..."}
             rows={1}
             value={composerText}
             onChange={(event) => setComposerText(event.target.value)}
             onKeyDown={handleComposerKeyDown}
-            disabled={isSending || isLoading || !!errorMessage}
+            disabled={isComposerBusy || isLoading || !!errorMessage}
           />
           <button
             type="button"
@@ -1157,7 +1324,7 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
             aria-label="Add attachment"
             title={config.uploadLimits.enableVideoUploads ? "Add image, video, audio file, or PDF" : "Add image, audio file, or PDF"}
             onClick={handleAttachmentButtonClick}
-            disabled={isSending || isLoading || !!errorMessage}
+            disabled={isComposerBusy || isLoading || !!errorMessage}
           >
             <span aria-hidden="true">📎</span>
           </button>
@@ -1167,14 +1334,25 @@ function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
             className="migrationComposerSendButton"
             aria-label="Send message"
             title="Send message"
-            disabled={(!composerText.trim() && !selectedAttachment) || isSending || isLoading || !!errorMessage}
+            disabled={(!composerText.trim() && !selectedAttachment) || isComposerBusy || isLoading || !!errorMessage}
           >
             <span aria-hidden="true">➤</span>
           </button>
         </div>
+        {uploadActivityText ? (
+          <div className="migrationComposerProgress" aria-live="polite">
+            <div className="migrationComposerProgressLabel">{uploadActivityText}</div>
+            <div className="migrationComposerProgressTrack" aria-hidden="true">
+              <div
+                className={`migrationComposerProgressBar${isOptimizingImage ? " is-indeterminate" : ""}`}
+                style={isOptimizingImage ? undefined : { width: `${Math.max(4, Math.min(100, uploadProgress || 4))}%` }}
+              />
+            </div>
+          </div>
+        ) : null}
         {composerError ? <div className="migrationComposerError">{composerError}</div> : null}
         <div className="migrationComposerHint">
-          Text and file attachments now use the current PHP `send` endpoint. Reply, edit, emoji, upload progress, and image optimization are still queued for the next step.
+          Text and file attachments now use the current PHP `send` endpoint. Images are optimized in the browser before upload, and attachment sends now report progress. Reply, edit, and emoji are still queued for the next step.
         </div>
       </form>
     </main>

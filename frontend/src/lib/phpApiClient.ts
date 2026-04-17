@@ -20,6 +20,12 @@ import type {
   RecentThreadItem
 } from "@afteru/shared";
 
+interface UploadProgressResponse {
+  ok: boolean;
+  status: number;
+  text: () => Promise<string>;
+}
+
 async function fetchJson(url: string, init?: RequestInit): Promise<unknown> {
   const response = await fetch(url, init);
   const responseText = await response.text();
@@ -87,6 +93,68 @@ export async function fetchPhpChatPreviewBootstrap(
 
 export async function sendPhpChatMessage(url: string, init?: RequestInit): Promise<PhpChatMessageRow> {
   const payload = await fetchJson(url, init);
+  if (!payload || typeof payload !== "object" || !("ok" in payload) || !("message" in payload)) {
+    throw new Error("The PHP send endpoint returned an invalid JSON response.");
+  }
+
+  return normalizePhpChatMessageRow((payload as PhpChatSendResponse).message);
+}
+
+export async function sendPhpChatMessageWithUploadProgress(
+  url: string,
+  body: FormData,
+  timeoutMs: number,
+  onProgress?: (progressValue: number) => void
+): Promise<PhpChatMessageRow> {
+  const response = await new Promise<UploadProgressResponse>((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", url, true);
+    request.withCredentials = true;
+    request.timeout = Math.max(180000, timeoutMs);
+
+    request.upload.addEventListener("progress", (event) => {
+      if (!event.lengthComputable || typeof onProgress !== "function") {
+        return;
+      }
+
+      onProgress((event.loaded / event.total) * 100);
+    });
+
+    request.addEventListener("load", () => {
+      resolve({
+        ok: request.status >= 200 && request.status < 300,
+        status: request.status,
+        text: () => Promise.resolve(request.responseText || "")
+      });
+    });
+
+    request.addEventListener("error", () => {
+      reject(new Error("File upload failed."));
+    });
+
+    request.addEventListener("abort", () => {
+      reject(new Error("File upload was canceled."));
+    });
+
+    request.addEventListener("timeout", () => {
+      reject(new Error("The server did not respond in time."));
+    });
+
+    request.send(body);
+  });
+
+  const responseText = await response.text();
+  if (!response.ok) {
+    throw new Error(responseText || `Request failed with status ${response.status}.`);
+  }
+
+  let payload: unknown = null;
+  try {
+    payload = responseText ? JSON.parse(responseText) : null;
+  } catch {
+    throw new Error("The PHP send endpoint returned an invalid JSON response.");
+  }
+
   if (!payload || typeof payload !== "object" || !("ok" in payload) || !("message" in payload)) {
     throw new Error("The PHP send endpoint returned an invalid JSON response.");
   }
