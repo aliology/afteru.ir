@@ -46,6 +46,7 @@ window.AfteruMigrationConfig = <?=json_encode([
     'bootstrapApiUrl' => app_url('api'),
     'reactChatPreviewUrl' => app_react_chat_url(),
     'reactRecentPreviewUrl' => app_react_recent_url(),
+    'legacyHomeUrl' => app_legacy_home_url(),
     'pollIntervalMs' => 12000,
 ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)?>;
 </script>

@@ -12,6 +12,7 @@ import type {
 } from "@afteru/shared";
 import {
   clearPhpChatForMe,
+  createPhpHomeGroup,
   fetchPhpCallAudioChunks,
   fetchPhpCallVideoChunks,
   deletePhpMessageForMe,
@@ -20,9 +21,11 @@ import {
   fetchPhpChatPreviewBootstrap,
   fetchPhpRecentPreviewBootstrap,
   fetchPhpRecentThreads,
+  logoutPhpHome,
   markPhpVoicePlayed,
   sendPhpChatMessage,
   sendPhpChatMessageWithUploadProgress,
+  searchPhpHomeUser,
   submitPhpCallAction,
   setPhpMessageReaction
 } from "./lib/phpApiClient";
@@ -66,6 +69,7 @@ interface MigrationPageConfig {
   reactChatPreviewUrl: string;
   reactRecentPreviewUrl: string;
   legacyChatUrl: string;
+  legacyHomeUrl: string;
   pollIntervalMs: number;
   cid: string;
   gid: string;
@@ -88,6 +92,14 @@ interface MigrationRuntimeConfig extends MigrationPageConfig {
   otherEmail: string;
   otherPublicKey: ChatPublicKeyJwk | null;
   groupMemberKeys: Record<string, ChatPublicKeyJwk | null>;
+  settingsUrl: string;
+  logoutApiUrl: string;
+  showAppDownload: boolean;
+  appDownloadUrl: string;
+  currentUserDisplayName: string;
+  currentUserAvatarUrl: string;
+  currentUserAvatarInitial: string;
+  noticeAdminChatUrl: string;
   uploadLimits: MigrationUploadLimits;
   currentUserCrypto: CurrentUserCryptoState | null;
 }
@@ -138,6 +150,10 @@ function normalizeNumber(value: unknown, fallbackValue: number): number {
   return Number.isFinite(nextValue) ? nextValue : fallbackValue;
 }
 
+function normalizeEmailInput(value: string) {
+  return value.trim().toLowerCase();
+}
+
 function readMigrationPageConfig(): MigrationPageConfig {
   const runtimeConfig = window.AfteruMigrationConfig || {};
 
@@ -146,8 +162,9 @@ function readMigrationPageConfig(): MigrationPageConfig {
     pageKind: runtimeConfig.pageKind === "chatPreview" ? "chatPreview" : "recentThreads",
     bootstrapApiUrl: normalizeString(runtimeConfig.bootstrapApiUrl) || "api",
     reactChatPreviewUrl: normalizeString(runtimeConfig.reactChatPreviewUrl) || "chat",
-    reactRecentPreviewUrl: normalizeString(runtimeConfig.reactRecentPreviewUrl) || "react-recent-preview",
+    reactRecentPreviewUrl: normalizeString(runtimeConfig.reactRecentPreviewUrl) || "home",
     legacyChatUrl: normalizeString(runtimeConfig.legacyChatUrl),
+    legacyHomeUrl: normalizeString(runtimeConfig.legacyHomeUrl),
     pollIntervalMs: Math.max(3000, normalizeNumber(runtimeConfig.pollIntervalMs, 12000)),
     cid: normalizeString(runtimeConfig.cid),
     gid: normalizeString(runtimeConfig.gid),
@@ -261,12 +278,21 @@ function buildRuntimeConfigFromRecentBootstrap(
     threadAvatarInitial: "؟",
     myEmail: bootstrap.current_user_email,
     apiUrl: pageConfig.bootstrapApiUrl,
-    csrfToken: "",
+    csrfToken: bootstrap.csrf_token,
     emailNameMap: {},
     emailAvatarMap: {},
     otherEmail: "",
     otherPublicKey: null,
     groupMemberKeys: {},
+    settingsUrl: bootstrap.settings_url,
+    logoutApiUrl: bootstrap.logout_api_url || pageConfig.bootstrapApiUrl,
+    showAppDownload: bootstrap.show_app_download,
+    appDownloadUrl: bootstrap.app_download_url,
+    currentUserDisplayName: bootstrap.current_user_name || bootstrap.current_user_email,
+    currentUserAvatarUrl: bootstrap.current_user_avatar_url,
+    currentUserAvatarInitial: bootstrap.current_user_avatar_initial || "؟",
+    noticeAdminChatUrl: bootstrap.notice_admin_chat_url,
+    legacyHomeUrl: bootstrap.legacy_home_url || pageConfig.legacyHomeUrl,
     uploadLimits: {
       imageMaxBytes: 0,
       imageMaxLabel: "",
@@ -315,6 +341,14 @@ function buildRuntimeConfigFromChatBootstrap(
     otherEmail: bootstrap.other_email,
     otherPublicKey: bootstrap.other_public_key,
     groupMemberKeys: bootstrap.group_member_keys,
+    settingsUrl: "",
+    logoutApiUrl: "",
+    showAppDownload: false,
+    appDownloadUrl: "",
+    currentUserDisplayName: "",
+    currentUserAvatarUrl: "",
+    currentUserAvatarInitial: "؟",
+    noticeAdminChatUrl: "",
     uploadLimits: {
       imageMaxBytes: bootstrap.upload_limits.image_max_bytes,
       imageMaxLabel: bootstrap.upload_limits.image_max_label,
@@ -1344,7 +1378,7 @@ function ChatPreviewTopBar({
 
   return (
     <div className="top-bar chat-top-bar migrationChatTopBar">
-      <a href={config.reactRecentPreviewUrl || "react-recent-preview"} className="chat-top-link migrationChatBackLink">
+      <a href={config.reactRecentPreviewUrl || "home"} className="chat-top-link migrationChatBackLink">
         &#8592; Back to chats
       </a>
       <div className="migrationChatHeaderRow">
@@ -4263,6 +4297,16 @@ function RecentThreadsPreview({ config }: { config: MigrationRuntimeConfig }) {
   const [threads, setThreads] = useState<RecentThreadItem[]>([]);
   const [errorMessage, setErrorMessage] = useState("");
   const [isLoading, setIsLoading] = useState(true);
+  const [searchValue, setSearchValue] = useState("");
+  const [searchError, setSearchError] = useState("");
+  const [isSearching, setIsSearching] = useState(false);
+  const [groupName, setGroupName] = useState("");
+  const [groupMemberInput, setGroupMemberInput] = useState("");
+  const [groupMembers, setGroupMembers] = useState<string[]>([]);
+  const [groupError, setGroupError] = useState("");
+  const [isCreatingGroup, setIsCreatingGroup] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const versionRef = useRef(0);
 
   useEffect(() => {
@@ -4309,14 +4353,234 @@ function RecentThreadsPreview({ config }: { config: MigrationRuntimeConfig }) {
     };
   }, [config]);
 
+  function addGroupMember() {
+    const normalizedEmail = normalizeEmailInput(groupMemberInput);
+    if (normalizedEmail === "") {
+      setGroupError("ایمیل عضو را وارد کنید.");
+      return;
+    }
+
+    if (normalizedEmail === config.myEmail) {
+      setGroupError("نیازی نیست ایمیل خودتان را به گروه اضافه کنید.");
+      return;
+    }
+
+    if (groupMembers.includes(normalizedEmail)) {
+      setGroupError("این ایمیل قبلاً اضافه شده است.");
+      return;
+    }
+
+    setGroupMembers((currentMembers) => [...currentMembers, normalizedEmail]);
+    setGroupMemberInput("");
+    setGroupError("");
+  }
+
+  function removeGroupMember(email: string) {
+    setGroupMembers((currentMembers) => currentMembers.filter((member) => member !== email));
+  }
+
+  async function handleSearchSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    const normalizedEmail = normalizeEmailInput(searchValue);
+    if (normalizedEmail === "") {
+      setSearchError("ایمیل مخاطب را وارد کنید.");
+      return;
+    }
+
+    try {
+      setIsSearching(true);
+      setSearchError("");
+      const body = new URLSearchParams({
+        action: "react_home_search_user",
+        csrf_token: config.csrfToken,
+        search: normalizedEmail
+      });
+      const chatUrl = await searchPhpHomeUser(config.apiUrl, body);
+      window.location.assign(chatUrl);
+    } catch (error) {
+      setSearchError(error instanceof Error ? error.message : "User search failed.");
+    } finally {
+      setIsSearching(false);
+    }
+  }
+
+  async function handleCreateGroupSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (groupName.trim() === "") {
+      setGroupError("نام گروه را وارد کنید.");
+      return;
+    }
+
+    if (groupMembers.length === 0) {
+      setGroupError("حداقل یک عضو دیگر برای گروه وارد کنید.");
+      return;
+    }
+
+    try {
+      setIsCreatingGroup(true);
+      setGroupError("");
+      const body = new URLSearchParams({
+        action: "react_home_create_group",
+        csrf_token: config.csrfToken,
+        group_name: groupName.trim(),
+        group_members_json: JSON.stringify(groupMembers)
+      });
+      const chatUrl = await createPhpHomeGroup(config.apiUrl, body);
+      window.location.assign(chatUrl);
+    } catch (error) {
+      setGroupError(error instanceof Error ? error.message : "Group creation failed.");
+    } finally {
+      setIsCreatingGroup(false);
+    }
+  }
+
+  async function handleLogout() {
+    try {
+      setIsLoggingOut(true);
+      setLogoutError("");
+      const body = new URLSearchParams({
+        action: "react_logout",
+        csrf_token: config.csrfToken
+      });
+      const redirectUrl = await logoutPhpHome(config.logoutApiUrl || config.apiUrl, body);
+      window.location.assign(redirectUrl);
+    } catch (error) {
+      setLogoutError(error instanceof Error ? error.message : "Logout failed.");
+    } finally {
+      setIsLoggingOut(false);
+    }
+  }
+
   return (
     <>
-      <section className="migrationCard">
-        <span className="migrationEyebrow">Afteru</span>
-        <h1 className="migrationTitle">Recent chats in React</h1>
-        <p className="migrationCopy">
-          This page reads your live session and recent-thread data directly from the current PHP backend.
-        </p>
+      <section className="migrationCard migrationHomeCard">
+        <div className="migrationHomeHeader">
+          <div className="migrationHomeIdentity">
+            {config.currentUserAvatarUrl ? (
+              <span className="app-avatar migrationHomeAvatar" aria-hidden="true">
+                <img src={config.currentUserAvatarUrl} alt="" className="app-avatar-image" />
+              </span>
+            ) : (
+              <span className="app-avatar app-avatar-placeholder migrationHomeAvatar" aria-hidden="true">
+                {config.currentUserAvatarInitial || "؟"}
+              </span>
+            )}
+            <div className="migrationHomeIdentityText">
+              <span className="migrationEyebrow">Afteru</span>
+              <h1 className="migrationTitle migrationHomeTitle">Home in React</h1>
+              <p className="migrationCopy">
+                Welcome back, {config.currentUserDisplayName || config.myEmail}. Search, group creation, and recent chats now run from the React home route.
+              </p>
+            </div>
+          </div>
+          <div className="migrationHomeUtilityActions">
+            {config.settingsUrl ? (
+              <a href={config.settingsUrl} className="migrationUtilityButton">
+                Settings
+              </a>
+            ) : null}
+            {config.legacyHomeUrl ? (
+              <a href={config.legacyHomeUrl} className="migrationUtilityButton">
+                Legacy home
+              </a>
+            ) : null}
+            <button
+              type="button"
+              className="migrationUtilityButton"
+              onClick={() => {
+                void handleLogout();
+              }}
+              disabled={isLoggingOut}
+            >
+              {isLoggingOut ? "Logging out..." : "Logout"}
+            </button>
+          </div>
+        </div>
+        <div className="migrationHomeQuickLinks">
+          {config.noticeAdminChatUrl ? (
+            <a href={config.noticeAdminChatUrl} className="migrationQuickLink">
+              Contact admin
+            </a>
+          ) : null}
+          {config.showAppDownload && config.appDownloadUrl ? (
+            <a href={config.appDownloadUrl} className="migrationQuickLink" download>
+              Download Android app
+            </a>
+          ) : null}
+        </div>
+        <div className="migrationHomeControlGrid">
+          <form className="migrationHomeActionCard" onSubmit={handleSearchSubmit}>
+            <div className="migrationHomeActionEyebrow">Direct chat</div>
+            <h2 className="migrationHomeActionTitle">Find a user by email</h2>
+            <p className="migrationHomeActionCopy">Start a private chat on the modern route without going back to the legacy home page.</p>
+            <input
+              className="migrationHomeInput"
+              type="email"
+              value={searchValue}
+              onChange={(event) => setSearchValue(event.target.value)}
+              placeholder="friend@example.com"
+              disabled={isSearching}
+            />
+            {searchError ? <div className="migrationHomeError">{searchError}</div> : null}
+            <button type="submit" className="migrationHomePrimaryButton" disabled={isSearching}>
+              {isSearching ? "Opening chat..." : "Open chat"}
+            </button>
+          </form>
+          <form className="migrationHomeActionCard" onSubmit={handleCreateGroupSubmit}>
+            <div className="migrationHomeActionEyebrow">Group chat</div>
+            <h2 className="migrationHomeActionTitle">Create a group</h2>
+            <p className="migrationHomeActionCopy">Add members here and jump straight into the new group thread in React.</p>
+            <input
+              className="migrationHomeInput"
+              type="text"
+              value={groupName}
+              onChange={(event) => setGroupName(event.target.value)}
+              placeholder="Group name"
+              disabled={isCreatingGroup}
+            />
+            <div className="migrationHomeInlineRow">
+              <input
+                className="migrationHomeInput"
+                type="email"
+                value={groupMemberInput}
+                onChange={(event) => setGroupMemberInput(event.target.value)}
+                placeholder="member@example.com"
+                disabled={isCreatingGroup}
+              />
+              <button
+                type="button"
+                className="migrationUtilityButton"
+                onClick={addGroupMember}
+                disabled={isCreatingGroup}
+              >
+                Add
+              </button>
+            </div>
+            {groupMembers.length > 0 ? (
+              <div className="migrationMemberChipList">
+                {groupMembers.map((member) => (
+                  <button
+                    key={member}
+                    type="button"
+                    className="migrationMemberChip"
+                    onClick={() => removeGroupMember(member)}
+                    disabled={isCreatingGroup}
+                  >
+                    <span>{member}</span>
+                    <span aria-hidden="true">×</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            {groupError ? <div className="migrationHomeError">{groupError}</div> : null}
+            <button type="submit" className="migrationHomePrimaryButton" disabled={isCreatingGroup}>
+              {isCreatingGroup ? "Creating group..." : "Create group"}
+            </button>
+          </form>
+        </div>
+        {logoutError ? <div className="migrationHomeError migrationHomeErrorStandalone">{logoutError}</div> : null}
         <dl className="migrationFacts">
           <div>
             <dt>Source</dt>
@@ -4328,7 +4592,7 @@ function RecentThreadsPreview({ config }: { config: MigrationRuntimeConfig }) {
           </div>
           <div>
             <dt>Behavior</dt>
-            <dd>Opens chats on the React route by default.</dd>
+            <dd>Home and chat routes now open the React experience by default.</dd>
           </div>
         </dl>
       </section>

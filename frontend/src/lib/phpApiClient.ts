@@ -28,6 +28,13 @@ interface UploadProgressResponse {
   text: () => Promise<string>;
 }
 
+interface PhpHomeActionResponse {
+  ok: boolean;
+  error?: string;
+  chat_url?: string;
+  redirect_url?: string;
+}
+
 export interface PhpCallAudioChunk {
   id: string;
   seq: number;
@@ -99,6 +106,33 @@ async function fetchJson(url: string, init?: RequestInit): Promise<unknown> {
   }
 }
 
+async function fetchHomeAction(url: string, body: URLSearchParams, fallbackMessage: string): Promise<PhpHomeActionResponse> {
+  const response = await fetch(url, {
+    method: "POST",
+    body,
+    credentials: "same-origin",
+    cache: "no-store"
+  });
+  const responseText = await response.text();
+
+  let payload: unknown = null;
+  try {
+    payload = responseText ? JSON.parse(responseText) : null;
+  } catch {
+    throw new Error(responseText || fallbackMessage);
+  }
+
+  if (!isRecord(payload)) {
+    throw new Error(responseText || fallbackMessage);
+  }
+
+  if (!response.ok || payload.ok !== true) {
+    throw new Error(typeof payload.error === "string" && payload.error.trim() !== "" ? payload.error : fallbackMessage);
+  }
+
+  return payload as unknown as PhpHomeActionResponse;
+}
+
 export async function fetchPhpChatMessages(url: string, init?: RequestInit): Promise<NormalizedPhpChatFetchPayload> {
   return normalizePhpChatFetchPayload(await fetchJson(url, init));
 }
@@ -143,6 +177,33 @@ export async function fetchPhpChatPreviewBootstrap(
   init?: RequestInit
 ): Promise<PhpChatPreviewBootstrapResponse> {
   return normalizePhpChatPreviewBootstrapResponse(await fetchJson(url, init));
+}
+
+export async function searchPhpHomeUser(url: string, body: URLSearchParams): Promise<string> {
+  const payload = await fetchHomeAction(url, body, "User search failed.");
+  if (typeof payload.chat_url !== "string" || payload.chat_url.trim() === "") {
+    throw new Error("User search returned no chat link.");
+  }
+
+  return payload.chat_url;
+}
+
+export async function createPhpHomeGroup(url: string, body: URLSearchParams): Promise<string> {
+  const payload = await fetchHomeAction(url, body, "Group creation failed.");
+  if (typeof payload.chat_url !== "string" || payload.chat_url.trim() === "") {
+    throw new Error("Group creation returned no chat link.");
+  }
+
+  return payload.chat_url;
+}
+
+export async function logoutPhpHome(url: string, body: URLSearchParams): Promise<string> {
+  const payload = await fetchHomeAction(url, body, "Logout failed.");
+  if (typeof payload.redirect_url !== "string" || payload.redirect_url.trim() === "") {
+    throw new Error("Logout returned no redirect.");
+  }
+
+  return payload.redirect_url;
 }
 
 export async function sendPhpChatMessage(url: string, init?: RequestInit): Promise<PhpChatMessageRow> {

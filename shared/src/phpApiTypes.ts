@@ -172,6 +172,16 @@ export interface PhpRecentPreviewBootstrapResponse {
   page_title: string;
   recent_threads_api_url: string;
   current_user_email: string;
+  csrf_token: string;
+  settings_url: string;
+  legacy_home_url: string;
+  logout_api_url: string;
+  current_user_name: string;
+  current_user_avatar_url: string;
+  current_user_avatar_initial: string;
+  show_app_download: boolean;
+  app_download_url: string;
+  notice_admin_chat_url: string;
   poll_interval_ms: number;
 }
 

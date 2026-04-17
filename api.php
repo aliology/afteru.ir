@@ -3380,12 +3380,160 @@ if ($action === 'react_recent_preview_bootstrap') {
         exit;
     }
 
+    $currentUser = app_user_record($myEmail);
+    $currentUserDisplayName = normalize_name(is_array($currentUser) ? ($currentUser['name'] ?? '') : '');
+    if ($currentUserDisplayName === '') {
+        $currentUserDisplayName = email_local_part($myEmail);
+    }
+
     echo json_encode([
         'ok' => true,
         'page_title' => 'Afteru',
         'recent_threads_api_url' => app_url('api'),
         'current_user_email' => $myEmail,
+        'csrf_token' => csrf_token(),
+        'settings_url' => app_url('settings'),
+        'legacy_home_url' => app_legacy_home_url(),
+        'logout_api_url' => app_url('api'),
+        'current_user_name' => $currentUserDisplayName,
+        'current_user_avatar_url' => app_user_profile_image_url($currentUser),
+        'current_user_avatar_initial' => app_avatar_initial($currentUserDisplayName),
+        'show_app_download' => !app_is_embedded_app_request() && !app_is_ios_request(),
+        'app_download_url' => app_download_url(),
+        'notice_admin_chat_url' => app_react_chat_url(['cid' => build_cid($myEmail, 'admin@afteru.ir')]),
         'poll_interval_ms' => 12000,
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+if ($action === 'react_home_search_user') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        echo json_encode(['ok' => false], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    verify_csrf_or_abort($_POST['csrf_token'] ?? '');
+    $searchEmail = normalize_email($_POST['search'] ?? '');
+    if ($searchEmail === '') {
+        http_response_code(422);
+        echo json_encode(['ok' => false, 'error' => 'ایمیل مخاطب را وارد کنید.'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    if ($searchEmail === $myEmail) {
+        http_response_code(422);
+        echo json_encode(['ok' => false, 'error' => 'برای شروع گفتگو، ایمیل کاربر دیگری را وارد کنید.'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    if (!app_user_exists($searchEmail)) {
+        http_response_code(404);
+        echo json_encode(['ok' => false, 'error' => 'هیچ کاربری با این ایمیل یافت نشد.'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    echo json_encode([
+        'ok' => true,
+        'chat_url' => app_react_chat_url(['cid' => build_cid($myEmail, $searchEmail)]),
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+if ($action === 'react_home_create_group') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        echo json_encode(['ok' => false], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    verify_csrf_or_abort($_POST['csrf_token'] ?? '');
+
+    $groupName = normalize_group_name($_POST['group_name'] ?? '');
+    $groupMembers = normalize_email_list(json_decode((string) ($_POST['group_members_json'] ?? '[]'), true));
+    $missingUsers = [];
+
+    foreach ($groupMembers as $candidate) {
+        if ($candidate === $myEmail) {
+            continue;
+        }
+
+        if (!app_user_exists($candidate)) {
+            $missingUsers[] = $candidate;
+        }
+    }
+
+    $allMembers = normalize_email_list(array_merge([$myEmail], $groupMembers));
+    if ($groupName === '') {
+        http_response_code(422);
+        echo json_encode(['ok' => false, 'error' => 'نام گروه را وارد کنید.'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    if (count($allMembers) < 2) {
+        http_response_code(422);
+        echo json_encode(['ok' => false, 'error' => 'حداقل یک عضو دیگر برای گروه وارد کنید.'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    if (!empty($missingUsers)) {
+        http_response_code(422);
+        echo json_encode([
+            'ok' => false,
+            'error' => 'این کاربران در سیستم وجود ندارند: ' . implode('، ', $missingUsers),
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    $groupId = create_group_id();
+    $timestamp = time();
+
+    try {
+        json_update_file(APP_GROUPS_FILE, [], function ($groups) use ($groupId, $groupName, $allMembers, $myEmail, $timestamp) {
+            $groups = is_array($groups) ? $groups : [];
+            $groups[] = [
+                'id' => $groupId,
+                'name' => $groupName,
+                'members' => $allMembers,
+                'admins' => [$myEmail],
+                'created_by' => $myEmail,
+                'created_at' => $timestamp,
+                'updated_at' => $timestamp,
+            ];
+            return $groups;
+        });
+    } catch (RuntimeException $exception) {
+        http_response_code(500);
+        echo json_encode([
+            'ok' => false,
+            'error' => 'فایل گروه‌ها در وضعیت امنی برای بروزرسانی نیست. لطفاً بکاپ را بررسی کنید.',
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    app_invalidate_recent_thread_items_cache_for_emails($allMembers);
+    echo json_encode([
+        'ok' => true,
+        'chat_url' => app_react_chat_url(['gid' => $groupId]),
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+if ($action === 'react_logout') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        echo json_encode(['ok' => false], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    verify_csrf_or_abort($_POST['csrf_token'] ?? '');
+    destroy_session();
+    echo json_encode([
+        'ok' => true,
+        'redirect_url' => app_url('index'),
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
 }

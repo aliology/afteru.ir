@@ -405,6 +405,16 @@ export function normalizePhpRecentPreviewBootstrapResponse(payload: unknown): Ph
       page_title: "",
       recent_threads_api_url: "",
       current_user_email: "",
+      csrf_token: "",
+      settings_url: "",
+      legacy_home_url: "",
+      logout_api_url: "",
+      current_user_name: "",
+      current_user_avatar_url: "",
+      current_user_avatar_initial: "؟",
+      show_app_download: false,
+      app_download_url: "",
+      notice_admin_chat_url: "",
       poll_interval_ms: 12000
     };
   }
@@ -414,6 +424,16 @@ export function normalizePhpRecentPreviewBootstrapResponse(payload: unknown): Ph
     page_title: normalizeString(payload.page_title),
     recent_threads_api_url: normalizeString(payload.recent_threads_api_url),
     current_user_email: normalizeString(payload.current_user_email),
+    csrf_token: normalizeString(payload.csrf_token),
+    settings_url: normalizeString(payload.settings_url),
+    legacy_home_url: normalizeString(payload.legacy_home_url),
+    logout_api_url: normalizeString(payload.logout_api_url),
+    current_user_name: normalizeString(payload.current_user_name),
+    current_user_avatar_url: normalizeString(payload.current_user_avatar_url),
+    current_user_avatar_initial: normalizeString(payload.current_user_avatar_initial) || "؟",
+    show_app_download: normalizeBoolean(payload.show_app_download),
+    app_download_url: normalizeString(payload.app_download_url),
+    notice_admin_chat_url: normalizeString(payload.notice_admin_chat_url),
     poll_interval_ms: Math.max(3000, normalizeNumber(payload.poll_interval_ms) || 12000)
   };
 }
