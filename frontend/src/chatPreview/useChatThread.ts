@@ -18,6 +18,10 @@ import {
   decryptChatRows,
   mergeMessages
 } from "../migrationRuntime";
+import {
+  ensurePreviewChatCryptoReady,
+  setPreviewCryptoStatus
+} from "../preview/chatCrypto";
 import type {
   MigrationRuntimeConfig,
   ReplyTargetMessage
@@ -66,12 +70,6 @@ export function useChatThread({
   const olderHistoryScrollRestoreRef = useRef<{ previousScrollHeight: number; previousScrollTop: number } | null>(null);
   const shouldScrollToBottomRef = useRef(true);
 
-  function setCryptoStatus(message: string, isError = false) {
-    if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
-      window.ChatCrypto.setStatus(message, isError);
-    }
-  }
-
   useEffect(() => {
     let isDisposed = false;
     let pollTimer = 0;
@@ -79,16 +77,7 @@ export function useChatThread({
     async function loadMessages(isInitialLoad: boolean) {
       try {
         if (isInitialLoad) {
-          if (!window.ChatCrypto || typeof window.ChatCrypto.ensureCurrentUserReady !== "function") {
-            throw new Error("ماژول رمزنگاری گفتگو در این صفحه در دسترس نیست.");
-          }
-
-          if (!window.ChatCrypto.supportsRequiredCrypto()) {
-            throw new Error(window.ChatCrypto.cryptoUnavailableMessage());
-          }
-
-          await window.ChatCrypto.ensureCurrentUserReady();
-          window.ChatCrypto.setStatus("رمزنگاری گفتگو آماده است.", false);
+          await ensurePreviewChatCryptoReady();
         }
 
         const payload = await fetchPhpChatMessages(buildChatFetchUrl(config, isInitialLoad ? 0 : lastCursorTimeRef.current), {
@@ -137,7 +126,7 @@ export function useChatThread({
         const nextMessage = error instanceof Error ? error.message : "بارگذاری گفتگو انجام نشد.";
         setErrorMessage(nextMessage);
         setIsLoading(false);
-        setCryptoStatus(nextMessage, true);
+        setPreviewCryptoStatus(nextMessage, true);
       } finally {
         if (!isDisposed) {
           pollTimer = window.setTimeout(() => {
@@ -249,7 +238,7 @@ export function useChatThread({
     closeStickerPicker();
     setReplyingToMessage(buildReplyTargetMessage(message));
     clearComposerError();
-    setCryptoStatus("پاسخ آماده ارسال است.", false);
+    setPreviewCryptoStatus("پاسخ آماده ارسال است.", false);
     focusComposer();
   }
 
@@ -262,7 +251,7 @@ export function useChatThread({
     clearComposerError();
     setEditingMessageId(message.id);
     setComposerText(message.text);
-    setCryptoStatus("پیام برای ویرایش آماده است.", false);
+    setPreviewCryptoStatus("پیام برای ویرایش آماده است.", false);
     focusComposer();
   }
 
@@ -289,9 +278,9 @@ export function useChatThread({
       }
 
       closeActionSheet();
-      setCryptoStatus("پیام کپی شد.", false);
+      setPreviewCryptoStatus("پیام کپی شد.", false);
     } catch {
-      setCryptoStatus("کپی پیام انجام نشد.", true);
+      setPreviewCryptoStatus("کپی پیام انجام نشد.", true);
     }
   }
 
@@ -328,7 +317,7 @@ export function useChatThread({
       closeStickerPicker();
     } catch (error) {
       const nextMessage = error instanceof Error ? error.message : "حذف پیام انجام نشد.";
-      setCryptoStatus(nextMessage, true);
+      setPreviewCryptoStatus(nextMessage, true);
     } finally {
       setDeletingMessageId("");
     }
@@ -363,7 +352,7 @@ export function useChatThread({
       closeStickerPicker();
     } catch (error) {
       const nextMessage = error instanceof Error ? error.message : "ذخیره واکنش انجام نشد.";
-      setCryptoStatus(nextMessage, true);
+      setPreviewCryptoStatus(nextMessage, true);
     } finally {
       setReactingMessageId("");
     }
@@ -401,7 +390,7 @@ export function useChatThread({
       )));
     } catch (error) {
       markedVoicePlaybackIdsRef.current.delete(message.id);
-      setCryptoStatus(
+      setPreviewCryptoStatus(
         error instanceof Error ? error.message : "ثبت پخش پیام صوتی انجام نشد.",
         true
       );
@@ -436,10 +425,10 @@ export function useChatThread({
       setComposerText("");
       closeActionSheet();
       closeStickerPicker();
-      setCryptoStatus("گفت‌وگو برای این حساب پاک شد.", false);
+      setPreviewCryptoStatus("گفت‌وگو برای این حساب پاک شد.", false);
     } catch (error) {
       const nextMessage = error instanceof Error ? error.message : "پاک‌سازی گفتگو انجام نشد.";
-      setCryptoStatus(nextMessage, true);
+      setPreviewCryptoStatus(nextMessage, true);
     } finally {
       setIsClearingChat(false);
     }
@@ -509,7 +498,7 @@ export function useChatThread({
       }
     } catch (error) {
       const nextMessage = error instanceof Error ? error.message : "بارگذاری پیام‌های قبلی انجام نشد.";
-      setCryptoStatus(nextMessage, true);
+      setPreviewCryptoStatus(nextMessage, true);
     } finally {
       setIsLoadingOlderHistory(false);
     }

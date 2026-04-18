@@ -21,6 +21,7 @@ import {
   videoCallSupportsRequiredFeatures,
   voiceFileExtension
 } from "../migrationRuntime";
+import { setPreviewCryptoStatus } from "../preview/chatCrypto";
 import type { MigrationRuntimeConfig } from "../migrationTypes";
 
 const CALL_AUDIO_SEGMENT_MS = 1200;
@@ -68,12 +69,6 @@ export function useCallRelay(config: MigrationRuntimeConfig) {
   const lastCallVideoSeqRef = useRef(0);
   const currentCallVideoSessionIdRef = useRef("");
   const pendingAutoAnswerCallSessionIdRef = useRef(config.autoAnswerCallSessionId);
-
-  function setCryptoStatus(message: string, isError = false) {
-    if (window.ChatCrypto && typeof window.ChatCrypto.setStatus === "function") {
-      window.ChatCrypto.setStatus(message, isError);
-    }
-  }
 
   function stopCallTalkTimer() {
     window.clearTimeout(callTalkTimerRef.current);
@@ -519,7 +514,7 @@ export function useCallRelay(config: MigrationRuntimeConfig) {
     void drainCallAudioChunkQueue().catch((error) => {
       const nextMessage = error instanceof Error ? error.message : "ارسال صدای تماس انجام نشد.";
       setCallLiveStatus(nextMessage);
-      setCryptoStatus(nextMessage, true);
+      setPreviewCryptoStatus(nextMessage, true);
     });
   }
 
@@ -540,7 +535,7 @@ export function useCallRelay(config: MigrationRuntimeConfig) {
     void drainCallVideoChunkQueue().catch((error) => {
       const nextMessage = error instanceof Error ? error.message : "ارسال ویدیوی تماس انجام نشد.";
       setCallLiveStatus(nextMessage);
-      setCryptoStatus(nextMessage, true);
+      setPreviewCryptoStatus(nextMessage, true);
     });
   }
 
@@ -680,7 +675,7 @@ export function useCallRelay(config: MigrationRuntimeConfig) {
     if (!callSupportsRequiredFeatures()) {
       const nextMessage = "این مرورگر از رله زنده صدا پشتیبانی نمی‌کند.";
       setCallLiveStatus(nextMessage);
-      setCryptoStatus(nextMessage, true);
+      setPreviewCryptoStatus(nextMessage, true);
       return;
     }
 
@@ -753,7 +748,7 @@ export function useCallRelay(config: MigrationRuntimeConfig) {
     if (!callSupportsRequiredFeatures()) {
       const nextMessage = "این مرورگر از جریان تماس صوتی رله PHP پشتیبانی نمی‌کند.";
       setCallLiveStatus(nextMessage);
-      setCryptoStatus(nextMessage, true);
+      setPreviewCryptoStatus(nextMessage, true);
       return;
     }
 
@@ -779,7 +774,7 @@ export function useCallRelay(config: MigrationRuntimeConfig) {
         "شروع تماس صوتی انجام نشد."
       );
       setCallLiveStatus(nextMessage);
-      setCryptoStatus(nextMessage, true);
+      setPreviewCryptoStatus(nextMessage, true);
     } finally {
       setIsStartingVoiceCall(false);
     }
@@ -800,7 +795,7 @@ export function useCallRelay(config: MigrationRuntimeConfig) {
     if (!videoCallSupportsRequiredFeatures()) {
       const nextMessage = "این مرورگر از جریان رله تصویری PHP پشتیبانی نمی‌کند.";
       setCallLiveStatus(nextMessage);
-      setCryptoStatus(nextMessage, true);
+      setPreviewCryptoStatus(nextMessage, true);
       return;
     }
 
@@ -825,7 +820,7 @@ export function useCallRelay(config: MigrationRuntimeConfig) {
       resetCallPeerState();
       const nextMessage = mapVideoCaptureError(error, "شروع تماس تصویری انجام نشد.");
       setCallLiveStatus(nextMessage);
-      setCryptoStatus(nextMessage, true);
+      setPreviewCryptoStatus(nextMessage, true);
     } finally {
       setIsStartingVideoCall(false);
     }
@@ -848,7 +843,7 @@ export function useCallRelay(config: MigrationRuntimeConfig) {
     if (!callSupportsRequiredFeatures()) {
       const nextMessage = "این مرورگر از جریان تماس صوتی رله PHP پشتیبانی نمی‌کند.";
       setCallLiveStatus(nextMessage);
-      setCryptoStatus(nextMessage, true);
+      setPreviewCryptoStatus(nextMessage, true);
       return;
     }
 
@@ -873,7 +868,7 @@ export function useCallRelay(config: MigrationRuntimeConfig) {
         "پاسخ به تماس صوتی انجام نشد."
       );
       setCallLiveStatus(nextMessage);
-      setCryptoStatus(nextMessage, true);
+      setPreviewCryptoStatus(nextMessage, true);
     } finally {
       setIsAnsweringCall(false);
     }
@@ -896,7 +891,7 @@ export function useCallRelay(config: MigrationRuntimeConfig) {
     if (!videoCallSupportsRequiredFeatures()) {
       const nextMessage = "این مرورگر از جریان رله تصویری PHP پشتیبانی نمی‌کند.";
       setCallLiveStatus(nextMessage);
-      setCryptoStatus(nextMessage, true);
+      setPreviewCryptoStatus(nextMessage, true);
       return;
     }
 
@@ -919,7 +914,7 @@ export function useCallRelay(config: MigrationRuntimeConfig) {
       resetCallPeerState();
       const nextMessage = mapVideoCaptureError(error, "پاسخ به تماس تصویری انجام نشد.");
       setCallLiveStatus(nextMessage);
-      setCryptoStatus(nextMessage, true);
+      setPreviewCryptoStatus(nextMessage, true);
     } finally {
       setIsAnsweringCall(false);
     }
@@ -950,7 +945,7 @@ export function useCallRelay(config: MigrationRuntimeConfig) {
         nextAction === "call_decline" ? "رد تماس انجام نشد." : "پایان تماس انجام نشد."
       );
       setCallLiveStatus(nextMessage);
-      setCryptoStatus(nextMessage, true);
+      setPreviewCryptoStatus(nextMessage, true);
     } finally {
       setIsEndingCall(false);
     }
@@ -1032,7 +1027,7 @@ export function useCallRelay(config: MigrationRuntimeConfig) {
       void startCallVideoCapture().catch((error) => {
         const nextMessage = mapVideoCaptureError(error, "شروع ضبط رله ویدیو انجام نشد.");
         setCallLiveStatus(nextMessage);
-        setCryptoStatus(nextMessage, true);
+        setPreviewCryptoStatus(nextMessage, true);
       });
       return;
     }

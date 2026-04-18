@@ -1,0 +1,112 @@
+import type { ChatMessage } from "@afteru/shared";
+import {
+  quickReactionEmojis,
+  stickerPack
+} from "../migrationUiHelpers";
+
+export function MessageActionSheet({
+  message,
+  isExpanded,
+  isOpen,
+  isReacting,
+  isDeleting,
+  onClose,
+  onCopy,
+  onDelete,
+  onEdit,
+  onReact,
+  onReply,
+  onToggleExpanded
+}: {
+  message: ChatMessage | null;
+  isExpanded: boolean;
+  isOpen: boolean;
+  isReacting: boolean;
+  isDeleting: boolean;
+  onClose: () => void;
+  onCopy: (message: ChatMessage) => void;
+  onDelete: (message: ChatMessage) => void;
+  onEdit: (message: ChatMessage) => void;
+  onReact: (message: ChatMessage, emoji: string) => void;
+  onReply: (message: ChatMessage) => void;
+  onToggleExpanded: () => void;
+}) {
+  const shownEmojiSet = new Set<string>();
+
+  return (
+    <div
+      className={`chat-action-sheet-overlay${isOpen ? " is-open" : ""}`}
+      hidden={!isOpen}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          onClose();
+        }
+      }}
+    >
+      <div className="chat-action-sheet">
+        {message ? (
+          <>
+            <div className="chat-action-sheet-reactions">
+              {quickReactionEmojis.map((emoji) => (
+                <button
+                  key={`${message.id}-quick-${emoji}`}
+                  type="button"
+                  className={`chat-action-sheet-reaction-button${message.ownReaction === emoji ? " is-active" : ""}`}
+                  aria-label={`واکنش ${emoji}`}
+                  disabled={isReacting}
+                  onClick={() => onReact(message, emoji)}
+                >
+                  {emoji}
+                </button>
+              ))}
+              <button
+                type="button"
+                className={`chat-action-sheet-reaction-button is-expand${isExpanded ? " is-active" : ""}`}
+                aria-label={isExpanded ? "بستن فهرست ایموجی‌ها" : "نمایش ایموجی‌های بیشتر"}
+                onClick={onToggleExpanded}
+              >
+                <span aria-hidden="true">{isExpanded ? "×" : "+"}</span>
+              </button>
+            </div>
+            <div className="chat-action-sheet-reaction-grid" hidden={!isExpanded}>
+              {stickerPack.map((sticker) => {
+                if (shownEmojiSet.has(sticker.emoji)) {
+                  return null;
+                }
+                shownEmojiSet.add(sticker.emoji);
+
+                return (
+                  <button
+                    key={`${message.id}-grid-${sticker.emoji}`}
+                    type="button"
+                    className={`chat-action-sheet-reaction-button${message.ownReaction === sticker.emoji ? " is-active" : ""}`}
+                    aria-label={`واکنش ${sticker.label}`}
+                    disabled={isReacting}
+                    onClick={() => onReact(message, sticker.emoji)}
+                  >
+                    {sticker.emoji}
+                  </button>
+                );
+              })}
+            </div>
+            <button type="button" className="chat-action-sheet-item" onClick={() => onReply(message)}>
+              پاسخ
+            </button>
+            <button type="button" className="chat-action-sheet-item" hidden={!message.canEdit} onClick={() => onEdit(message)}>
+              ویرایش پیام
+            </button>
+            <button type="button" className="chat-action-sheet-item" hidden={!message.canDelete} disabled={isDeleting} onClick={() => onDelete(message)}>
+              {isDeleting ? "در حال حذف..." : "حذف از گفتگوی من"}
+            </button>
+            <button type="button" className="chat-action-sheet-item" hidden={message.text.trim() === ""} onClick={() => onCopy(message)}>
+              کپی پیام
+            </button>
+          </>
+        ) : null}
+        <button type="button" className="chat-action-sheet-item is-cancel" onClick={onClose}>
+          انصراف
+        </button>
+      </div>
+    </div>
+  );
+}
