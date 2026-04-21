@@ -1,9 +1,13 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { migrationRecentApi } from "../lib/migrationGateway";
 import { normalizeEmailInput } from "../migrationConfig";
 import type { MigrationRuntimeConfig } from "../migrationTypes";
 import type { RecentHomeController } from "./recentHomeTypes";
+import {
+  createRecentHomeGroup,
+  logoutRecentHome,
+  searchRecentHomeUser
+} from "./recentDataService";
 
 export function useRecentHomeActions(config: MigrationRuntimeConfig): RecentHomeController {
   const [searchValue, setSearchValue] = useState("");
@@ -60,7 +64,7 @@ export function useRecentHomeActions(config: MigrationRuntimeConfig): RecentHome
         csrf_token: config.csrfToken,
         search: normalizedEmail
       });
-      const chatUrl = await migrationRecentApi.searchHomeUser(config.apiUrl, body);
+      const chatUrl = await searchRecentHomeUser(config, body);
       window.location.assign(chatUrl);
     } catch (error) {
       setSearchError(error instanceof Error ? error.message : "جستجوی کاربر انجام نشد.");
@@ -91,7 +95,7 @@ export function useRecentHomeActions(config: MigrationRuntimeConfig): RecentHome
         group_name: groupName.trim(),
         group_members_json: JSON.stringify(groupMembers)
       });
-      const chatUrl = await migrationRecentApi.createHomeGroup(config.apiUrl, body);
+      const chatUrl = await createRecentHomeGroup(config, body);
       window.location.assign(chatUrl);
     } catch (error) {
       setGroupError(error instanceof Error ? error.message : "ساخت گروه انجام نشد.");
@@ -108,7 +112,7 @@ export function useRecentHomeActions(config: MigrationRuntimeConfig): RecentHome
         action: "react_logout",
         csrf_token: config.csrfToken
       });
-      const redirectUrl = await migrationRecentApi.logoutHome(config.logoutApiUrl || config.apiUrl, body);
+      const redirectUrl = await logoutRecentHome(config, body);
       window.location.assign(redirectUrl);
     } catch (error) {
       setLogoutError(error instanceof Error ? error.message : "خروج از حساب انجام نشد.");

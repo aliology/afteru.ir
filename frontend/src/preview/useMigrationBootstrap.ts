@@ -1,15 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { migrationBootstrapApi } from "../lib/migrationGateway";
-import {
-  buildPreviewBootstrapUrl,
-  buildRuntimeConfigFromChatBootstrap,
-  buildRuntimeConfigFromRecentBootstrap,
-  readMigrationPageConfig
-} from "../migrationConfig";
+import { readMigrationPageConfig } from "../migrationConfig";
 import type {
   MigrationPageConfig,
   MigrationRuntimeConfig
 } from "../migrationTypes";
+import { loadMigrationRuntimeConfig } from "./migrationBootstrapService";
 
 function applyChatPreviewGlobals(config: MigrationRuntimeConfig) {
   window.API_URL = new URL(config.apiUrl, window.location.origin).toString();
@@ -40,28 +35,7 @@ export function useMigrationBootstrap() {
 
     async function loadBootstrap() {
       try {
-        const bootstrapUrl = buildPreviewBootstrapUrl(currentPageConfig);
-        let nextConfig: MigrationRuntimeConfig;
-
-        if (currentPageConfig.pageKind === "chatPreview") {
-          const bootstrap = await migrationBootstrapApi.fetchChatPreviewBootstrap(bootstrapUrl, {
-            credentials: "same-origin",
-            cache: "no-store"
-          });
-          if (!bootstrap.ok) {
-            throw new Error("راه‌اندازی اولیه گفت‌وگو انجام نشد.");
-          }
-          nextConfig = buildRuntimeConfigFromChatBootstrap(currentPageConfig, bootstrap);
-        } else {
-          const bootstrap = await migrationBootstrapApi.fetchRecentPreviewBootstrap(bootstrapUrl, {
-            credentials: "same-origin",
-            cache: "no-store"
-          });
-          if (!bootstrap.ok) {
-            throw new Error("راه‌اندازی اولیه صفحه گفتگوهای اخیر انجام نشد.");
-          }
-          nextConfig = buildRuntimeConfigFromRecentBootstrap(currentPageConfig, bootstrap);
-        }
+        const nextConfig = await loadMigrationRuntimeConfig(currentPageConfig);
 
         if (isDisposed) {
           return;

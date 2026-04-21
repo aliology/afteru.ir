@@ -24,6 +24,8 @@ export function readMigrationPageConfig(): MigrationPageConfig {
   const runtimeConfig = window.AfteruMigrationConfig || {};
 
   return {
+    backendKind: runtimeConfig.backendKind === "api" ? "api" : "php",
+    backendApiUrl: normalizeString(runtimeConfig.backendApiUrl),
     pageTitle: normalizeString(runtimeConfig.pageTitle) || "Afteru",
     pageKind: runtimeConfig.pageKind === "chatPreview" ? "chatPreview" : "recentThreads",
     bootstrapApiUrl: normalizeString(runtimeConfig.bootstrapApiUrl) || "api",

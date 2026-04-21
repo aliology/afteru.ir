@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChatMessage, PhpCurrentCall } from "@afteru/shared";
-import { migrationChatApi } from "../lib/migrationGateway";
 import { buildReplyTargetMessage } from "../migrationUiHelpers";
-import { buildChatFetchUrl } from "../migrationConfig";
 import { decryptChatRows, mergeMessages } from "../migrationRuntime";
 import {
   ensurePreviewChatCryptoReady,
@@ -10,6 +8,7 @@ import {
 } from "../preview/chatCrypto";
 import type { MigrationRuntimeConfig, ReplyTargetMessage } from "../migrationTypes";
 import type { ChatThreadFeedController } from "./chatPreviewControllerTypes";
+import { fetchChatMessagesPage } from "./chatDataService";
 
 interface UseChatThreadFeedParams {
   config: MigrationRuntimeConfig;
@@ -60,10 +59,7 @@ export function useChatThreadFeed({
           await ensurePreviewChatCryptoReady();
         }
 
-        const payload = await migrationChatApi.fetchChatMessages(buildChatFetchUrl(config, isInitialLoad ? 0 : lastCursorTimeRef.current), {
-          credentials: "same-origin",
-          cache: "no-store"
-        });
+        const payload = await fetchChatMessagesPage(config, isInitialLoad ? 0 : lastCursorTimeRef.current);
 
         const nextMessages = await decryptChatRows(payload.messages, config.myEmail);
         if (isDisposed) {
@@ -154,10 +150,7 @@ export function useChatThreadFeed({
       setIsLoadingOlderHistory(true);
       const previousScrollHeight = chatBoxRef.current?.scrollHeight || 0;
       const previousScrollTop = chatBoxRef.current?.scrollTop || 0;
-      const payload = await migrationChatApi.fetchChatMessages(buildChatFetchUrl(config, 0, oldestLoadedCursorTime, 100), {
-        credentials: "same-origin",
-        cache: "no-store"
-      });
+      const payload = await fetchChatMessagesPage(config, 0, oldestLoadedCursorTime, 100);
       const olderMessages = await decryptChatRows(payload.messages, config.myEmail);
 
       if (olderMessages.length === 0) {

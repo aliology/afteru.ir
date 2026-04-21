@@ -5,6 +5,7 @@ import type {
 } from "@afteru/shared";
 
 export type PageKind = "recentThreads" | "chatPreview";
+export type MigrationBackendKind = "php" | "api";
 
 export interface MigrationAvatarEntry {
   url: string;
@@ -33,6 +34,8 @@ export interface MigrationUploadLimits {
 }
 
 export interface MigrationPageConfig {
+  backendKind: MigrationBackendKind;
+  backendApiUrl: string;
   pageTitle: string;
   pageKind: PageKind;
   bootstrapApiUrl: string;

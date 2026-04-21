@@ -1,8 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import type { PhpCurrentCall } from "@afteru/shared";
-import {
-  migrationCallApi
-} from "../lib/migrationGateway";
 import type { PhpCallAudioChunk, PhpCallVideoChunk } from "../lib/migrationGateway";
 import {
   buildCallAudioFetchUrl,
@@ -21,6 +18,11 @@ import {
 import { setPreviewCryptoStatus } from "../preview/chatCrypto";
 import type { MigrationRuntimeConfig } from "../migrationTypes";
 import type { ChatCallController } from "./chatPreviewControllerTypes";
+import {
+  fetchCallAudioChunksPage,
+  fetchCallVideoChunksPage,
+  submitCallAction
+} from "./callDataService";
 import { useCallRelayActions } from "./useCallRelayActions";
 
 const CALL_AUDIO_SEGMENT_MS = 1200;
@@ -317,13 +319,7 @@ export function useCallRelay(config: MigrationRuntimeConfig): ChatCallController
     callAudioPollInFlightRef.current = true;
 
     try {
-      const chunks = await migrationCallApi.fetchAudioChunks(
-        buildCallAudioFetchUrl(config, currentCall.session_id, lastCallAudioSeqRef.current),
-        {
-          credentials: "same-origin",
-          cache: "no-store"
-        }
-      );
+      const chunks = await fetchCallAudioChunksPage(config, currentCall.session_id, lastCallAudioSeqRef.current);
 
       chunks.forEach((chunk) => {
         if (playedCallChunkIdsRef.current.has(chunk.id)) {
@@ -364,13 +360,7 @@ export function useCallRelay(config: MigrationRuntimeConfig): ChatCallController
     callVideoPollInFlightRef.current = true;
 
     try {
-      const chunks = await migrationCallApi.fetchVideoChunks(
-        buildCallVideoFetchUrl(config, currentCall.session_id, lastCallVideoSeqRef.current),
-        {
-          credentials: "same-origin",
-          cache: "no-store"
-        }
-      );
+      const chunks = await fetchCallVideoChunksPage(config, currentCall.session_id, lastCallVideoSeqRef.current);
 
       chunks.forEach((chunk) => {
         if (playedCallVideoChunkIdsRef.current.has(chunk.id)) {
@@ -422,7 +412,7 @@ export function useCallRelay(config: MigrationRuntimeConfig): ChatCallController
     setCallLiveStatus("در حال ارسال صدای زنده شما...");
 
     try {
-      await migrationCallApi.submitAction(buildChatSendUrl(config), body, "ارسال صدای تماس انجام نشد.");
+      await submitCallAction(config, body, "ارسال صدای تماس انجام نشد.");
       if (!isRecordingCallAudio) {
         setCallLiveStatus("آخرین قطعه صدای تماس ارسال شد. در انتظار طرف مقابل...");
       }
@@ -466,7 +456,7 @@ export function useCallRelay(config: MigrationRuntimeConfig): ChatCallController
     setCallLiveStatus("در حال ارسال ویدیوی زنده شما...");
 
     try {
-      await migrationCallApi.submitAction(buildChatSendUrl(config), body, "ارسال ویدیوی تماس انجام نشد.");
+      await submitCallAction(config, body, "ارسال ویدیوی تماس انجام نشد.");
       if (!isRecordingCallVideo) {
         setCallLiveStatus("آخرین قطعه ویدیو ارسال شد. در انتظار طرف مقابل...");
       }

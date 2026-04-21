@@ -1,9 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
-import { migrationChatApi } from "../lib/migrationGateway";
-import {
-  buildChatSendUrl
-} from "../migrationConfig";
 import {
   createVoiceMediaRecorder,
   selectSupportedVoiceMimeType,
@@ -20,6 +16,7 @@ import type {
   ChatComposerAppendSentRow,
   VoiceMessageRecorderController
 } from "./chatComposerTypes";
+import { sendChatMessageWithUploadProgress } from "./chatDataService";
 
 interface UseVoiceMessageRecorderParams {
   appendSentRow: ChatComposerAppendSentRow;
@@ -283,8 +280,8 @@ export function useVoiceMessageRecorder({
           body.set("cid", config.cid);
         }
 
-        const sentRow = await migrationChatApi.sendMessageWithUploadProgress(
-          buildChatSendUrl(config),
+        const sentRow = await sendChatMessageWithUploadProgress(
+          config,
           body,
           voiceUploadTimeoutMs(voiceFile),
           (progressValue) => {

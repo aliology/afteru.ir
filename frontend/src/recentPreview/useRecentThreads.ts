@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import type { RecentThreadItem } from "@afteru/shared";
-import { migrationRecentApi } from "../lib/migrationGateway";
-import { buildRecentThreadsUrl } from "../migrationConfig";
+import { fetchRecentThreadsPage } from "./recentDataService";
 import type { RecentThreadsController } from "./recentHomeTypes";
 
-export function useRecentThreads(apiUrl: string, pollIntervalMs: number): RecentThreadsController {
+export function useRecentThreads(
+  backendApiUrl: string,
+  backendKind: "php" | "api",
+  recentThreadsApiUrl: string,
+  pollIntervalMs: number
+): RecentThreadsController {
   const [threads, setThreads] = useState<RecentThreadItem[]>([]);
   const [errorMessage, setErrorMessage] = useState("");
   const [isLoading, setIsLoading] = useState(true);
@@ -16,10 +20,7 @@ export function useRecentThreads(apiUrl: string, pollIntervalMs: number): Recent
 
     async function loadThreads() {
       try {
-        const response = await migrationRecentApi.fetchRecentThreads(buildRecentThreadsUrl(apiUrl, versionRef.current), {
-          credentials: "same-origin",
-          cache: "no-store"
-        });
+        const response = await fetchRecentThreadsPage({ backendApiUrl, backendKind, recentThreadsApiUrl }, versionRef.current);
 
         if (isDisposed) {
           return;
@@ -52,7 +53,7 @@ export function useRecentThreads(apiUrl: string, pollIntervalMs: number): Recent
       isDisposed = true;
       window.clearTimeout(pollTimer);
     };
-  }, [apiUrl, pollIntervalMs]);
+  }, [backendApiUrl, backendKind, pollIntervalMs, recentThreadsApiUrl]);
 
   return {
     errorMessage,

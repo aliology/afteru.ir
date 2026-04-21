@@ -1,7 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
 import type { PhpCurrentCall } from "@afteru/shared";
-import { migrationCallApi } from "../lib/migrationGateway";
-import { buildChatSendUrl } from "../migrationConfig";
 import {
   callSupportsRequiredFeatures,
   mapCallErrorMessage,
@@ -11,6 +9,7 @@ import {
 import { setPreviewCryptoStatus } from "../preview/chatCrypto";
 import type { MigrationRuntimeConfig } from "../migrationTypes";
 import type { ChatCallActionsController } from "./chatPreviewControllerTypes";
+import { submitCallAction } from "./callDataService";
 
 interface UseCallRelayActionsParams {
   config: MigrationRuntimeConfig;
@@ -79,7 +78,7 @@ export function useCallRelayActions({
         sdp: "relay-call"
       }));
 
-      setCurrentCall(await migrationCallApi.submitAction(buildChatSendUrl(config), body, "شروع تماس صوتی انجام نشد."));
+      setCurrentCall(await submitCallAction(config, body, "شروع تماس صوتی انجام نشد."));
     } catch (error) {
       const nextMessage = mapCallErrorMessage(
         error instanceof Error ? error.message : "",
@@ -127,7 +126,7 @@ export function useCallRelayActions({
         sdp: "relay-video"
       }));
 
-      setCurrentCall(await migrationCallApi.submitAction(buildChatSendUrl(config), body, "شروع تماس تصویری انجام نشد."));
+      setCurrentCall(await submitCallAction(config, body, "شروع تماس تصویری انجام نشد."));
     } catch (error) {
       resetCallPeerState();
       const nextMessage = mapVideoCaptureError(error, "شروع تماس تصویری انجام نشد.");
@@ -173,7 +172,7 @@ export function useCallRelayActions({
         sdp: "relay-call"
       }));
 
-      setCurrentCall(await migrationCallApi.submitAction(buildChatSendUrl(config), body, "پاسخ به تماس صوتی انجام نشد."));
+      setCurrentCall(await submitCallAction(config, body, "پاسخ به تماس صوتی انجام نشد."));
     } catch (error) {
       const nextMessage = mapCallErrorMessage(
         error instanceof Error ? error.message : "",
@@ -221,7 +220,7 @@ export function useCallRelayActions({
         sdp: "relay-video"
       }));
 
-      setCurrentCall(await migrationCallApi.submitAction(buildChatSendUrl(config), body, "پاسخ به تماس تصویری انجام نشد."));
+      setCurrentCall(await submitCallAction(config, body, "پاسخ به تماس تصویری انجام نشد."));
     } catch (error) {
       resetCallPeerState();
       const nextMessage = mapVideoCaptureError(error, "پاسخ به تماس تصویری انجام نشد.");
@@ -246,8 +245,8 @@ export function useCallRelayActions({
       body.set("cid", config.cid);
       body.set("session_id", currentCall.session_id);
 
-      setCurrentCall(await migrationCallApi.submitAction(
-        buildChatSendUrl(config),
+      setCurrentCall(await submitCallAction(
+        config,
         body,
         nextAction === "call_decline" ? "رد تماس انجام نشد." : "پایان تماس انجام نشد."
       ));

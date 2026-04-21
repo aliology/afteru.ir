@@ -9,10 +9,6 @@ import type {
   ChatMessage,
   PhpChatMessageRow
 } from "@afteru/shared";
-import { migrationChatApi } from "../lib/migrationGateway";
-import {
-  buildChatSendUrl
-} from "../migrationConfig";
 import {
   attachmentKind,
   attachmentUploadTimeoutMs,
@@ -28,6 +24,11 @@ import type {
 import { setPreviewCryptoStatus } from "../preview/chatCrypto";
 import { applyEncryptedMessagePayload } from "../preview/chatEncryption";
 import type { ChatComposerSubmitController } from "./chatComposerTypes";
+import {
+  editOwnChatMessage,
+  sendChatMessage,
+  sendChatMessageWithUploadProgress
+} from "./chatDataService";
 
 interface UseChatComposerSubmitParams {
   clearEditingState: () => void;
@@ -115,7 +116,7 @@ export function useChatComposerSubmit({
         });
 
         sentSecurely = await applyEncryptedMessagePayload(body, config, messageText);
-        await migrationChatApi.editOwnMessage(buildChatSendUrl(config), body);
+        await editOwnChatMessage(config, body);
         shouldScrollToBottomRef.current = false;
         setMessages((currentMessages) => currentMessages.map((currentMessage) => (
           currentMessage.id === editingMessageId
@@ -172,15 +173,15 @@ export function useChatComposerSubmit({
       sentSecurely = await applyEncryptedMessagePayload(body, config, messageText);
 
       const sentRow = attachmentToSend
-        ? await migrationChatApi.sendMessageWithUploadProgress(
-            buildChatSendUrl(config),
+        ? await sendChatMessageWithUploadProgress(
+            config,
             body,
             attachmentUploadTimeoutMs(attachmentToSend),
             (progressValue) => {
               setUploadProgress(progressValue);
             }
           )
-        : await migrationChatApi.sendMessage(buildChatSendUrl(config), {
+        : await sendChatMessage(config, {
             method: "POST",
             body,
             credentials: "same-origin",

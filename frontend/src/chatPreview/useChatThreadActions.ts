@@ -1,9 +1,7 @@
 import { useRef, useState } from "react";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import type { ChatMessage } from "@afteru/shared";
-import { migrationChatApi } from "../lib/migrationGateway";
 import { buildReplyTargetMessage } from "../migrationUiHelpers";
-import { buildChatSendUrl } from "../migrationConfig";
 import { decryptChatRows, mergeMessages } from "../migrationRuntime";
 import { setPreviewCryptoStatus } from "../preview/chatCrypto";
 import type {
@@ -11,6 +9,12 @@ import type {
   ReplyTargetMessage
 } from "../migrationTypes";
 import type { ChatThreadActionsController } from "./chatPreviewControllerTypes";
+import {
+  clearChatForMe,
+  deleteChatMessageForMe,
+  markChatVoicePlayed,
+  reactToChatMessage
+} from "./chatDataService";
 
 interface UseChatThreadActionsParams {
   clearComposerError: () => void;
@@ -136,7 +140,7 @@ export function useChatThreadActions({
 
     try {
       setDeletingMessageId(message.id);
-      await migrationChatApi.deleteMessageForMe(buildChatSendUrl(config), body);
+      await deleteChatMessageForMe(config, body);
       shouldScrollToBottomRef.current = false;
       setMessages((currentMessages) => currentMessages.filter((currentMessage) => currentMessage.id !== message.id));
       closeActionSheet();
@@ -176,7 +180,7 @@ export function useChatThreadActions({
 
     try {
       setReactingMessageId(message.id);
-      const updatedRow = await migrationChatApi.setMessageReaction(buildChatSendUrl(config), body);
+      const updatedRow = await reactToChatMessage(config, body);
       const [updatedMessage] = await decryptChatRows([updatedRow], config.myEmail);
       if (updatedMessage) {
         shouldScrollToBottomRef.current = false;
@@ -212,7 +216,7 @@ export function useChatThreadActions({
     markedVoicePlaybackIdsRef.current.add(message.id);
 
     try {
-      await migrationChatApi.markVoicePlayed(buildChatSendUrl(config), body);
+      await markChatVoicePlayed(config, body);
       shouldScrollToBottomRef.current = false;
       setMessages((currentMessages) => currentMessages.map((currentMessage) => (
         currentMessage.id === message.id
@@ -249,7 +253,7 @@ export function useChatThreadActions({
 
     try {
       setIsClearingChat(true);
-      await migrationChatApi.clearChatForMe(buildChatSendUrl(config), body);
+      await clearChatForMe(config, body);
       shouldScrollToBottomRef.current = false;
       setMessages([]);
       setHasOlderHistory(false);
