@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
-import {
-  sendPhpChatMessageWithUploadProgress
-} from "../lib/phpApiClient";
+import { migrationChatApi } from "../lib/migrationGateway";
 import {
   buildChatSendUrl
 } from "../migrationConfig";
@@ -18,9 +16,13 @@ import type {
   ReplyTargetMessage
 } from "../migrationTypes";
 import { setPreviewCryptoStatus } from "../preview/chatCrypto";
+import type {
+  ChatComposerAppendSentRow,
+  VoiceMessageRecorderController
+} from "./chatComposerTypes";
 
 interface UseVoiceMessageRecorderParams {
-  appendSentRow: (row: Awaited<ReturnType<typeof sendPhpChatMessageWithUploadProgress>>) => Promise<void>;
+  appendSentRow: ChatComposerAppendSentRow;
   clearReplyState: () => void;
   closeActionSheet: () => void;
   closeStickerPicker: () => void;
@@ -55,7 +57,7 @@ export function useVoiceMessageRecorder({
   setComposerError,
   setIsSending,
   setUploadProgress
-}: UseVoiceMessageRecorderParams) {
+}: UseVoiceMessageRecorderParams): VoiceMessageRecorderController {
   const [isVoiceCapturePending, setIsVoiceCapturePending] = useState(false);
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
   const [isUploadingVoice, setIsUploadingVoice] = useState(false);
@@ -281,7 +283,7 @@ export function useVoiceMessageRecorder({
           body.set("cid", config.cid);
         }
 
-        const sentRow = await sendPhpChatMessageWithUploadProgress(
+        const sentRow = await migrationChatApi.sendMessageWithUploadProgress(
           buildChatSendUrl(config),
           body,
           voiceUploadTimeoutMs(voiceFile),

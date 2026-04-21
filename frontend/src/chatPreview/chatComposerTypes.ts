@@ -1,9 +1,48 @@
 import type {
   ChangeEvent,
+  Dispatch,
   FormEvent,
   KeyboardEvent,
-  MutableRefObject
+  MutableRefObject,
+  SetStateAction
 } from "react";
+import type { PhpChatMessageRow } from "@afteru/shared";
+
+export type ChatComposerAppendSentRow = (row: PhpChatMessageRow) => Promise<void>;
+
+export interface ChatComposerUiController {
+  attachmentInputRef: MutableRefObject<HTMLInputElement | null>;
+  clearSelectedAttachment: () => void;
+  closeStickerPicker: () => void;
+  composerRef: MutableRefObject<HTMLTextAreaElement | null>;
+  focusComposer: () => void;
+  handleAttachmentButtonClick: () => void;
+  handleAttachmentChange: (event: ChangeEvent<HTMLInputElement>) => void;
+  insertStickerAtCursor: (emoji: string) => void;
+  isStickerPickerOpen: boolean;
+  selectedAttachment: File | null;
+  selectedAttachmentPreviewUrl: () => string;
+  toggleStickerPicker: () => void;
+}
+
+export interface ChatComposerSubmitController {
+  appendSentRow: ChatComposerAppendSentRow;
+  handleComposerSubmit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
+  isOptimizingImage: boolean;
+  isSending: boolean;
+  setIsSending: Dispatch<SetStateAction<boolean>>;
+  setUploadProgress: Dispatch<SetStateAction<number>>;
+  uploadProgress: number;
+}
+
+export interface VoiceMessageRecorderController {
+  beginVoiceRecording: () => Promise<void>;
+  finishVoiceRecording: (options?: { discard?: boolean }) => Promise<void>;
+  isRecordingVoice: boolean;
+  isUploadingVoice: boolean;
+  isVoiceCapturePending: boolean;
+  recordingDurationMs: number;
+}
 
 export interface ChatComposerController {
   attachmentInputRef: MutableRefObject<HTMLInputElement | null>;

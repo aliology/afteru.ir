@@ -7,6 +7,7 @@ import {
 } from "../migrationRuntime";
 import type { MigrationRuntimeConfig } from "../migrationTypes";
 import { setPreviewCryptoStatus } from "../preview/chatCrypto";
+import type { ChatComposerUiController } from "./chatComposerTypes";
 
 interface UseChatComposerUiParams {
   closeActionSheet: () => void;
@@ -26,7 +27,7 @@ export function useChatComposerUi({
   isLoading,
   setComposerError,
   setComposerText
-}: UseChatComposerUiParams) {
+}: UseChatComposerUiParams): ChatComposerUiController {
   const [isStickerPickerOpen, setIsStickerPickerOpen] = useState(false);
   const [selectedAttachment, setSelectedAttachment] = useState<File | null>(null);
 

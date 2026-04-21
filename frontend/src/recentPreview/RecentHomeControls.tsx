@@ -1,48 +1,14 @@
-import type { FormEvent } from "react";
 import type { MigrationRuntimeConfig } from "../migrationTypes";
+import type { RecentHomeController } from "./recentHomeTypes";
 
 interface RecentHomeControlsProps {
-  addGroupMember: () => void;
   config: MigrationRuntimeConfig;
-  groupError: string;
-  groupMemberInput: string;
-  groupMembers: string[];
-  groupName: string;
-  isCreatingGroup: boolean;
-  isLoggingOut: boolean;
-  isSearching: boolean;
-  logoutError: string;
-  onCreateGroupSubmit: (event: FormEvent<HTMLFormElement>) => void;
-  onGroupMemberInputChange: (value: string) => void;
-  onGroupNameChange: (value: string) => void;
-  onLogout: () => void;
-  onRemoveGroupMember: (email: string) => void;
-  onSearchSubmit: (event: FormEvent<HTMLFormElement>) => void;
-  onSearchValueChange: (value: string) => void;
-  searchError: string;
-  searchValue: string;
+  controller: RecentHomeController;
 }
 
 export function RecentHomeControls({
-  addGroupMember,
   config,
-  groupError,
-  groupMemberInput,
-  groupMembers,
-  groupName,
-  isCreatingGroup,
-  isLoggingOut,
-  isSearching,
-  logoutError,
-  onCreateGroupSubmit,
-  onGroupMemberInputChange,
-  onGroupNameChange,
-  onLogout,
-  onRemoveGroupMember,
-  onSearchSubmit,
-  onSearchValueChange,
-  searchError,
-  searchValue
+  controller
 }: RecentHomeControlsProps) {
   return (
     <>
@@ -55,10 +21,12 @@ export function RecentHomeControls({
             <button
               type="button"
               className="top-link top-link-button"
-              onClick={onLogout}
-              disabled={isLoggingOut}
+              onClick={() => {
+                void controller.handleLogout();
+              }}
+              disabled={controller.isLoggingOut}
             >
-              {isLoggingOut ? "در حال خروج..." : "خروج"}
+              {controller.isLoggingOut ? "در حال خروج..." : "خروج"}
             </button>
           </div>
         </div>
@@ -83,51 +51,64 @@ export function RecentHomeControls({
         </a>
       ) : null}
 
-      <form className="search-form" onSubmit={onSearchSubmit}>
+      <form className="search-form" onSubmit={controller.handleSearchSubmit}>
         <input
           type="text"
-          value={searchValue}
-          onChange={(event) => onSearchValueChange(event.target.value)}
+          value={controller.searchValue}
+          onChange={(event) => controller.setSearchValue(event.target.value)}
           placeholder="ایمیل مخاطب مورد نظر را وارد کنید"
-          disabled={isSearching}
+          disabled={controller.isSearching}
         />
-        <button type="submit" disabled={isSearching}>
-          {isSearching ? "در حال جستجو..." : "جستجو"}
+        <button type="submit" disabled={controller.isSearching}>
+          {controller.isSearching ? "در حال جستجو..." : "جستجو"}
         </button>
       </form>
 
-      {searchError ? <div className="error home-search-error">{searchError}</div> : null}
-      {logoutError ? <div className="error home-search-error">{logoutError}</div> : null}
+      {controller.searchError ? <div className="error home-search-error">{controller.searchError}</div> : null}
+      {controller.logoutError ? <div className="error home-search-error">{controller.logoutError}</div> : null}
 
-      <details className="group-create-panel" open={groupError !== "" || groupMembers.length > 0 || groupName.trim() !== ""}>
+      <details
+        className="group-create-panel"
+        open={controller.groupError !== "" || controller.groupMembers.length > 0 || controller.groupName.trim() !== ""}
+      >
         <summary className="group-create-toggle">ساخت گروه جدید</summary>
-        <form className="group-create-form" onSubmit={onCreateGroupSubmit}>
+        <form className="group-create-form" onSubmit={controller.handleCreateGroupSubmit}>
           <input
             type="text"
-            value={groupName}
-            onChange={(event) => onGroupNameChange(event.target.value)}
+            value={controller.groupName}
+            onChange={(event) => controller.setGroupName(event.target.value)}
             placeholder="نام گروه"
-            disabled={isCreatingGroup}
+            disabled={controller.isCreatingGroup}
           />
           <div className="group-member-picker">
             <div className="group-member-row">
               <input
                 type="email"
-                value={groupMemberInput}
-                onChange={(event) => onGroupMemberInputChange(event.target.value)}
+                value={controller.groupMemberInput}
+                onChange={(event) => controller.setGroupMemberInput(event.target.value)}
                 placeholder="ایمیل عضو را وارد کنید"
-                disabled={isCreatingGroup}
+                disabled={controller.isCreatingGroup}
               />
-              <button type="button" className="group-member-add-button" onClick={addGroupMember} disabled={isCreatingGroup}>
+              <button
+                type="button"
+                className="group-member-add-button"
+                onClick={controller.addGroupMember}
+                disabled={controller.isCreatingGroup}
+              >
                 افزودن عضو
               </button>
             </div>
-            {groupMembers.length > 0 ? (
+            {controller.groupMembers.length > 0 ? (
               <div className="group-selected-members">
-                {groupMembers.map((member) => (
+                {controller.groupMembers.map((member) => (
                   <div key={member} className="group-selected-chip">
                     <span>{member}</span>
-                    <button type="button" className="group-chip-remove" onClick={() => onRemoveGroupMember(member)} disabled={isCreatingGroup}>
+                    <button
+                      type="button"
+                      className="group-chip-remove"
+                      onClick={() => controller.removeGroupMember(member)}
+                      disabled={controller.isCreatingGroup}
+                    >
                       حذف
                     </button>
                   </div>
@@ -139,9 +120,9 @@ export function RecentHomeControls({
               </div>
             )}
           </div>
-          {groupError ? <div className="error" style={{ marginTop: "10px" }}>{groupError}</div> : null}
-          <button type="submit" className="group-create-submit" disabled={isCreatingGroup}>
-            {isCreatingGroup ? "در حال ایجاد گروه..." : "ایجاد گروه"}
+          {controller.groupError ? <div className="error" style={{ marginTop: "10px" }}>{controller.groupError}</div> : null}
+          <button type="submit" className="group-create-submit" disabled={controller.isCreatingGroup}>
+            {controller.isCreatingGroup ? "در حال ایجاد گروه..." : "ایجاد گروه"}
           </button>
         </form>
       </details>

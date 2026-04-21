@@ -1,8 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import {
-  fetchPhpChatPreviewBootstrap,
-  fetchPhpRecentPreviewBootstrap
-} from "../lib/phpApiClient";
+import { migrationBootstrapApi } from "../lib/migrationGateway";
 import {
   buildPreviewBootstrapUrl,
   buildRuntimeConfigFromChatBootstrap,
@@ -47,7 +44,7 @@ export function useMigrationBootstrap() {
         let nextConfig: MigrationRuntimeConfig;
 
         if (currentPageConfig.pageKind === "chatPreview") {
-          const bootstrap = await fetchPhpChatPreviewBootstrap(bootstrapUrl, {
+          const bootstrap = await migrationBootstrapApi.fetchChatPreviewBootstrap(bootstrapUrl, {
             credentials: "same-origin",
             cache: "no-store"
           });
@@ -56,7 +53,7 @@ export function useMigrationBootstrap() {
           }
           nextConfig = buildRuntimeConfigFromChatBootstrap(currentPageConfig, bootstrap);
         } else {
-          const bootstrap = await fetchPhpRecentPreviewBootstrap(bootstrapUrl, {
+          const bootstrap = await migrationBootstrapApi.fetchRecentPreviewBootstrap(bootstrapUrl, {
             credentials: "same-origin",
             cache: "no-store"
           });

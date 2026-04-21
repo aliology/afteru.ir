@@ -1,8 +1,6 @@
 import type { MutableRefObject } from "react";
 import type { ChatMessage } from "@afteru/shared";
-import {
-  ChatPreviewMessage
-} from "../migrationUiComponents";
+import { ChatPreviewMessage } from "./ChatPreviewMessage";
 import type {
   MigrationRuntimeConfig,
   ReplyTargetMessage

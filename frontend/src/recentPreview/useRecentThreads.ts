@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { RecentThreadItem } from "@afteru/shared";
-import { fetchPhpRecentThreads } from "../lib/phpApiClient";
+import { migrationRecentApi } from "../lib/migrationGateway";
 import { buildRecentThreadsUrl } from "../migrationConfig";
+import type { RecentThreadsController } from "./recentHomeTypes";
 
-export function useRecentThreads(apiUrl: string, pollIntervalMs: number) {
+export function useRecentThreads(apiUrl: string, pollIntervalMs: number): RecentThreadsController {
   const [threads, setThreads] = useState<RecentThreadItem[]>([]);
   const [errorMessage, setErrorMessage] = useState("");
   const [isLoading, setIsLoading] = useState(true);
@@ -15,7 +16,7 @@ export function useRecentThreads(apiUrl: string, pollIntervalMs: number) {
 
     async function loadThreads() {
       try {
-        const response = await fetchPhpRecentThreads(buildRecentThreadsUrl(apiUrl, versionRef.current), {
+        const response = await migrationRecentApi.fetchRecentThreads(buildRecentThreadsUrl(apiUrl, versionRef.current), {
           credentials: "same-origin",
           cache: "no-store"
         });

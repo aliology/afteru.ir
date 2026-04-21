@@ -1,14 +1,11 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import {
-  createPhpHomeGroup,
-  logoutPhpHome,
-  searchPhpHomeUser
-} from "../lib/phpApiClient";
+import { migrationRecentApi } from "../lib/migrationGateway";
 import { normalizeEmailInput } from "../migrationConfig";
 import type { MigrationRuntimeConfig } from "../migrationTypes";
+import type { RecentHomeController } from "./recentHomeTypes";
 
-export function useRecentHomeActions(config: MigrationRuntimeConfig) {
+export function useRecentHomeActions(config: MigrationRuntimeConfig): RecentHomeController {
   const [searchValue, setSearchValue] = useState("");
   const [searchError, setSearchError] = useState("");
   const [isSearching, setIsSearching] = useState(false);
@@ -63,7 +60,7 @@ export function useRecentHomeActions(config: MigrationRuntimeConfig) {
         csrf_token: config.csrfToken,
         search: normalizedEmail
       });
-      const chatUrl = await searchPhpHomeUser(config.apiUrl, body);
+      const chatUrl = await migrationRecentApi.searchHomeUser(config.apiUrl, body);
       window.location.assign(chatUrl);
     } catch (error) {
       setSearchError(error instanceof Error ? error.message : "جستجوی کاربر انجام نشد.");
@@ -94,7 +91,7 @@ export function useRecentHomeActions(config: MigrationRuntimeConfig) {
         group_name: groupName.trim(),
         group_members_json: JSON.stringify(groupMembers)
       });
-      const chatUrl = await createPhpHomeGroup(config.apiUrl, body);
+      const chatUrl = await migrationRecentApi.createHomeGroup(config.apiUrl, body);
       window.location.assign(chatUrl);
     } catch (error) {
       setGroupError(error instanceof Error ? error.message : "ساخت گروه انجام نشد.");
@@ -111,7 +108,7 @@ export function useRecentHomeActions(config: MigrationRuntimeConfig) {
         action: "react_logout",
         csrf_token: config.csrfToken
       });
-      const redirectUrl = await logoutPhpHome(config.logoutApiUrl || config.apiUrl, body);
+      const redirectUrl = await migrationRecentApi.logoutHome(config.logoutApiUrl || config.apiUrl, body);
       window.location.assign(redirectUrl);
     } catch (error) {
       setLogoutError(error instanceof Error ? error.message : "خروج از حساب انجام نشد.");
