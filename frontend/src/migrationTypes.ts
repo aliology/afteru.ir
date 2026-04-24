@@ -143,6 +143,8 @@ export interface MigrationLegacyPreviewGlobals {
 export interface MigrationLegacyPreviewTransport {
   accountApiUrl: string;
   callActionUrl: string;
+  pushAckUrl: string;
+  pushPollUrl: string;
   pushPublicKeyUrl: string;
   pushSubscribeUrl: string;
   pushTestUrl: string;

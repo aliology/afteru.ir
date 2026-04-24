@@ -80,6 +80,19 @@
         return 'api';
     }
 
+    function normalizeAuthResponsePayload(payload) {
+        if (!payload || typeof payload !== 'object') {
+            return null;
+        }
+
+        return {
+            error: String(payload.error || payload.errorMessage || payload.message || ''),
+            legacyRequired: payload.legacy_required === true || payload.legacyRequired === true,
+            ok: payload.ok === true,
+            redirectUrl: String(payload.redirect_url || payload.redirectUrl || '')
+        };
+    }
+
     function isSecureCryptoContext() {
         if (window.isSecureContext === true) {
             return true;
@@ -1322,17 +1335,17 @@
 
                     let payload = null;
                     try {
-                        payload = await response.json();
+                        payload = normalizeAuthResponsePayload(await response.json());
                     } catch (error) {
                         payload = null;
                     }
 
-                    if (response.ok && payload && payload.ok === true && payload.redirect_url) {
-                        window.location.href = String(payload.redirect_url);
+                    if (response.ok && payload && payload.ok === true && payload.redirectUrl) {
+                        window.location.href = payload.redirectUrl;
                         return;
                     }
 
-                    if (response.status === 428 && payload && payload.legacy_required === true) {
+                    if (response.status === 428 && payload && payload.legacyRequired === true) {
                         authForm.dataset.authSubmitting = '1';
                         authForm.submit();
                         return;

@@ -27,6 +27,8 @@ function buildLegacyPreviewTransport(
   return {
     accountApiUrl: runtime.absoluteApiUrl,
     callActionUrl: buildCallActionUrl(config),
+    pushAckUrl: runtime.notificationTransport.pushAckUrl,
+    pushPollUrl: runtime.notificationTransport.pushPollUrl,
     pushPublicKeyUrl: runtime.notificationTransport.pushPublicKeyUrl,
     pushSubscribeUrl: runtime.notificationTransport.pushSubscribeUrl,
     pushTestUrl: runtime.notificationTransport.pushTestUrl,

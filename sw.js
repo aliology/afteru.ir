@@ -151,6 +151,30 @@ function _normalizeThreadAttentionSnapshot(snapshot) {
     }, {});
 }
 
+function _legacyServiceWorkerPollConfig(apiUrl) {
+    const normalizedApiUrl = _readString(apiUrl).trim();
+    if (normalizedApiUrl === '') {
+        return {
+            messageNotificationsUrl: '',
+            pushAckUrl: '',
+            pushPollUrl: '',
+        };
+    }
+
+    const baseUrl = new URL(normalizedApiUrl, self.location.origin);
+    const messageNotificationsUrl = new URL(baseUrl.toString());
+    messageNotificationsUrl.searchParams.set('action', 'message_notifications');
+
+    const pushPollUrl = new URL(baseUrl.toString());
+    pushPollUrl.searchParams.set('action', 'push_poll');
+
+    return {
+        messageNotificationsUrl: messageNotificationsUrl.toString(),
+        pushAckUrl: baseUrl.toString(),
+        pushPollUrl: pushPollUrl.toString(),
+    };
+}
+
 function _normalizeRecentThreads(payload) {
     const rawThreads = payload && Array.isArray(payload.threads) ? payload.threads : [];
     return rawThreads.map(_normalizeThreadAttentionItem).filter(function(thread) {
@@ -330,7 +354,9 @@ self.addEventListener('message', function(event) {
     const d = event && event.data;
     if (!d) return;
     if (d.type === 'notification-poll-start') {
-        const pollConfig = d.pollConfig && typeof d.pollConfig === 'object' ? d.pollConfig : {};
+        const pollConfig = d.pollConfig && typeof d.pollConfig === 'object'
+            ? d.pollConfig
+            : _legacyServiceWorkerPollConfig(d.apiUrl);
         _bgPoll.config = {
             messageNotificationsUrl: String(pollConfig.messageNotificationsUrl || ''),
             pushAckUrl: String(pollConfig.pushAckUrl || ''),

@@ -125,6 +125,16 @@ function readLegacyPreviewRuntime() {
     return runtime && typeof runtime === 'object' ? runtime : null;
 }
 
+function readMigrationPageConfig() {
+    const config = window.AfteruMigrationConfig;
+    return config && typeof config === 'object' ? config : null;
+}
+
+function isReactRecentPreviewPage() {
+    const config = readMigrationPageConfig();
+    return !!(config && config.pageKind === 'recentThreads');
+}
+
 function legacyPreviewTransport() {
     const runtime = readLegacyPreviewRuntime();
     const transport = runtime && runtime.transport;
@@ -216,6 +226,23 @@ function legacyPreviewCallActionUrl() {
     }
 
     return legacyPreviewApiUrl();
+}
+
+function legacyPreviewServiceWorkerPollConfig() {
+    const transport = legacyPreviewTransport();
+    if (transport) {
+        return {
+            messageNotificationsUrl: String(transport.recentMessageNotificationsUrl || ''),
+            pushAckUrl: String(transport.pushAckUrl || ''),
+            pushPollUrl: String(transport.pushPollUrl || ''),
+        };
+    }
+
+    return {
+        messageNotificationsUrl: legacyPreviewMessageNotificationsUrl(),
+        pushAckUrl: legacyPreviewApiUrl(),
+        pushPollUrl: legacyPreviewApiUrl(),
+    };
 }
 
 window.SiteNotifications = (function() {
@@ -836,6 +863,10 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 document.addEventListener('DOMContentLoaded', function() {
+    if (isReactRecentPreviewPage()) {
+        return;
+    }
+
     if (!legacyPreviewApiUrl() || !legacyPreviewMyEmail()) {
         return;
     }
@@ -876,7 +907,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (savedSnapshot) {
                 const parsedSnapshot = JSON.parse(savedSnapshot);
                 if (parsedSnapshot && typeof parsedSnapshot === 'object') {
-                    nextSnapshot = parsedSnapshot;
+                    nextSnapshot = normalizeThreadSnapshotState(parsedSnapshot);
                 }
             }
 
@@ -941,7 +972,7 @@ document.addEventListener('DOMContentLoaded', function() {
             const thread = threads[threadId] || {};
             const threadUnread = Math.max(0, Number(thread.unread || 0));
             unreadCount += threadUnread;
-            if (threadUnread <= 0 && !!thread.has_unseen_reaction) {
+            if (threadUnread <= 0 && !!thread.hasUnseenReaction) {
                 hasReactionOnlyActivity = true;
             }
         });
@@ -1090,7 +1121,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function applyNotificationSnapshot(nextSnapshot, options) {
-        const normalizedSnapshot = nextSnapshot && typeof nextSnapshot === 'object' ? nextSnapshot : {};
+        const normalizedSnapshot = normalizeThreadSnapshotState(nextSnapshot);
         const settings = options && typeof options === 'object' ? options : {};
 
         snapshot = normalizedSnapshot;
@@ -1114,16 +1145,32 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         return {
-            thread_id: threadId,
-            type: String(thread && (thread.type || thread.threadType) || ''),
+            threadId: threadId,
+            threadType: String(thread && (thread.type || thread.threadType) || ''),
             label: String(thread && (thread.label || thread.threadTitle) || ''),
             url: String(thread && (thread.url || thread.threadUrl) || ''),
             unread: Math.max(0, Number(thread && thread.unread || 0)),
-            latest_unread_at: Math.max(0, Number(thread && (thread.latest_unread_at || thread.latestUnreadAt) || 0)),
-            latest_reaction_at: Math.max(0, Number(thread && (thread.latest_reaction_at || thread.latestReactionAt) || 0)),
-            has_unseen_reaction: !!(thread && (thread.has_unseen_reaction || thread.hasUnseenReaction)),
-            notification_sender_label: String(thread && (thread.notification_sender_label || thread.notificationSenderLabel) || ''),
-            notification_preview: String(thread && (thread.notification_preview || thread.notificationPreview) || 'پیام جدید'),
+            latestUnreadAt: Math.max(0, Number(thread && (thread.latest_unread_at || thread.latestUnreadAt) || 0)),
+            latestReactionAt: Math.max(0, Number(thread && (thread.latest_reaction_at || thread.latestReactionAt) || 0)),
+            hasUnseenReaction: !!(thread && (thread.has_unseen_reaction || thread.hasUnseenReaction)),
+            notificationSenderLabel: String(thread && (thread.notification_sender_label || thread.notificationSenderLabel) || ''),
+            notificationPreview: String(thread && (thread.notification_preview || thread.notificationPreview) || 'پیام جدید'),
+        };
+    }
+
+    function normalizeMessageNotificationsPayload(payload) {
+        if (!payload || typeof payload !== 'object') {
+            return {
+                unchanged: false,
+                version: 0,
+                threads: [],
+            };
+        }
+
+        return {
+            unchanged: !!(payload.unchanged || payload.isUnchanged),
+            version: Math.max(0, Number(payload.version || 0)),
+            threads: Array.isArray(payload.threads) ? payload.threads : [],
         };
     }
 
@@ -1136,10 +1183,26 @@ document.addEventListener('DOMContentLoaded', function() {
                 return;
             }
 
-            nextSnapshot[normalizedThread.thread_id] = normalizedThread;
+            nextSnapshot[normalizedThread.threadId] = normalizedThread;
         });
 
         return nextSnapshot;
+    }
+
+    function normalizeThreadSnapshotState(value) {
+        if (!value || typeof value !== 'object') {
+            return {};
+        }
+
+        return Object.keys(value).reduce(function(nextSnapshot, key) {
+            const normalizedThread = normalizeThreadSnapshotItem(value[key]);
+            if (!normalizedThread) {
+                return nextSnapshot;
+            }
+
+            nextSnapshot[normalizedThread.threadId] = normalizedThread;
+            return nextSnapshot;
+        }, {});
     }
 
     function playNotificationChime() {
@@ -1185,10 +1248,10 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function buildNotificationTitle(thread) {
-        const senderLabel = String(thread.notification_sender_label || '').trim();
-        const isReactionOnly = Math.max(0, Number(thread.unread || 0)) <= 0 && !!thread.has_unseen_reaction;
+        const senderLabel = String(thread.notificationSenderLabel || '').trim();
+        const isReactionOnly = Math.max(0, Number(thread.unread || 0)) <= 0 && !!thread.hasUnseenReaction;
         if (isReactionOnly) {
-            if (thread.type === 'group') {
+            if (thread.threadType === 'group') {
                 return 'واکنش جدید در ' + String(thread.label || 'گروه');
             }
 
@@ -1199,7 +1262,7 @@ document.addEventListener('DOMContentLoaded', function() {
             return 'واکنش جدید';
         }
 
-        if (thread.type === 'group') {
+        if (thread.threadType === 'group') {
             return 'پیام جدید در ' + String(thread.label || 'گروه');
         }
 
@@ -1211,15 +1274,15 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function buildNotificationBody(thread) {
-        const senderLabel = String(thread.notification_sender_label || '').trim();
-        const preview = String(thread.notification_preview || 'پیام جدید').trim() || 'پیام جدید';
-        const isReactionOnly = Math.max(0, Number(thread.unread || 0)) <= 0 && !!thread.has_unseen_reaction;
+        const senderLabel = String(thread.notificationSenderLabel || '').trim();
+        const preview = String(thread.notificationPreview || 'پیام جدید').trim() || 'پیام جدید';
+        const isReactionOnly = Math.max(0, Number(thread.unread || 0)) <= 0 && !!thread.hasUnseenReaction;
 
         if (isReactionOnly) {
             return preview;
         }
 
-        if (thread.type === 'group' && senderLabel !== '') {
+        if (thread.threadType === 'group' && senderLabel !== '') {
             return senderLabel + ': ' + preview;
         }
 
@@ -1246,7 +1309,7 @@ document.addEventListener('DOMContentLoaded', function() {
         return window.SiteNotifications.showNotification(buildNotificationTitle(thread), {
             body: buildNotificationBody(thread),
             icon: 'icon.png',
-            tag: String(thread.thread_id || ''),
+            tag: String(thread.threadId || ''),
             url: String(thread.url || ''),
         });
     }
@@ -1257,12 +1320,12 @@ document.addEventListener('DOMContentLoaded', function() {
         Object.keys(nextSnapshot).forEach(function(threadId) {
             const nextThread = nextSnapshot[threadId];
             const previousThread = previousSnapshot[threadId] || null;
-            const previousUnreadTime = previousThread ? Math.max(0, Number(previousThread.latest_unread_at || 0)) : 0;
-            const previousReactionTime = previousThread ? Math.max(0, Number(previousThread.latest_reaction_at || 0)) : 0;
+            const previousUnreadTime = previousThread ? Math.max(0, Number(previousThread.latestUnreadAt || 0)) : 0;
+            const previousReactionTime = previousThread ? Math.max(0, Number(previousThread.latestReactionAt || 0)) : 0;
             const nextUnreadCount = Math.max(0, Number(nextThread.unread || 0));
-            const nextUnreadTime = Math.max(0, Number(nextThread.latest_unread_at || 0));
-            const nextReactionTime = Math.max(0, Number(nextThread.latest_reaction_at || 0));
-            const hasReactionOnlyActivity = nextUnreadCount <= 0 && !!nextThread.has_unseen_reaction;
+            const nextUnreadTime = Math.max(0, Number(nextThread.latestUnreadAt || 0));
+            const nextReactionTime = Math.max(0, Number(nextThread.latestReactionAt || 0));
+            const hasReactionOnlyActivity = nextUnreadCount <= 0 && !!nextThread.hasUnseenReaction;
 
             if (nextUnreadCount > 0) {
                 if (nextUnreadTime <= previousUnreadTime) {
@@ -1309,16 +1372,16 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         const currentThread = currentSnapshot[normalizedThreadId] || {};
-        if (Math.max(0, Number(currentThread.unread || 0)) <= 0 && !currentThread.has_unseen_reaction) {
+        if (Math.max(0, Number(currentThread.unread || 0)) <= 0 && !currentThread.hasUnseenReaction) {
             return false;
         }
 
         const nextSnapshot = Object.assign({}, currentSnapshot);
         nextSnapshot[normalizedThreadId] = Object.assign({}, currentThread, {
             unread: 0,
-            latest_unread_at: 0,
-            latest_reaction_at: 0,
-            has_unseen_reaction: false,
+            latestUnreadAt: 0,
+            latestReactionAt: 0,
+            hasUnseenReaction: false,
         });
 
         applyNotificationSnapshot(nextSnapshot);
@@ -1360,7 +1423,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 throw new Error('message-notifications');
             }
 
-            const payload = await response.json();
+            const payload = normalizeMessageNotificationsPayload(await response.json());
             if (payload && payload.unchanged) {
                 if (payload.version) {
                     snapshotVersion = Math.max(0, Number(payload.version || 0));
@@ -1406,7 +1469,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (notificationTimer) { window.clearTimeout(notificationTimer); notificationTimer = null; }
                 sendToServiceWorker({
                     type: 'notification-poll-start',
-                    apiUrl: apiUrl,
+                    pollConfig: legacyPreviewServiceWorkerPollConfig(),
                     snapshot: snapshot,
                     version: snapshotVersion
                 });
@@ -1458,6 +1521,10 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 document.addEventListener('DOMContentLoaded', function() {
+    if (isReactRecentPreviewPage()) {
+        return;
+    }
+
     if (
         !legacyPreviewMyEmail()
         || !legacyPreviewCsrfToken()
@@ -1573,8 +1640,8 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
-    const persistedIncomingVersion = readLocalJson(incomingVersionKey);
-    currentIncomingCallVersion = Math.max(0, Number(persistedIncomingVersion && persistedIncomingVersion.version ? persistedIncomingVersion.version : 0));
+    const persistedIncomingVersion = normalizeIncomingCallVersionPayload(readLocalJson(incomingVersionKey));
+    currentIncomingCallVersion = persistedIncomingVersion.version;
 
     function currentIncomingCallDelay(hasError) {
         if (hasError || (window.SitePerformance && window.SitePerformance.isOffline())) {
@@ -1589,30 +1656,46 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function readIncomingCallLeader() {
-        const record = readLocalJson(incomingLeaderKey);
-        return record && typeof record === 'object' ? record : null;
+        return normalizeIncomingCallLeaderRecord(readLocalJson(incomingLeaderKey));
+    }
+
+    function normalizeIncomingCallLeaderRecord(record) {
+        if (!record || typeof record !== 'object') {
+            return null;
+        }
+
+        const tabId = String(record.tab_id || record.tabId || '').trim();
+        const expiresAt = Math.max(0, Number(record.expires_at || record.expiresAt || 0));
+        if (!tabId || expiresAt <= 0) {
+            return null;
+        }
+
+        return {
+            expiresAt: expiresAt,
+            tabId: tabId,
+        };
     }
 
     function hasIncomingCallLeadership() {
         const record = readIncomingCallLeader();
         return !!(
             record
-            && String(record.tab_id || '') === incomingTabId
-            && Number(record.expires_at || 0) > Date.now()
+            && String(record.tabId || '') === incomingTabId
+            && Number(record.expiresAt || 0) > Date.now()
         );
     }
 
     function claimIncomingCallLeadership(force) {
         const currentLeader = readIncomingCallLeader();
         const now = Date.now();
-        const leaderIsActive = currentLeader && Number(currentLeader.expires_at || 0) > now;
-        if (!force && leaderIsActive && String(currentLeader.tab_id || '') !== incomingTabId) {
+        const leaderIsActive = currentLeader && Number(currentLeader.expiresAt || 0) > now;
+        if (!force && leaderIsActive && String(currentLeader.tabId || '') !== incomingTabId) {
             return false;
         }
 
         writeLocalJson(incomingLeaderKey, {
-            tab_id: incomingTabId,
-            expires_at: now + incomingLeaderLeaseMs
+            tabId: incomingTabId,
+            expiresAt: now + incomingLeaderLeaseMs
         });
         return true;
     }
@@ -1623,14 +1706,14 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         writeLocalJson(incomingLeaderKey, {
-            tab_id: incomingTabId,
-            expires_at: Date.now() + incomingLeaderLeaseMs
+            tabId: incomingTabId,
+            expiresAt: Date.now() + incomingLeaderLeaseMs
         });
     }
 
     function releaseIncomingCallLeadership() {
         const record = readIncomingCallLeader();
-        if (!record || String(record.tab_id || '') !== incomingTabId) {
+        if (!record || String(record.tabId || '') !== incomingTabId) {
             return;
         }
 
@@ -1649,22 +1732,66 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         return {
-            session_id: sessionId,
-            chat_url: chatUrl,
+            sessionId: sessionId,
+            chatUrl: chatUrl,
             cid: String(call && call.cid || ''),
-            peer_name: String(call && (call.peer_name || call.peerName) || ''),
-            peer_email: String(call && (call.peer_email || call.peerEmail) || ''),
+            peerName: String(call && (call.peer_name || call.peerName) || ''),
+            peerEmail: String(call && (call.peer_email || call.peerEmail) || ''),
+        };
+    }
+
+    function normalizeIncomingCallPollPayload(payload) {
+        if (!payload || typeof payload !== 'object') {
+            return {
+                call: null,
+                unchanged: false,
+                version: 0,
+            };
+        }
+
+        return {
+            call: normalizeIncomingCall(payload.call || payload.incomingCall || null),
+            unchanged: !!(payload.unchanged || payload.isUnchanged),
+            version: Math.max(0, Number(payload.version || 0)),
+        };
+    }
+
+    function normalizeIncomingCallStatePayload(payload) {
+        if (!payload || typeof payload !== 'object') {
+            return {
+                call: null,
+                updatedAt: 0,
+            };
+        }
+
+        return {
+            call: normalizeIncomingCall(payload.call || payload.incomingCall || null),
+            updatedAt: Math.max(0, Number(payload.updated_at || payload.updatedAt || 0)),
+        };
+    }
+
+    function normalizeIncomingCallVersionPayload(payload) {
+        if (!payload || typeof payload !== 'object') {
+            return {
+                updatedAt: 0,
+                version: 0,
+            };
+        }
+
+        return {
+            updatedAt: Math.max(0, Number(payload.updated_at || payload.updatedAt || 0)),
+            version: Math.max(0, Number(payload.version || 0)),
         };
     }
 
     function broadcastIncomingCallState(call) {
         const normalizedCall = normalizeIncomingCall(call);
         writeLocalJson(incomingStateKey, {
-            updated_at: Date.now(),
+            updatedAt: Date.now(),
             call: normalizedCall
         });
         writeLocalJson(incomingVersionKey, {
-            updated_at: Date.now(),
+            updatedAt: Date.now(),
             version: currentIncomingCallVersion
         });
     }
@@ -1685,13 +1812,13 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
 
-        currentIncomingCallSessionId = normalizedCall.session_id;
-        incomingCallUi.title.textContent = String(normalizedCall.peer_name || normalizedCall.peer_email || 'مخاطب');
-        incomingCallUi.status.textContent = String(normalizedCall.peer_name || normalizedCall.peer_email || 'مخاطب') + ' در حال تماس با شماست.';
+        currentIncomingCallSessionId = normalizedCall.sessionId;
+        incomingCallUi.title.textContent = String(normalizedCall.peerName || normalizedCall.peerEmail || 'مخاطب');
+        incomingCallUi.status.textContent = String(normalizedCall.peerName || normalizedCall.peerEmail || 'مخاطب') + ' در حال تماس با شماست.';
         incomingCallUi.overlay.hidden = false;
 
         incomingCallUi.answerButton.onclick = function() {
-            window.location.href = normalizedCall.chat_url;
+            window.location.href = normalizedCall.chatUrl;
         };
 
         incomingCallUi.declineButton.onclick = async function() {
@@ -1742,7 +1869,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (!response.ok) {
                 throw new Error('incoming-calls');
             }
-            const payload = await response.json();
+            const payload = normalizeIncomingCallPollPayload(await response.json());
             if (payload && payload.version) {
                 currentIncomingCallVersion = Math.max(0, Number(payload.version || 0));
             }
@@ -1750,7 +1877,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 scheduleIncomingCallPoll(currentIncomingCallDelay(false));
                 return;
             }
-            const nextCall = normalizeIncomingCall(payload && payload.call ? payload.call : null);
+            const nextCall = payload && payload.call ? payload.call : null;
             setIncomingCall(nextCall);
             broadcastIncomingCallState(nextCall);
             scheduleIncomingCallPoll(currentIncomingCallDelay(false));
@@ -1764,8 +1891,8 @@ document.addEventListener('DOMContentLoaded', function() {
     window.addEventListener('storage', function(event) {
         if (event.key === incomingStateKey && event.newValue) {
             try {
-                const payload = JSON.parse(event.newValue);
-                setIncomingCall(payload && payload.call ? payload.call : null);
+                const payload = normalizeIncomingCallStatePayload(JSON.parse(event.newValue));
+                setIncomingCall(payload.call);
             } catch (error) {
             }
             return;
@@ -1773,8 +1900,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
         if (event.key === incomingVersionKey && event.newValue) {
             try {
-                const payload = JSON.parse(event.newValue);
-                currentIncomingCallVersion = Math.max(0, Number(payload && payload.version ? payload.version : 0));
+                const payload = normalizeIncomingCallVersionPayload(JSON.parse(event.newValue));
+                currentIncomingCallVersion = payload.version;
             } catch (error) {
             }
             return;
@@ -1809,10 +1936,8 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     });
 
-    const savedIncomingCallState = readLocalJson(incomingStateKey);
-    if (savedIncomingCallState && typeof savedIncomingCallState === 'object') {
-        setIncomingCall(savedIncomingCallState.call || null);
-    }
+    const savedIncomingCallState = normalizeIncomingCallStatePayload(readLocalJson(incomingStateKey));
+    setIncomingCall(savedIncomingCallState.call);
 
     scheduleIncomingCallPoll(400);
 });
