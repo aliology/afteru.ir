@@ -38,6 +38,16 @@
         return runtime && typeof runtime === 'object' ? runtime : null;
     }
 
+    function readMigrationPageConfig() {
+        const config = window.AfteruMigrationConfig;
+        return config && typeof config === 'object' ? config : null;
+    }
+
+    function isReactMigrationChatPreviewPage() {
+        const config = readMigrationPageConfig();
+        return !!(config && config.pageKind === 'chatPreview');
+    }
+
     function legacyPreviewTransport() {
         const runtime = readLegacyPreviewRuntime();
         const transport = runtime && runtime.transport;
@@ -1376,6 +1386,11 @@
             const body = document.body;
             const isChatPage = !!(body && body.classList && body.classList.contains('chat-page'));
             const currentEmail = normalizeEmail(currentUserCrypto.email);
+            const isReactChatPreviewPage = isReactMigrationChatPreviewPage();
+
+            if (isChatPage && isReactChatPreviewPage) {
+                return;
+            }
 
             if (window.CHAT_CRYPTO_AUTO_INIT !== false && isChatPage) {
                 ensureCurrentUserReady().catch(() => {

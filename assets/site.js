@@ -135,6 +135,11 @@ function isReactRecentPreviewPage() {
     return !!(config && config.pageKind === 'recentThreads');
 }
 
+function isReactMigrationPreviewPage() {
+    const config = readMigrationPageConfig();
+    return !!(config && (config.pageKind === 'recentThreads' || config.pageKind === 'chatPreview'));
+}
+
 function legacyPreviewTransport() {
     const runtime = readLegacyPreviewRuntime();
     const transport = runtime && runtime.transport;
@@ -558,6 +563,10 @@ window.SiteNotifications = (function() {
 })();
 
 document.addEventListener('DOMContentLoaded', function() {
+    if (isReactMigrationPreviewPage()) {
+        return;
+    }
+
     if (!navigator.serviceWorker) {
         return;
     }
@@ -779,6 +788,10 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 document.addEventListener('DOMContentLoaded', function() {
+    if (isReactRecentPreviewPage()) {
+        return;
+    }
+
     const groupPanels = document.querySelectorAll('.group-create-panel');
 
     groupPanels.forEach(function(panel) {
