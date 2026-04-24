@@ -12,7 +12,7 @@ function applyPreviewGlobals(config: MigrationRuntimeConfig) {
   const runtime = buildMigrationBrowserRuntime(config);
 
   window.AfteruMigrationRuntime = runtime;
-  publishLegacyPreviewGlobals(runtime);
+  publishLegacyPreviewGlobals(config, runtime);
 }
 
 export function useMigrationBootstrap() {

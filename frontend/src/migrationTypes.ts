@@ -140,7 +140,18 @@ export interface MigrationLegacyPreviewGlobals {
   myEmail: string;
 }
 
+export interface MigrationLegacyPreviewTransport {
+  accountApiUrl: string;
+  callActionUrl: string;
+  pushPublicKeyUrl: string;
+  pushSubscribeUrl: string;
+  pushTestUrl: string;
+  recentIncomingCallsUrl: string;
+  recentMessageNotificationsUrl: string;
+}
+
 export interface MigrationLegacyPreviewRuntime extends MigrationLegacyPreviewGlobals {
+  transport: MigrationLegacyPreviewTransport;
 }
 
 export interface MigrationServiceWorkerPollConfig {

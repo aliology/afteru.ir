@@ -38,6 +38,12 @@
         return runtime && typeof runtime === 'object' ? runtime : null;
     }
 
+    function legacyPreviewTransport() {
+        const runtime = readLegacyPreviewRuntime();
+        const transport = runtime && runtime.transport;
+        return transport && typeof transport === 'object' ? transport : null;
+    }
+
     function legacyPreviewCsrfToken() {
         const runtime = readLegacyPreviewRuntime();
         if (runtime && runtime.csrfToken) {
@@ -63,6 +69,15 @@
         }
 
         return String(window.MY_EMAIL || '');
+    }
+
+    function legacyPreviewAccountApiUrl() {
+        const transport = legacyPreviewTransport();
+        if (transport && transport.accountApiUrl) {
+            return String(transport.accountApiUrl || '');
+        }
+
+        return 'api';
     }
 
     function isSecureCryptoContext() {
@@ -887,7 +902,7 @@
     }
 
     async function postKeyMaterial(action, publicKey, privateKeyBox) {
-        const response = await window.fetch('api', {
+        const response = await window.fetch(legacyPreviewAccountApiUrl(), {
             method: 'POST',
             body: new URLSearchParams({
                 action: action,
@@ -907,7 +922,7 @@
         const email = normalizeEmail(currentUser && currentUser.email);
         const authHash = await deriveAuthHash(password, email);
 
-        let response = await window.fetch('api', {
+        let response = await window.fetch(legacyPreviewAccountApiUrl(), {
                 method: 'POST',
                 body: new URLSearchParams({
                     action: 'verify_password',
@@ -917,7 +932,7 @@
             });
 
         if (response.status === 428) {
-            response = await window.fetch('api', {
+            response = await window.fetch(legacyPreviewAccountApiUrl(), {
                 method: 'POST',
                 body: new URLSearchParams({
                     action: 'verify_password',

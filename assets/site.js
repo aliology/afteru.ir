@@ -125,6 +125,12 @@ function readLegacyPreviewRuntime() {
     return runtime && typeof runtime === 'object' ? runtime : null;
 }
 
+function legacyPreviewTransport() {
+    const runtime = readLegacyPreviewRuntime();
+    const transport = runtime && runtime.transport;
+    return transport && typeof transport === 'object' ? transport : null;
+}
+
 function legacyPreviewApiUrl() {
     const runtime = readLegacyPreviewRuntime();
     if (runtime && runtime.apiUrl) {
@@ -150,6 +156,66 @@ function legacyPreviewMyEmail() {
     }
 
     return String(window.MY_EMAIL || '');
+}
+
+function legacyPreviewPushPublicKeyUrl(apiUrl) {
+    const transport = legacyPreviewTransport();
+    if (transport && transport.pushPublicKeyUrl) {
+        return String(transport.pushPublicKeyUrl || '');
+    }
+
+    const requestUrl = new URL(String(apiUrl || ''), window.location.origin);
+    requestUrl.searchParams.set('action', 'push_public_key');
+    return requestUrl.toString();
+}
+
+function legacyPreviewPushSubscribeUrl(apiUrl) {
+    const transport = legacyPreviewTransport();
+    if (transport && transport.pushSubscribeUrl) {
+        return String(transport.pushSubscribeUrl || '');
+    }
+
+    return String(apiUrl || '');
+}
+
+function legacyPreviewPushTestUrl(apiUrl) {
+    const transport = legacyPreviewTransport();
+    if (transport && transport.pushTestUrl) {
+        return String(transport.pushTestUrl || '');
+    }
+
+    return String(apiUrl || '');
+}
+
+function legacyPreviewMessageNotificationsUrl() {
+    const transport = legacyPreviewTransport();
+    if (transport && transport.recentMessageNotificationsUrl) {
+        return String(transport.recentMessageNotificationsUrl || '');
+    }
+
+    const requestUrl = new URL(legacyPreviewApiUrl(), window.location.origin);
+    requestUrl.searchParams.set('action', 'message_notifications');
+    return requestUrl.toString();
+}
+
+function legacyPreviewIncomingCallsUrl() {
+    const transport = legacyPreviewTransport();
+    if (transport && transport.recentIncomingCallsUrl) {
+        return String(transport.recentIncomingCallsUrl || '');
+    }
+
+    const requestUrl = new URL(legacyPreviewApiUrl(), window.location.origin);
+    requestUrl.searchParams.set('action', 'incoming_calls');
+    return requestUrl.toString();
+}
+
+function legacyPreviewCallActionUrl() {
+    const transport = legacyPreviewTransport();
+    if (transport && transport.callActionUrl) {
+        return String(transport.callActionUrl || '');
+    }
+
+    return legacyPreviewApiUrl();
 }
 
 window.SiteNotifications = (function() {
@@ -219,21 +285,24 @@ window.SiteNotifications = (function() {
     }
 
     function fetchPushPublicKey(apiUrl) {
-        if (!supportsRemotePush() || !apiUrl) {
+        const pushPublicKeyUrl = legacyPreviewPushPublicKeyUrl(apiUrl);
+        if (!supportsRemotePush() || !pushPublicKeyUrl) {
             return Promise.resolve('');
         }
 
         if (!pushPublicKeyPromise) {
-            pushPublicKeyPromise = window.fetch(String(apiUrl) + '?action=push_public_key&_=' + Date.now(), {
-                cache: 'no-store',
-                credentials: 'same-origin'
-            }).then(function(response) {
+            const requestUrl = new URL(pushPublicKeyUrl, window.location.origin);
+            requestUrl.searchParams.set('_', String(Date.now()));
+            pushPublicKeyPromise = window.fetch(requestUrl.toString(), {
+                    cache: 'no-store',
+                    credentials: 'same-origin'
+                }).then(function(response) {
                 if (!response.ok) {
                     throw new Error('push-public-key');
                 }
                 return response.json();
             }).then(function(payload) {
-                return payload && payload.ok === true ? String(payload.public_key || '') : '';
+                return payload && payload.ok === true ? String(payload.public_key || payload.publicKey || '') : '';
             }).catch(function() {
                 pushPublicKeyPromise = null;
                 return '';
@@ -262,7 +331,8 @@ window.SiteNotifications = (function() {
     }
 
     async function ensurePushSubscription(apiUrl) {
-        if (!supportsRemotePush() || !apiUrl || permission() !== 'granted') {
+        const pushSubscribeUrl = legacyPreviewPushSubscribeUrl(apiUrl);
+        if (!supportsRemotePush() || !pushSubscribeUrl || permission() !== 'granted') {
             return false;
         }
 
@@ -289,7 +359,7 @@ window.SiteNotifications = (function() {
         body.set('csrf_token', legacyPreviewCsrfToken());
         body.set('subscription', JSON.stringify(subscription));
 
-        const response = await window.fetch(String(apiUrl), {
+        const response = await window.fetch(pushSubscribeUrl, {
             method: 'POST',
             credentials: 'same-origin',
             body: body
@@ -299,7 +369,8 @@ window.SiteNotifications = (function() {
     }
 
     async function sendTestPush(apiUrl) {
-        if (!supportsRemotePush() || !apiUrl || permission() !== 'granted') {
+        const pushTestUrl = legacyPreviewPushTestUrl(apiUrl);
+        if (!supportsRemotePush() || !pushTestUrl || permission() !== 'granted') {
             return false;
         }
 
@@ -312,7 +383,7 @@ window.SiteNotifications = (function() {
         body.set('action', 'push_test_notification');
         body.set('csrf_token', legacyPreviewCsrfToken());
 
-        const response = await window.fetch(String(apiUrl), {
+        const response = await window.fetch(pushTestUrl, {
             method: 'POST',
             credentials: 'same-origin',
             body: body
@@ -1034,26 +1105,38 @@ document.addEventListener('DOMContentLoaded', function() {
         syncNativeBackgroundNotifications();
     }
 
+    function normalizeThreadSnapshotItem(thread) {
+        const threadId = String(
+            thread && (thread.thread_id || thread.threadId) || ''
+        ).trim();
+        if (!threadId) {
+            return null;
+        }
+
+        return {
+            thread_id: threadId,
+            type: String(thread && (thread.type || thread.threadType) || ''),
+            label: String(thread && (thread.label || thread.threadTitle) || ''),
+            url: String(thread && (thread.url || thread.threadUrl) || ''),
+            unread: Math.max(0, Number(thread && thread.unread || 0)),
+            latest_unread_at: Math.max(0, Number(thread && (thread.latest_unread_at || thread.latestUnreadAt) || 0)),
+            latest_reaction_at: Math.max(0, Number(thread && (thread.latest_reaction_at || thread.latestReactionAt) || 0)),
+            has_unseen_reaction: !!(thread && (thread.has_unseen_reaction || thread.hasUnseenReaction)),
+            notification_sender_label: String(thread && (thread.notification_sender_label || thread.notificationSenderLabel) || ''),
+            notification_preview: String(thread && (thread.notification_preview || thread.notificationPreview) || 'پیام جدید'),
+        };
+    }
+
     function normalizeThreadSnapshot(threads) {
         const nextSnapshot = {};
 
         (Array.isArray(threads) ? threads : []).forEach(function(thread) {
-            if (!thread || !thread.thread_id) {
+            const normalizedThread = normalizeThreadSnapshotItem(thread);
+            if (!normalizedThread) {
                 return;
             }
 
-            nextSnapshot[String(thread.thread_id)] = {
-                thread_id: String(thread.thread_id),
-                type: String(thread.type || ''),
-                label: String(thread.label || ''),
-                url: String(thread.url || ''),
-                unread: Math.max(0, Number(thread.unread || 0)),
-                latest_unread_at: Math.max(0, Number(thread.latest_unread_at || 0)),
-                latest_reaction_at: Math.max(0, Number(thread.latest_reaction_at || 0)),
-                has_unseen_reaction: !!thread.has_unseen_reaction,
-                notification_sender_label: String(thread.notification_sender_label || ''),
-                notification_preview: String(thread.notification_preview || 'پیام جدید'),
-            };
+            nextSnapshot[normalizedThread.thread_id] = normalizedThread;
         });
 
         return nextSnapshot;
@@ -1263,12 +1346,11 @@ document.addEventListener('DOMContentLoaded', function() {
 
         notificationInFlight = true;
         try {
+            const requestUrl = new URL(legacyPreviewMessageNotificationsUrl(), window.location.origin);
+            requestUrl.searchParams.set('since', String(snapshotVersion || 0));
+            requestUrl.searchParams.set('_', String(Date.now()));
             const response = await window.SitePerformance.fetchWithTimeout(
-                apiUrl
-                + '?action=message_notifications&since='
-                + encodeURIComponent(String(snapshotVersion || 0))
-                + '&_='
-                + Date.now(),
+                requestUrl.toString(),
                 {
                     cache: 'no-store',
                 },
@@ -1555,10 +1637,31 @@ document.addEventListener('DOMContentLoaded', function() {
         removeLocalJson(incomingLeaderKey);
     }
 
+    function normalizeIncomingCall(call) {
+        const sessionId = String(
+            call && (call.session_id || call.sessionId) || ''
+        ).trim();
+        const chatUrl = String(
+            call && (call.chat_url || call.chatUrl) || ''
+        ).trim();
+        if (!sessionId || !chatUrl) {
+            return null;
+        }
+
+        return {
+            session_id: sessionId,
+            chat_url: chatUrl,
+            cid: String(call && call.cid || ''),
+            peer_name: String(call && (call.peer_name || call.peerName) || ''),
+            peer_email: String(call && (call.peer_email || call.peerEmail) || ''),
+        };
+    }
+
     function broadcastIncomingCallState(call) {
+        const normalizedCall = normalizeIncomingCall(call);
         writeLocalJson(incomingStateKey, {
             updated_at: Date.now(),
-            call: call && call.session_id ? call : null
+            call: normalizedCall
         });
         writeLocalJson(incomingVersionKey, {
             updated_at: Date.now(),
@@ -1575,19 +1678,20 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function setIncomingCall(call) {
-        if (!call || !call.session_id || !call.chat_url) {
+        const normalizedCall = normalizeIncomingCall(call);
+        if (!normalizedCall) {
             incomingCallUi.overlay.hidden = true;
             currentIncomingCallSessionId = '';
             return;
         }
 
-        currentIncomingCallSessionId = String(call.session_id || '');
-        incomingCallUi.title.textContent = String(call.peer_name || call.peer_email || 'مخاطب');
-        incomingCallUi.status.textContent = String(call.peer_name || call.peer_email || 'مخاطب') + ' در حال تماس با شماست.';
+        currentIncomingCallSessionId = normalizedCall.session_id;
+        incomingCallUi.title.textContent = String(normalizedCall.peer_name || normalizedCall.peer_email || 'مخاطب');
+        incomingCallUi.status.textContent = String(normalizedCall.peer_name || normalizedCall.peer_email || 'مخاطب') + ' در حال تماس با شماست.';
         incomingCallUi.overlay.hidden = false;
 
         incomingCallUi.answerButton.onclick = function() {
-            window.location.href = String(call.chat_url || '');
+            window.location.href = normalizedCall.chat_url;
         };
 
         incomingCallUi.declineButton.onclick = async function() {
@@ -1596,9 +1700,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 const body = new FormData();
                 body.set('action', 'call_decline');
                 body.set('csrf_token', legacyPreviewCsrfToken());
-                body.set('cid', String(call.cid || ''));
+                body.set('cid', normalizedCall.cid);
                 body.set('session_id', currentIncomingCallSessionId);
-                await fetch(apiUrl, {
+                await fetch(legacyPreviewCallActionUrl(), {
                     method: 'POST',
                     body: body,
                 });
@@ -1626,12 +1730,11 @@ document.addEventListener('DOMContentLoaded', function() {
         incomingCallPollInFlight = true;
         try {
             refreshIncomingCallLeadership();
+            const requestUrl = new URL(legacyPreviewIncomingCallsUrl(), window.location.origin);
+            requestUrl.searchParams.set('since', String(currentIncomingCallVersion || 0));
+            requestUrl.searchParams.set('_', String(Date.now()));
             const response = await fetch(
-                apiUrl
-                + '?action=incoming_calls&since='
-                + encodeURIComponent(String(currentIncomingCallVersion || 0))
-                + '&_='
-                + Date.now(),
+                requestUrl.toString(),
                 {
                     cache: 'no-store',
                 }
@@ -1647,7 +1750,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 scheduleIncomingCallPoll(currentIncomingCallDelay(false));
                 return;
             }
-            const nextCall = payload && payload.call ? payload.call : null;
+            const nextCall = normalizeIncomingCall(payload && payload.call ? payload.call : null);
             setIncomingCall(nextCall);
             broadcastIncomingCallState(nextCall);
             scheduleIncomingCallPoll(currentIncomingCallDelay(false));

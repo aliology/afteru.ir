@@ -1,8 +1,15 @@
 import type {
   MigrationBrowserRuntime,
   MigrationLegacyPreviewGlobals,
+  MigrationLegacyPreviewTransport,
+  MigrationRuntimeConfig,
   MigrationLegacyPreviewRuntime
 } from "../migrationTypes";
+import {
+  buildCallActionUrl,
+  buildRecentIncomingCallPollUrl,
+  buildRecentMessageNotificationsUrl
+} from "../migrationConfig";
 
 export function buildLegacyPreviewGlobals(runtime: MigrationBrowserRuntime): MigrationLegacyPreviewGlobals {
   return {
@@ -13,13 +20,37 @@ export function buildLegacyPreviewGlobals(runtime: MigrationBrowserRuntime): Mig
   };
 }
 
-export function buildLegacyPreviewRuntime(runtime: MigrationBrowserRuntime): MigrationLegacyPreviewRuntime {
-  return buildLegacyPreviewGlobals(runtime);
+function buildLegacyPreviewTransport(
+  config: MigrationRuntimeConfig,
+  runtime: MigrationBrowserRuntime
+): MigrationLegacyPreviewTransport {
+  return {
+    accountApiUrl: runtime.absoluteApiUrl,
+    callActionUrl: buildCallActionUrl(config),
+    pushPublicKeyUrl: runtime.notificationTransport.pushPublicKeyUrl,
+    pushSubscribeUrl: runtime.notificationTransport.pushSubscribeUrl,
+    pushTestUrl: runtime.notificationTransport.pushTestUrl,
+    recentIncomingCallsUrl: buildRecentIncomingCallPollUrl(config, 0),
+    recentMessageNotificationsUrl: buildRecentMessageNotificationsUrl(config, 0)
+  };
 }
 
-export function publishLegacyPreviewGlobals(runtime: MigrationBrowserRuntime) {
+export function buildLegacyPreviewRuntime(
+  config: MigrationRuntimeConfig,
+  runtime: MigrationBrowserRuntime
+): MigrationLegacyPreviewRuntime {
+  return {
+    ...buildLegacyPreviewGlobals(runtime),
+    transport: buildLegacyPreviewTransport(config, runtime)
+  };
+}
+
+export function publishLegacyPreviewGlobals(
+  config: MigrationRuntimeConfig,
+  runtime: MigrationBrowserRuntime
+) {
   const legacyGlobals = buildLegacyPreviewGlobals(runtime);
-  const legacyRuntime = buildLegacyPreviewRuntime(runtime);
+  const legacyRuntime = buildLegacyPreviewRuntime(config, runtime);
 
   window.AfteruLegacyPreviewRuntime = legacyRuntime;
 
