@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { readMigrationPageConfig } from "../migrationConfig";
 import { buildMigrationBrowserRuntime } from "./migrationRuntimeContext";
+import { publishLegacyPreviewGlobals } from "./legacyPreviewCompatibility";
 import type {
   MigrationPageConfig,
   MigrationRuntimeConfig
@@ -11,13 +12,7 @@ function applyPreviewGlobals(config: MigrationRuntimeConfig) {
   const runtime = buildMigrationBrowserRuntime(config);
 
   window.AfteruMigrationRuntime = runtime;
-
-  // Keep the legacy globals alive while crypto.js and other parallel assets
-  // still depend on them during the migration period.
-  window.API_URL = runtime.absoluteApiUrl;
-  window.CSRF_TOKEN = runtime.csrfToken;
-  window.MY_EMAIL = runtime.myEmail;
-  window.CURRENT_USER_CRYPTO = runtime.currentUserCrypto;
+  publishLegacyPreviewGlobals(runtime);
 }
 
 export function useMigrationBootstrap() {

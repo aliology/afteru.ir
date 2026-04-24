@@ -133,6 +133,16 @@ export interface MigrationBrowserRuntime {
   };
 }
 
+export interface MigrationLegacyPreviewGlobals {
+  apiUrl: string;
+  csrfToken: string;
+  currentUserCrypto: CurrentUserCryptoState | null;
+  myEmail: string;
+}
+
+export interface MigrationLegacyPreviewRuntime extends MigrationLegacyPreviewGlobals {
+}
+
 export interface MigrationServiceWorkerPollConfig {
   messageNotificationsUrl: string;
   pushAckUrl: string;
@@ -207,6 +217,7 @@ declare global {
       updateBackgroundNotificationSnapshot?: (snapshotJson: string) => void;
     };
     AfteruMigrationConfig?: Partial<MigrationPageConfig & MigrationRuntimeConfig>;
+    AfteruLegacyPreviewRuntime?: MigrationLegacyPreviewRuntime;
     AfteruMigrationRuntime?: MigrationBrowserRuntime;
     API_URL?: string;
     CSRF_TOKEN?: string;

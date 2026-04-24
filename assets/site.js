@@ -120,6 +120,38 @@ window.SitePerformance = (function() {
     };
 })();
 
+function readLegacyPreviewRuntime() {
+    const runtime = window.AfteruLegacyPreviewRuntime;
+    return runtime && typeof runtime === 'object' ? runtime : null;
+}
+
+function legacyPreviewApiUrl() {
+    const runtime = readLegacyPreviewRuntime();
+    if (runtime && runtime.apiUrl) {
+        return String(runtime.apiUrl || '');
+    }
+
+    return String(window.API_URL || '');
+}
+
+function legacyPreviewCsrfToken() {
+    const runtime = readLegacyPreviewRuntime();
+    if (runtime && runtime.csrfToken) {
+        return String(runtime.csrfToken || '');
+    }
+
+    return String(window.CSRF_TOKEN || '');
+}
+
+function legacyPreviewMyEmail() {
+    const runtime = readLegacyPreviewRuntime();
+    if (runtime && runtime.myEmail) {
+        return String(runtime.myEmail || '');
+    }
+
+    return String(window.MY_EMAIL || '');
+}
+
 window.SiteNotifications = (function() {
     let serviceWorkerRegistrationPromise = null;
     let pushPublicKeyPromise = null;
@@ -254,7 +286,7 @@ window.SiteNotifications = (function() {
 
         const body = new URLSearchParams();
         body.set('action', 'push_subscribe');
-        body.set('csrf_token', window.CSRF_TOKEN || '');
+        body.set('csrf_token', legacyPreviewCsrfToken());
         body.set('subscription', JSON.stringify(subscription));
 
         const response = await window.fetch(String(apiUrl), {
@@ -278,7 +310,7 @@ window.SiteNotifications = (function() {
 
         const body = new URLSearchParams();
         body.set('action', 'push_test_notification');
-        body.set('csrf_token', window.CSRF_TOKEN || '');
+        body.set('csrf_token', legacyPreviewCsrfToken());
 
         const response = await window.fetch(String(apiUrl), {
             method: 'POST',
@@ -441,8 +473,9 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         window.SiteNotifications.ensureServiceWorkerRegistration().then(function() {
+            const apiUrl = legacyPreviewApiUrl();
             if (
-                !window.API_URL
+                !apiUrl
                 || !window.SiteNotifications
                 || typeof window.SiteNotifications.ensurePushSubscription !== 'function'
                 || window.SiteNotifications.permission() !== 'granted'
@@ -450,7 +483,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 return;
             }
 
-            window.SiteNotifications.ensurePushSubscription(window.API_URL).catch(function() {});
+            window.SiteNotifications.ensurePushSubscription(apiUrl).catch(function() {});
         });
     }
 
@@ -732,12 +765,12 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 document.addEventListener('DOMContentLoaded', function() {
-    if (!window.API_URL || !window.MY_EMAIL) {
+    if (!legacyPreviewApiUrl() || !legacyPreviewMyEmail()) {
         return;
     }
 
-    const apiUrl = String(window.API_URL || 'api');
-    const myEmail = String(window.MY_EMAIL || '').trim().toLowerCase();
+    const apiUrl = legacyPreviewApiUrl() || 'api';
+    const myEmail = legacyPreviewMyEmail().trim().toLowerCase();
     const notificationsSupported = !!(window.SiteNotifications && typeof window.SiteNotifications.permission === 'function' && typeof window.SiteNotifications.showNotification === 'function');
     const desktopTabAttentionEnabled = !(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
     const originalDocumentTitle = String(document.title || '');
@@ -1344,8 +1377,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
 document.addEventListener('DOMContentLoaded', function() {
     if (
-        !window.MY_EMAIL
-        || !window.CSRF_TOKEN
+        !legacyPreviewMyEmail()
+        || !legacyPreviewCsrfToken()
         || document.body.classList.contains('chat-page')
     ) {
         return;
@@ -1355,7 +1388,7 @@ document.addEventListener('DOMContentLoaded', function() {
     let incomingCallPollInFlight = false;
     let currentIncomingCallSessionId = '';
     let currentIncomingCallVersion = 0;
-    const apiUrl = String(window.API_URL || 'api');
+    const apiUrl = legacyPreviewApiUrl() || 'api';
 
     function createIncomingCallOverlay() {
         const overlay = document.createElement('div');
@@ -1427,7 +1460,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const incomingHiddenMs = lowBandwidth ? 45000 : 30000;
     const incomingErrorMs = lowBandwidth ? 45000 : 30000;
     const incomingLeaderLeaseMs = lowBandwidth ? 32000 : 24000;
-    const incomingStoragePrefix = 'incoming-call-sync:' + String(window.MY_EMAIL || '').trim().toLowerCase();
+    const incomingStoragePrefix = 'incoming-call-sync:' + legacyPreviewMyEmail().trim().toLowerCase();
     const incomingLeaderKey = incomingStoragePrefix + ':leader';
     const incomingStateKey = incomingStoragePrefix + ':state';
     const incomingVersionKey = incomingStoragePrefix + ':version';
@@ -1562,7 +1595,7 @@ document.addEventListener('DOMContentLoaded', function() {
             try {
                 const body = new FormData();
                 body.set('action', 'call_decline');
-                body.set('csrf_token', window.CSRF_TOKEN || '');
+                body.set('csrf_token', legacyPreviewCsrfToken());
                 body.set('cid', String(call.cid || ''));
                 body.set('session_id', currentIncomingCallSessionId);
                 await fetch(apiUrl, {

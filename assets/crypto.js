@@ -33,6 +33,38 @@
         return String(value || '').trim().toLowerCase();
     }
 
+    function readLegacyPreviewRuntime() {
+        const runtime = window.AfteruLegacyPreviewRuntime;
+        return runtime && typeof runtime === 'object' ? runtime : null;
+    }
+
+    function legacyPreviewCsrfToken() {
+        const runtime = readLegacyPreviewRuntime();
+        if (runtime && runtime.csrfToken) {
+            return String(runtime.csrfToken || '');
+        }
+
+        return String(window.CSRF_TOKEN || '');
+    }
+
+    function legacyPreviewCurrentUserCrypto() {
+        const runtime = readLegacyPreviewRuntime();
+        if (runtime && Object.prototype.hasOwnProperty.call(runtime, 'currentUserCrypto')) {
+            return runtime.currentUserCrypto || null;
+        }
+
+        return window.CURRENT_USER_CRYPTO || null;
+    }
+
+    function legacyPreviewMyEmail() {
+        const runtime = readLegacyPreviewRuntime();
+        if (runtime && runtime.myEmail) {
+            return String(runtime.myEmail || '');
+        }
+
+        return String(window.MY_EMAIL || '');
+    }
+
     function isSecureCryptoContext() {
         if (window.isSecureContext === true) {
             return true;
@@ -859,7 +891,7 @@
             method: 'POST',
             body: new URLSearchParams({
                 action: action,
-                csrf_token: window.CSRF_TOKEN || '',
+                csrf_token: legacyPreviewCsrfToken(),
                 public_key: JSON.stringify(publicKey),
                 private_key_box: JSON.stringify(privateKeyBox)
             })
@@ -871,24 +903,25 @@
     }
 
     async function verifyAccountPassword(password) {
-        const email = normalizeEmail(window.CURRENT_USER_CRYPTO && window.CURRENT_USER_CRYPTO.email);
+        const currentUser = legacyPreviewCurrentUserCrypto();
+        const email = normalizeEmail(currentUser && currentUser.email);
         const authHash = await deriveAuthHash(password, email);
 
         let response = await window.fetch('api', {
-            method: 'POST',
-            body: new URLSearchParams({
-                action: 'verify_password',
-                csrf_token: window.CSRF_TOKEN || '',
-                auth_hash: authHash
-            })
-        });
+                method: 'POST',
+                body: new URLSearchParams({
+                    action: 'verify_password',
+                    csrf_token: legacyPreviewCsrfToken(),
+                    auth_hash: authHash
+                })
+            });
 
         if (response.status === 428) {
             response = await window.fetch('api', {
                 method: 'POST',
                 body: new URLSearchParams({
                     action: 'verify_password',
-                    csrf_token: window.CSRF_TOKEN || '',
+                    csrf_token: legacyPreviewCsrfToken(),
                     password: String(password || '')
                 })
             });
@@ -924,7 +957,7 @@
         const generated = await generateUserKeys(password);
         await postKeyMaterial('replace_keys', generated.publicJwk, generated.privateKeyBox);
 
-        const currentUser = window.CURRENT_USER_CRYPTO || {};
+        const currentUser = legacyPreviewCurrentUserCrypto() || {};
         currentUser.publicKey = generated.publicJwk;
         currentUser.privateKeyBox = generated.privateKeyBox;
         currentUser.cryptoVersion = USER_CRYPTO_VERSION;
@@ -946,7 +979,8 @@
         }
 
         if (currentPassword) {
-            savePendingPassword(window.CURRENT_USER_CRYPTO && window.CURRENT_USER_CRYPTO.email, currentPassword);
+            const currentUser = legacyPreviewCurrentUserCrypto();
+            savePendingPassword(currentUser && currentUser.email, currentPassword);
         }
 
         const ready = await ensureCurrentUserReady();
@@ -963,7 +997,7 @@
                 throw new Error(cryptoUnavailableMessage());
             }
 
-            const currentUser = window.CURRENT_USER_CRYPTO || null;
+            const currentUser = legacyPreviewCurrentUserCrypto();
             const email = normalizeEmail(currentUser && currentUser.email);
             if (!currentUser || !email) {
                 throw new Error('اطلاعات کاربر برای راه‌اندازی رمزنگاری در دسترس نیست.');
@@ -1309,10 +1343,11 @@
             });
         }
 
-        if (window.CURRENT_USER_CRYPTO && window.CURRENT_USER_CRYPTO.email) {
+        const currentUserCrypto = legacyPreviewCurrentUserCrypto();
+        if (currentUserCrypto && currentUserCrypto.email) {
             const body = document.body;
             const isChatPage = !!(body && body.classList && body.classList.contains('chat-page'));
-            const currentEmail = normalizeEmail(window.CURRENT_USER_CRYPTO.email);
+            const currentEmail = normalizeEmail(currentUserCrypto.email);
 
             if (window.CHAT_CRYPTO_AUTO_INIT !== false && isChatPage) {
                 ensureCurrentUserReady().catch(() => {
@@ -1345,7 +1380,7 @@
             return !!validatePublicJwkShape(otherPublicJwk);
         },
         hasAllPeerPublicKeys: function(publicKeyMap) {
-            const peerEmails = Object.keys(publicKeyMap || {}).filter((email) => normalizeEmail(email) !== normalizeEmail(window.MY_EMAIL));
+            const peerEmails = Object.keys(publicKeyMap || {}).filter((email) => normalizeEmail(email) !== normalizeEmail(legacyPreviewMyEmail()));
             return peerEmails.length > 0 && peerEmails.every((email) => !!validatePublicJwkShape(publicKeyMap[email]));
         },
         preparePrivateKeyBoxForPassword: preparePrivateKeyBoxForPassword,
