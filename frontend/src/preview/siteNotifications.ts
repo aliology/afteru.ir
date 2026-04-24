@@ -31,6 +31,15 @@ let hasInstalledSiteNotifications = false;
 const NATIVE_PERMISSION_WAIT_MS = 3200;
 const NATIVE_PERMISSION_POLL_MS = 160;
 
+function requireRuntimeCsrfToken(config?: { csrfToken?: string }) {
+  const csrfToken = config?.csrfToken || readMigrationBrowserRuntime()?.csrfToken || "";
+  if (csrfToken.trim() === "") {
+    throw new Error("توکن امنیتی برنامه در runtime جدید در دسترس نیست.");
+  }
+
+  return csrfToken;
+}
+
 function nativeBridge(): AfteruAndroidBridge | null {
   const bridge = window.AfteruAndroid;
   if (!bridge || typeof bridge.showNotification !== "function") {
@@ -158,7 +167,7 @@ async function ensurePushSubscription(config: MigrationNotificationTransportCont
 
   const body = new URLSearchParams();
   body.set("action", "push_subscribe");
-  body.set("csrf_token", config.csrfToken || readMigrationBrowserRuntime()?.csrfToken || window.CSRF_TOKEN || "");
+  body.set("csrf_token", requireRuntimeCsrfToken(config));
   body.set("subscription", JSON.stringify(subscription));
 
   const response = await fetch(pushSubscribeUrl, config.backendKind === "api"
@@ -170,7 +179,7 @@ async function ensurePushSubscription(config: MigrationNotificationTransportCont
         },
         body: JSON.stringify({
           action: "push_subscribe",
-          csrf_token: config.csrfToken || readMigrationBrowserRuntime()?.csrfToken || window.CSRF_TOKEN || "",
+          csrf_token: requireRuntimeCsrfToken(config),
           subscription: JSON.stringify(subscription)
         } satisfies MigrationNotificationPushSubscribeBody)
       }
@@ -196,7 +205,7 @@ async function sendTestPush(config: MigrationNotificationTransportContext) {
 
   const body = new URLSearchParams();
   body.set("action", "push_test_notification");
-  body.set("csrf_token", config.csrfToken || readMigrationBrowserRuntime()?.csrfToken || window.CSRF_TOKEN || "");
+  body.set("csrf_token", requireRuntimeCsrfToken(config));
 
   const response = await fetch(pushTestUrl, config.backendKind === "api"
     ? {
@@ -207,7 +216,7 @@ async function sendTestPush(config: MigrationNotificationTransportContext) {
         },
         body: JSON.stringify({
           action: "push_test_notification",
-          csrf_token: config.csrfToken || readMigrationBrowserRuntime()?.csrfToken || window.CSRF_TOKEN || ""
+          csrf_token: requireRuntimeCsrfToken(config)
         } satisfies MigrationNotificationPushTestBody)
       }
     : {

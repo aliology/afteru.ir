@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { MigrationCallMediaChunk, PhpCurrentCall } from "@afteru/shared";
+import type { MigrationCallMediaChunk, MigrationCurrentCall } from "@afteru/shared";
 import {
   callSupportsRequiredFeatures,
   callVideoFileExtension,
@@ -23,7 +23,7 @@ const CALL_AUDIO_SEGMENT_MS = 1200;
 const CALL_VIDEO_SEGMENT_MS = 1300;
 
 export function useCallRelay(config: MigrationRuntimeConfig): ChatCallController {
-  const [currentCall, setCurrentCall] = useState<PhpCurrentCall | null>(null);
+  const [currentCall, setCurrentCall] = useState<MigrationCurrentCall | null>(null);
   const [callLiveStatus, setCallLiveStatus] = useState("");
   const [isStartingVoiceCall, setIsStartingVoiceCall] = useState(false);
   const [isStartingVideoCall, setIsStartingVideoCall] = useState(false);
@@ -298,8 +298,8 @@ export function useCallRelay(config: MigrationRuntimeConfig): ChatCallController
     if (
       !currentCall ||
       currentCall.status !== "active" ||
-      currentCall.media_mode !== "voice_relay" ||
-      currentCall.session_id === ""
+      currentCall.mediaMode !== "voice_relay" ||
+      currentCall.sessionId === ""
     ) {
       stopCallAudioPolling();
       return;
@@ -313,7 +313,7 @@ export function useCallRelay(config: MigrationRuntimeConfig): ChatCallController
     callAudioPollInFlightRef.current = true;
 
     try {
-      const chunks = await fetchCallAudioChunksPage(config, currentCall.session_id, lastCallAudioSeqRef.current);
+      const chunks = await fetchCallAudioChunksPage(config, currentCall.sessionId, lastCallAudioSeqRef.current);
 
       chunks.forEach((chunk) => {
         if (playedCallChunkIdsRef.current.has(chunk.id)) {
@@ -339,8 +339,8 @@ export function useCallRelay(config: MigrationRuntimeConfig): ChatCallController
     if (
       !currentCall ||
       currentCall.status !== "active" ||
-      currentCall.media_mode !== "video_relay" ||
-      currentCall.session_id === ""
+      currentCall.mediaMode !== "video_relay" ||
+      currentCall.sessionId === ""
     ) {
       stopCallVideoPolling();
       return;
@@ -354,7 +354,7 @@ export function useCallRelay(config: MigrationRuntimeConfig): ChatCallController
     callVideoPollInFlightRef.current = true;
 
     try {
-      const chunks = await fetchCallVideoChunksPage(config, currentCall.session_id, lastCallVideoSeqRef.current);
+      const chunks = await fetchCallVideoChunksPage(config, currentCall.sessionId, lastCallVideoSeqRef.current);
 
       chunks.forEach((chunk) => {
         if (playedCallVideoChunkIdsRef.current.has(chunk.id)) {
@@ -377,7 +377,7 @@ export function useCallRelay(config: MigrationRuntimeConfig): ChatCallController
   }
 
   async function sendCallAudioChunk(blob: Blob, durationMs: number) {
-    if (!currentCall || currentCall.status !== "active" || currentCall.session_id === "") {
+    if (!currentCall || currentCall.status !== "active" || currentCall.sessionId === "") {
       return;
     }
 
@@ -398,7 +398,7 @@ export function useCallRelay(config: MigrationRuntimeConfig): ChatCallController
     body.set("action", "call_audio_push");
     body.set("csrf_token", config.csrfToken);
     body.set("cid", config.cid);
-    body.set("session_id", currentCall.session_id);
+    body.set("session_id", currentCall.sessionId);
     body.set("voice", voiceFile);
     body.set("voice_duration_ms", String(durationMs));
 
@@ -419,8 +419,8 @@ export function useCallRelay(config: MigrationRuntimeConfig): ChatCallController
     if (
       !currentCall ||
       currentCall.status !== "active" ||
-      currentCall.session_id === "" ||
-      currentCall.media_mode !== "video_relay"
+      currentCall.sessionId === "" ||
+      currentCall.mediaMode !== "video_relay"
     ) {
       return;
     }
@@ -442,7 +442,7 @@ export function useCallRelay(config: MigrationRuntimeConfig): ChatCallController
     body.set("action", "call_video_push");
     body.set("csrf_token", config.csrfToken);
     body.set("cid", config.cid);
-    body.set("session_id", currentCall.session_id);
+    body.set("session_id", currentCall.sessionId);
     body.set("video", videoFile);
     body.set("video_duration_ms", String(durationMs));
 
@@ -589,7 +589,7 @@ export function useCallRelay(config: MigrationRuntimeConfig): ChatCallController
   }
 
   async function startCallVideoSegment(stream: MediaStream) {
-    if (!currentCall || currentCall.status !== "active" || currentCall.media_mode !== "video_relay") {
+    if (!currentCall || currentCall.status !== "active" || currentCall.mediaMode !== "video_relay") {
       return;
     }
 
@@ -613,7 +613,7 @@ export function useCallRelay(config: MigrationRuntimeConfig): ChatCallController
       }
       callVideoRecordingChunkStartedAtRef.current = 0;
 
-      if (currentCall && currentCall.status === "active" && currentCall.media_mode === "video_relay") {
+      if (currentCall && currentCall.status === "active" && currentCall.mediaMode === "video_relay") {
         void startCallVideoSegment(stream).catch((error) => {
           setIsRecordingCallVideo(false);
           const nextMessage = error instanceof Error ? error.message : "ادامه ضبط ویدیوی زنده انجام نشد.";
@@ -649,7 +649,7 @@ export function useCallRelay(config: MigrationRuntimeConfig): ChatCallController
       callVideoRecorderRef.current ||
       !currentCall ||
       currentCall.status !== "active" ||
-      currentCall.media_mode !== "video_relay"
+      currentCall.mediaMode !== "video_relay"
     ) {
       return;
     }
@@ -659,7 +659,7 @@ export function useCallRelay(config: MigrationRuntimeConfig): ChatCallController
     }
 
     const stream = await ensureCallLocalVideoStream();
-    if (!currentCall || currentCall.status !== "active" || currentCall.media_mode !== "video_relay") {
+    if (!currentCall || currentCall.status !== "active" || currentCall.mediaMode !== "video_relay") {
       return;
     }
 
@@ -719,7 +719,7 @@ export function useCallRelay(config: MigrationRuntimeConfig): ChatCallController
   }
 
   function toggleCallTalkCapture() {
-    if (!currentCall || currentCall.status !== "active" || currentCall.media_mode !== "voice_relay") {
+    if (!currentCall || currentCall.status !== "active" || currentCall.mediaMode !== "voice_relay") {
       return;
     }
 
@@ -785,10 +785,10 @@ export function useCallRelay(config: MigrationRuntimeConfig): ChatCallController
       return;
     }
 
-    if (currentCall.status === "active" && currentCall.media_mode === "voice_relay") {
-      if (currentCallAudioSessionIdRef.current !== currentCall.session_id) {
+    if (currentCall.status === "active" && currentCall.mediaMode === "voice_relay") {
+      if (currentCallAudioSessionIdRef.current !== currentCall.sessionId) {
         resetCallAudioPlayback();
-        currentCallAudioSessionIdRef.current = currentCall.session_id;
+        currentCallAudioSessionIdRef.current = currentCall.sessionId;
       }
       if (!isRecordingCallAudio && !isSendingCallAudio) {
         setCallLiveStatus("در انتظار طرف مقابل...");
@@ -797,10 +797,10 @@ export function useCallRelay(config: MigrationRuntimeConfig): ChatCallController
       return;
     }
 
-    if (currentCall.status === "active" && currentCall.media_mode === "video_relay") {
-      if (currentCallVideoSessionIdRef.current !== currentCall.session_id) {
+    if (currentCall.status === "active" && currentCall.mediaMode === "video_relay") {
+      if (currentCallVideoSessionIdRef.current !== currentCall.sessionId) {
         resetCallVideoPlayback();
-        currentCallVideoSessionIdRef.current = currentCall.session_id;
+        currentCallVideoSessionIdRef.current = currentCall.sessionId;
       }
       if (!isRecordingCallVideo && !isSendingCallVideo) {
         setCallLiveStatus("در انتظار ویدیوی طرف مقابل...");
@@ -814,7 +814,7 @@ export function useCallRelay(config: MigrationRuntimeConfig): ChatCallController
       return;
     }
 
-    if (currentCall.status === "ringing" && currentCall.media_mode === "video_relay") {
+    if (currentCall.status === "ringing" && currentCall.mediaMode === "video_relay") {
       setCallLiveStatus("");
       return;
     }
@@ -848,7 +848,7 @@ export function useCallRelay(config: MigrationRuntimeConfig): ChatCallController
     if (
       pendingSessionId === "" ||
       !currentCall ||
-      currentCall.session_id !== pendingSessionId ||
+      currentCall.sessionId !== pendingSessionId ||
       currentCall.status !== "ringing" ||
       currentCall.recipient.trim().toLowerCase() !== config.myEmail.trim().toLowerCase() ||
       isAnsweringCall ||
@@ -859,11 +859,11 @@ export function useCallRelay(config: MigrationRuntimeConfig): ChatCallController
     }
 
     pendingAutoAnswerCallSessionIdRef.current = "";
-    if (currentCall.media_mode === "video_relay") {
+    if (currentCall.mediaMode === "video_relay") {
       void callActions.answerIncomingVideoCall();
       return;
     }
-    if (currentCall.media_mode === "voice_relay") {
+    if (currentCall.mediaMode === "voice_relay") {
       void callActions.answerIncomingCall();
     }
   }, [callActions, currentCall, config.myEmail, isAnsweringCall, isStartingVideoCall, isStartingVoiceCall]);

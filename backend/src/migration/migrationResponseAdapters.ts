@@ -1,4 +1,10 @@
 import {
+  mapNormalizedPhpChatFetchPayloadToMigrationChatFetchResponse,
+  mapNormalizedPhpReadStateResponseToMigrationRecentReadStateResponse,
+  mapPhpChatMessageRowToMigrationChatMessageRow,
+  mapPhpCurrentCallToMigrationCurrentCall,
+  mapPhpIncomingCallPollToMigrationIncomingCallPollResponse,
+  mapPhpMessageNotificationsToMigrationMessageNotificationsResponse,
   mapPhpChatPreviewBootstrapToMigrationChatBootstrapResponse,
   mapPhpRecentPreviewBootstrapToMigrationRecentBootstrapResponse,
   mapPhpNotificationThreadToRecentThreadItem,
@@ -18,6 +24,8 @@ import type {
   MigrationChatFetchResponse,
   MigrationHomeChatLinkResponse,
   MigrationHomeRedirectResponse,
+  MigrationIncomingCallPollResponse,
+  MigrationMessageNotificationsResponse,
   MigrationOkResponse,
   MigrationRecentBootstrapResponse,
   MigrationRecentReadStateResponse,
@@ -26,9 +34,6 @@ import type {
 } from "@afteru/shared";
 import type {
   PhpChatMessageRow,
-  PhpCurrentCall,
-  PhpIncomingCallPollResponse,
-  PhpMessageNotificationsResponse
 } from "@afteru/shared";
 import { normalizePhpChatMessageRow, normalizePhpCurrentCall } from "@afteru/shared";
 
@@ -75,20 +80,28 @@ export function adaptRecentThreadsPayload(payload: unknown): MigrationRecentThre
   };
 }
 
-export function adaptRecentIncomingCallsPayload(payload: unknown): PhpIncomingCallPollResponse {
-  return normalizePhpIncomingCallPollResponse(payload);
+export function adaptRecentIncomingCallsPayload(payload: unknown): MigrationIncomingCallPollResponse {
+  return mapPhpIncomingCallPollToMigrationIncomingCallPollResponse(
+    normalizePhpIncomingCallPollResponse(payload)
+  );
 }
 
-export function adaptRecentMessageNotificationsPayload(payload: unknown): PhpMessageNotificationsResponse {
-  return normalizePhpMessageNotificationsResponse(payload);
+export function adaptRecentMessageNotificationsPayload(payload: unknown): MigrationMessageNotificationsResponse {
+  return mapPhpMessageNotificationsToMigrationMessageNotificationsResponse(
+    normalizePhpMessageNotificationsResponse(payload)
+  );
 }
 
 export function adaptRecentReadStatePayload(payload: unknown): MigrationRecentReadStateResponse {
-  return normalizePhpReadStateResponse(payload);
+  return mapNormalizedPhpReadStateResponseToMigrationRecentReadStateResponse(
+    normalizePhpReadStateResponse(payload)
+  );
 }
 
 export function adaptChatFetchPayload(payload: unknown): MigrationChatFetchResponse {
-  return normalizePhpChatFetchPayload(payload);
+  return mapNormalizedPhpChatFetchPayloadToMigrationChatFetchResponse(
+    normalizePhpChatFetchPayload(payload)
+  );
 }
 
 export function adaptCallAudioFetchPayload(payload: unknown): MigrationCallMediaChunksResponse {
@@ -130,7 +143,7 @@ export function adaptChatMessageMutationPayload(payload: unknown): MigrationChat
 
   return {
     ok: true,
-    message
+    message: mapPhpChatMessageRowToMigrationChatMessageRow(message)
   };
 }
 
@@ -143,7 +156,7 @@ export function adaptVoicePlayedPayload(payload: unknown): MigrationVoicePlayedR
 
 export function adaptCallActionPayload(payload: unknown): MigrationCallActionResponse {
   const call = payload && typeof payload === "object" && "call" in payload
-    ? normalizePhpCurrentCall((payload as { call?: PhpCurrentCall | null }).call)
+    ? mapPhpCurrentCallToMigrationCurrentCall(normalizePhpCurrentCall((payload as { call?: unknown }).call))
     : null;
 
   return {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ChatMessage, PhpCurrentCall } from "@afteru/shared";
+import type { ChatMessage, MigrationCurrentCall } from "@afteru/shared";
 import { buildReplyTargetMessage } from "../migrationUiHelpers";
 import { decryptChatRows, mergeMessages } from "../migrationRuntime";
 import {
@@ -12,7 +12,7 @@ import { fetchChatMessagesPage } from "./chatDataService";
 
 interface UseChatThreadFeedParams {
   config: MigrationRuntimeConfig;
-  setCurrentCall: (call: PhpCurrentCall | null) => void;
+  setCurrentCall: (call: MigrationCurrentCall | null) => void;
 }
 
 function applyPeerReadState(

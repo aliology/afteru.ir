@@ -1,5 +1,4 @@
-import type { PhpCurrentCall } from "@afteru/shared";
-import type { MigrationCallMediaChunk } from "@afteru/shared";
+import type { MigrationCallMediaChunk, MigrationCurrentCall } from "@afteru/shared";
 import { resolveMigrationCallApi } from "../lib/migrationBackendResolver";
 import { buildCallTransportContext } from "../lib/migrationTransportContext";
 import {
@@ -45,6 +44,6 @@ export function submitCallAction(
   config: MigrationTransportContext,
   body: FormData,
   fallbackMessage: string
-): Promise<PhpCurrentCall | null> {
+): Promise<MigrationCurrentCall | null> {
   return resolveMigrationCallApi(config).submitAction(buildCallActionUrl(config), body, fallbackMessage);
 }

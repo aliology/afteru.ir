@@ -1,4 +1,4 @@
-import type { PhpCurrentCall } from "@afteru/shared";
+import type { MigrationCurrentCall } from "@afteru/shared";
 import {
   currentCallActionLabel,
   currentCallStatusText
@@ -17,7 +17,7 @@ export function ChatPreviewCallBanner({
   onEndCall,
   onToggleTalkCapture
 }: {
-  call: PhpCurrentCall | null;
+  call: MigrationCurrentCall | null;
   threadTitle: string;
   myEmail: string;
   isCallActionBusy: boolean;
@@ -29,12 +29,12 @@ export function ChatPreviewCallBanner({
   onEndCall: () => void;
   onToggleTalkCapture: () => void;
 }) {
-  if (!call || call.media_mode !== "voice_relay") {
+  if (!call || call.mediaMode !== "voice_relay") {
     return null;
   }
 
   const isIncoming = call.recipient.trim().toLowerCase() === myEmail.trim().toLowerCase();
-  const isVoiceRelayCall = call.media_mode === "voice_relay";
+  const isVoiceRelayCall = call.mediaMode === "voice_relay";
   const isActiveVoiceCall = call.status === "active" && isVoiceRelayCall;
 
   return (

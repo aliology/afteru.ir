@@ -9,7 +9,7 @@ export function RecentIncomingCallOverlay({
     return null;
   }
 
-  const peerLabel = controller.incomingCall.peer_name || controller.incomingCall.peer_email || "مخاطب";
+  const peerLabel = controller.incomingCall.peerName || controller.incomingCall.peerEmail || "مخاطب";
 
   return (
     <div className="chat-call-overlay">

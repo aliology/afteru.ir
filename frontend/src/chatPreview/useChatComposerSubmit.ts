@@ -7,7 +7,7 @@ import type {
 } from "react";
 import type {
   ChatMessage,
-  PhpChatMessageRow
+  MigrationChatMessageRow
 } from "@afteru/shared";
 import {
   attachmentKind,
@@ -21,8 +21,10 @@ import type {
   MigrationRuntimeConfig,
   ReplyTargetMessage
 } from "../migrationTypes";
-import { setPreviewCryptoStatus } from "../preview/chatCrypto";
-import { applyEncryptedMessagePayload } from "../preview/chatEncryption";
+import {
+  applyEncryptedMessagePayload,
+  setPreviewCryptoStatus
+} from "../preview/chatCrypto";
 import type { ChatComposerSubmitController } from "./chatComposerTypes";
 import {
   editOwnChatMessage,
@@ -75,7 +77,7 @@ export function useChatComposerSubmit({
   const [isOptimizingImage, setIsOptimizingImage] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
 
-  async function appendSentRow(row: PhpChatMessageRow) {
+  async function appendSentRow(row: MigrationChatMessageRow) {
     const [nextMessage] = await decryptChatRows([row], config.myEmail);
     shouldScrollToBottomRef.current = true;
     setMessages((currentMessages) => {

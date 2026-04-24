@@ -6,9 +6,9 @@ import type {
   MutableRefObject,
   SetStateAction
 } from "react";
-import type { PhpChatMessageRow } from "@afteru/shared";
+import type { MigrationChatMessageRow } from "@afteru/shared";
 
-export type ChatComposerAppendSentRow = (row: PhpChatMessageRow) => Promise<void>;
+export type ChatComposerAppendSentRow = (row: MigrationChatMessageRow) => Promise<void>;
 
 export interface ChatComposerUiController {
   attachmentInputRef: MutableRefObject<HTMLInputElement | null>;

@@ -1,6 +1,6 @@
 import type {
-  NormalizedPhpChatFetchPayload,
-  PhpChatMessageRow
+  MigrationChatFetchResponse,
+  MigrationChatMessageRow
 } from "@afteru/shared";
 import { buildChatTransportContext } from "../lib/migrationTransportContext";
 import {
@@ -20,7 +20,7 @@ export function fetchChatMessagesPage(
   lastCursorTime: number,
   beforeCursorTime = 0,
   limit = 0
-): Promise<NormalizedPhpChatFetchPayload> {
+): Promise<MigrationChatFetchResponse> {
   const transport = buildChatTransportContext(config);
 
   return resolveMigrationChatApi(transport).fetchChatMessages(
@@ -42,7 +42,7 @@ export function editOwnChatMessage(
 export function sendChatMessage(
   config: MigrationTransportContext,
   init?: RequestInit
-): Promise<PhpChatMessageRow> {
+): Promise<MigrationChatMessageRow> {
   return resolveMigrationChatApi(config).sendMessage(buildChatSendUrl(config), init);
 }
 
@@ -51,7 +51,7 @@ export function sendChatMessageWithUploadProgress(
   body: FormData,
   timeoutMs: number,
   onProgress?: (progressValue: number) => void
-): Promise<PhpChatMessageRow> {
+): Promise<MigrationChatMessageRow> {
   return resolveMigrationChatApi(config).sendMessageWithUploadProgress(
     buildChatSendUrl(config),
     body,

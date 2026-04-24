@@ -1,4 +1,4 @@
-import type { ChatMessage, PhpCurrentCall, RecentThreadItem } from "@afteru/shared";
+import type { ChatMessage, MigrationCurrentCall, RecentThreadItem } from "@afteru/shared";
 import type {
   MigrationAvatarEntry,
   MigrationRuntimeConfig,
@@ -161,15 +161,15 @@ export function formatVoiceDuration(durationMs: number) {
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
-function callMediaModeLabel(call: PhpCurrentCall | null) {
+function callMediaModeLabel(call: MigrationCurrentCall | null) {
   if (!call) {
     return "";
   }
 
-  return call.media_mode === "voice_relay" ? "صوتی" : "تصویری";
+  return call.mediaMode === "voice_relay" ? "صوتی" : "تصویری";
 }
 
-export function currentCallStatusText(call: PhpCurrentCall | null, myEmail: string) {
+export function currentCallStatusText(call: MigrationCurrentCall | null, myEmail: string) {
   if (!call) {
     return "";
   }
@@ -189,22 +189,22 @@ export function currentCallStatusText(call: PhpCurrentCall | null, myEmail: stri
     return `تماس ${mediaLabel} رد شد.`;
   }
 
-  if (call.end_reason === "missed") {
+  if (call.endReason === "missed") {
     return `تماس ${mediaLabel} از دست رفت.`;
   }
 
   return `تماس ${mediaLabel} پایان یافت.`;
 }
 
-export function currentCallActionLabel(call: PhpCurrentCall | null, myEmail: string) {
+export function currentCallActionLabel(call: MigrationCurrentCall | null, myEmail: string) {
   if (!call) {
     return "";
   }
 
   const isIncoming = call.recipient.trim().toLowerCase() === myEmail.trim().toLowerCase();
   if (call.status === "ringing") {
-    if (call.media_mode !== "voice_relay") {
-      if (call.media_mode === "video_relay") {
+    if (call.mediaMode !== "voice_relay") {
+      if (call.mediaMode === "video_relay") {
         return isIncoming ? "با پاسخ دادن، دوربین و میکروفون در حالت رله فعال می‌شود." : "در انتظار پاسخ طرف مقابل برای تماس تصویری رله.";
       }
       return "سیگنال تماس تصویری اینجا دیده می‌شود، اما تماس مستقیم WebRTC هنوز در صفحه PHP است.";
@@ -212,11 +212,11 @@ export function currentCallActionLabel(call: PhpCurrentCall | null, myEmail: str
     return isIncoming ? "با پاسخ دادن به رله صوتی زنده PHP متصل می‌شوید." : "در انتظار پاسخ طرف مقابل.";
   }
 
-  if (call.status === "active" && call.media_mode === "voice_relay") {
+  if (call.status === "active" && call.mediaMode === "voice_relay") {
     return "حالت صحبت، صدا را در قطعه‌های کوتاه ضبط می‌کند و از مسیر تماس PHP ارسال می‌کند.";
   }
 
-  if (call.status === "active" && call.media_mode === "video_relay") {
+  if (call.status === "active" && call.mediaMode === "video_relay") {
     return "دوربین و میکروفون به‌صورت قطعه‌های کوتاه از مسیر تماس تصویری PHP ارسال می‌شوند.";
   }
 

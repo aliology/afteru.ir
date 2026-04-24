@@ -1,4 +1,5 @@
 import type {
+  MigrationChatMessageRow,
   ChatPublicKeyJwk,
   CurrentUserCryptoState,
   ThreadType
@@ -138,6 +139,18 @@ export interface MigrationServiceWorkerPollConfig {
   pushPollUrl: string;
 }
 
+export interface MigrationPreviewChatCryptoRuntime {
+  cryptoUnavailableMessage: () => string;
+  decryptMessage: (row: MigrationChatMessageRow) => Promise<string>;
+  ensureCurrentUserReady: () => Promise<void>;
+  encryptMessageFor: (otherEmail: string, otherPublicJwk: ChatPublicKeyJwk, plaintext: string) => Promise<unknown>;
+  encryptMessageForMany: (publicKeyMap: Record<string, ChatPublicKeyJwk>, plaintext: string) => Promise<unknown>;
+  hasAllPeerPublicKeys: (publicKeyMap: Record<string, ChatPublicKeyJwk | null | undefined>) => boolean;
+  hasPeerPublicKey: (publicKey: ChatPublicKeyJwk | null | undefined) => boolean;
+  setStatus: (message: string, isError?: boolean) => void;
+  supportsRequiredCrypto: () => boolean;
+}
+
 declare global {
   interface Window {
     AfteruAndroid?: {
@@ -150,21 +163,7 @@ declare global {
     };
     AfteruMigrationConfig?: Partial<MigrationPageConfig & MigrationRuntimeConfig>;
     AfteruMigrationRuntime?: MigrationBrowserRuntime;
-    API_URL?: string;
-    CSRF_TOKEN?: string;
-    ChatCrypto?: {
-      cryptoUnavailableMessage: () => string;
-      decryptMessage: (row: unknown) => Promise<string>;
-      ensureCurrentUserReady: () => Promise<void>;
-      encryptMessageFor: (otherEmail: string, otherPublicJwk: ChatPublicKeyJwk, plaintext: string) => Promise<unknown>;
-      encryptMessageForMany: (publicKeyMap: Record<string, ChatPublicKeyJwk>, plaintext: string) => Promise<unknown>;
-      hasAllPeerPublicKeys: (publicKeyMap: Record<string, ChatPublicKeyJwk | null | undefined>) => boolean;
-      hasPeerPublicKey: (publicKey: ChatPublicKeyJwk | null | undefined) => boolean;
-      setStatus: (message: string, isError?: boolean) => void;
-      supportsRequiredCrypto: () => boolean;
-    };
-    CURRENT_USER_CRYPTO?: CurrentUserCryptoState | null;
-    MY_EMAIL?: string;
+    ChatCrypto?: MigrationPreviewChatCryptoRuntime;
     SiteNotifications?: {
       ensurePushSubscription?: (
         config: MigrationNotificationTransportContext

@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
-import type { PhpCurrentCall } from "@afteru/shared";
+import type { MigrationCurrentCall } from "@afteru/shared";
 import {
   callSupportsRequiredFeatures,
   mapCallErrorMessage,
@@ -13,7 +13,7 @@ import { submitCallAction } from "./callDataService";
 
 interface UseCallRelayActionsParams {
   config: MigrationRuntimeConfig;
-  currentCall: PhpCurrentCall | null;
+  currentCall: MigrationCurrentCall | null;
   isAnsweringCall: boolean;
   isEndingCall: boolean;
   isStartingVideoCall: boolean;
@@ -21,7 +21,7 @@ interface UseCallRelayActionsParams {
   resetCallPeerState: () => void;
   ensureCallLocalVideoStream: () => Promise<MediaStream>;
   setCallLiveStatus: Dispatch<SetStateAction<string>>;
-  setCurrentCall: Dispatch<SetStateAction<PhpCurrentCall | null>>;
+  setCurrentCall: Dispatch<SetStateAction<MigrationCurrentCall | null>>;
   setIsAnsweringCall: Dispatch<SetStateAction<boolean>>;
   setIsEndingCall: Dispatch<SetStateAction<boolean>>;
   setIsStartingVideoCall: Dispatch<SetStateAction<boolean>>;
@@ -143,7 +143,7 @@ export function useCallRelayActions({
       !currentCall ||
       currentCall.status !== "ringing" ||
       currentCall.recipient.trim().toLowerCase() !== config.myEmail.trim().toLowerCase() ||
-      currentCall.media_mode !== "voice_relay" ||
+      currentCall.mediaMode !== "voice_relay" ||
       isAnsweringCall ||
       isStartingVoiceCall ||
       isStartingVideoCall
@@ -166,7 +166,7 @@ export function useCallRelayActions({
       body.set("action", "call_answer");
       body.set("csrf_token", config.csrfToken);
       body.set("cid", config.cid);
-      body.set("session_id", currentCall.session_id);
+      body.set("session_id", currentCall.sessionId);
       body.set("answer", JSON.stringify({
         type: "answer",
         sdp: "relay-call"
@@ -191,7 +191,7 @@ export function useCallRelayActions({
       !currentCall ||
       currentCall.status !== "ringing" ||
       currentCall.recipient.trim().toLowerCase() !== config.myEmail.trim().toLowerCase() ||
-      currentCall.media_mode !== "video_relay" ||
+      currentCall.mediaMode !== "video_relay" ||
       isAnsweringCall ||
       isStartingVoiceCall ||
       isStartingVideoCall
@@ -214,7 +214,7 @@ export function useCallRelayActions({
       body.set("action", "call_answer");
       body.set("csrf_token", config.csrfToken);
       body.set("cid", config.cid);
-      body.set("session_id", currentCall.session_id);
+      body.set("session_id", currentCall.sessionId);
       body.set("answer", JSON.stringify({
         type: "answer",
         sdp: "relay-video"
@@ -243,7 +243,7 @@ export function useCallRelayActions({
       body.set("action", nextAction);
       body.set("csrf_token", config.csrfToken);
       body.set("cid", config.cid);
-      body.set("session_id", currentCall.session_id);
+      body.set("session_id", currentCall.sessionId);
 
       setCurrentCall(await submitCallAction(
         config,

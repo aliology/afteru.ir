@@ -1,4 +1,4 @@
-import type { PhpCurrentCall } from "@afteru/shared";
+import type { MigrationCurrentCall } from "@afteru/shared";
 import { useChatThreadActions } from "./useChatThreadActions";
 import { useChatThreadChrome } from "./useChatThreadChrome";
 import { useChatThreadFeed } from "./useChatThreadFeed";
@@ -12,7 +12,7 @@ interface UseChatThreadParams {
   config: MigrationRuntimeConfig;
   focusComposer: () => void;
   setComposerText: (value: string) => void;
-  setCurrentCall: (call: PhpCurrentCall | null) => void;
+  setCurrentCall: (call: MigrationCurrentCall | null) => void;
 }
 
 export function useChatThread({

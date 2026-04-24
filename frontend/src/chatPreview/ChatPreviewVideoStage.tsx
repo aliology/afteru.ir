@@ -1,4 +1,4 @@
-import type { PhpCurrentCall } from "@afteru/shared";
+import type { MigrationCurrentCall } from "@afteru/shared";
 import {
   currentCallActionLabel,
   currentCallStatusText
@@ -21,7 +21,7 @@ export function ChatPreviewVideoStage({
   onRemoteError,
   onRemotePlaying
 }: {
-  call: PhpCurrentCall | null;
+  call: MigrationCurrentCall | null;
   threadTitle: string;
   myEmail: string;
   callLiveStatus: string;
@@ -37,7 +37,7 @@ export function ChatPreviewVideoStage({
   onRemoteError: () => void;
   onRemotePlaying: () => void;
 }) {
-  if (!call || call.media_mode !== "video_relay") {
+  if (!call || call.mediaMode !== "video_relay") {
     return null;
   }
 
@@ -47,7 +47,7 @@ export function ChatPreviewVideoStage({
   } else if (call.status === "declined") {
     remotePlaceholder = "تماس تصویری رد شد.";
   } else if (call.status === "ended") {
-    remotePlaceholder = call.end_reason === "missed" ? "تماس تصویری از دست رفت." : "تماس تصویری پایان یافت.";
+    remotePlaceholder = call.endReason === "missed" ? "تماس تصویری از دست رفت." : "تماس تصویری پایان یافت.";
   }
 
   const isIncoming = call.recipient.trim().toLowerCase() === myEmail.trim().toLowerCase();

@@ -1,4 +1,4 @@
-import type { PhpCurrentCall } from "@afteru/shared";
+import type { MigrationCurrentCall } from "@afteru/shared";
 import type { MigrationRuntimeConfig } from "../migrationTypes";
 
 export function ChatPreviewTopBar({
@@ -16,7 +16,7 @@ export function ChatPreviewTopBar({
   onOpenLegacyChat
 }: {
   config: MigrationRuntimeConfig;
-  currentCall: PhpCurrentCall | null;
+  currentCall: MigrationCurrentCall | null;
   isCallActionBusy: boolean;
   isChatActionsOpen: boolean;
   isCallLauncherOpen: boolean;

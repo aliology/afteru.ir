@@ -4,9 +4,12 @@ import type {
   MigrationCallMediaChunksResponse,
   MigrationChatBootstrapResponse,
   MigrationChatFetchResponse,
+  MigrationChatMessageRow,
   MigrationChatMessageMutationResponse,
   MigrationHomeChatLinkResponse,
   MigrationHomeRedirectResponse,
+  MigrationIncomingCallPollResponse,
+  MigrationMessageNotificationsResponse,
   MigrationOkResponse,
   MigrationRecentHomeCreateGroupBody,
   MigrationRecentHomeLogoutBody,
@@ -14,11 +17,7 @@ import type {
   MigrationRecentBootstrapResponse,
   MigrationRecentReadStateResponse,
   MigrationRecentThreadsResponse,
-  MigrationVoicePlayedResponse,
-  PhpCurrentCall,
-  PhpIncomingCallPollResponse,
-  PhpMessageNotificationsResponse,
-  PhpChatMessageRow
+  MigrationVoicePlayedResponse
 } from "@afteru/shared";
 import type {
   MigrationBootstrapApi,
@@ -26,12 +25,6 @@ import type {
   MigrationCallApi,
   MigrationRecentApi
 } from "./migrationGateway";
-import { normalizePhpMessageNotificationsResponse } from "@afteru/shared";
-import {
-  normalizePhpChatMessageRow,
-  normalizePhpCurrentCall,
-  normalizePhpIncomingCallPollResponse
-} from "@afteru/shared";
 import { sendPhpChatMessageWithUploadProgress } from "./phpApiClient";
 
 function urlSearchParamsToRecord(body: URLSearchParams) {
@@ -136,20 +129,16 @@ export function createApiRecentApi(): MigrationRecentApi {
       return payload.chatUrl;
     },
     async fetchIncomingCallPoll(url) {
-      return normalizePhpIncomingCallPollResponse(
-        await fetchApiJson<PhpIncomingCallPollResponse>(url, {
-          cache: "no-store",
-          credentials: "include"
-        })
-      );
+      return fetchApiJson<MigrationIncomingCallPollResponse>(url, {
+        cache: "no-store",
+        credentials: "include"
+      });
     },
     async fetchMessageNotifications(url) {
-      return normalizePhpMessageNotificationsResponse(
-        await fetchApiJson<PhpMessageNotificationsResponse>(url, {
-          cache: "no-store",
-          credentials: "include"
-        })
-      );
+      return fetchApiJson<MigrationMessageNotificationsResponse>(url, {
+        cache: "no-store",
+        credentials: "include"
+      });
     },
     async fetchReadState(url) {
       return fetchApiJson<MigrationRecentReadStateResponse>(url, {
@@ -219,17 +208,15 @@ export function createApiChatApi(): MigrationChatApi {
       const deleteAfter = Number(payload.deleteAfter || 0);
       return Number.isFinite(deleteAfter) ? Math.max(0, deleteAfter) : 0;
     },
-    async sendMessage(url, init) {
+    async sendMessage(url, init): Promise<MigrationChatMessageRow> {
       if (!(init?.body instanceof FormData)) {
         throw new Error("Chat send requires FormData.");
       }
 
-      const payload = await postApiJson<MigrationChatMessageMutationResponse>(
+      return (await postApiJson<MigrationChatMessageMutationResponse>(
         url,
         formDataToRecord(init.body)
-      );
-
-      return normalizePhpChatMessageRow(payload.message);
+      )).message;
     },
     async sendMessageWithUploadProgress(url, body, timeoutMs, onProgress) {
       return sendPhpChatMessageWithUploadProgress(
@@ -239,10 +226,8 @@ export function createApiChatApi(): MigrationChatApi {
         onProgress
       );
     },
-    async setMessageReaction(url, body) {
-      const payload = await postApiJson<MigrationChatMessageMutationResponse>(url, urlSearchParamsToRecord(body));
-
-      return normalizePhpChatMessageRow(payload.message);
+    async setMessageReaction(url, body): Promise<MigrationChatMessageRow> {
+      return (await postApiJson<MigrationChatMessageMutationResponse>(url, urlSearchParamsToRecord(body))).message;
     }
   };
 }
@@ -265,19 +250,15 @@ export function createApiCallApi(): MigrationCallApi {
       const hasBinaryValue = Array.from(body.values()).some((value) => typeof value !== "string");
 
       if (hasBinaryValue) {
-        const payload = await fetchApiJson<MigrationCallActionResponse>(url, {
+        return (await fetchApiJson<MigrationCallActionResponse>(url, {
           method: "POST",
           body,
           cache: "no-store",
           credentials: "include"
-        });
-
-        return normalizePhpCurrentCall(payload.call);
+        })).call;
       }
 
-      const payload = await postApiJson<MigrationCallActionResponse>(url, formDataToRecord(body));
-
-      return normalizePhpCurrentCall(payload.call);
+      return (await postApiJson<MigrationCallActionResponse>(url, formDataToRecord(body))).call;
     }
   };
 }

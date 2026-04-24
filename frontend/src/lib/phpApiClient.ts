@@ -1,9 +1,14 @@
 import {
+  mapNormalizedPhpChatFetchPayloadToMigrationChatFetchResponse,
+  mapNormalizedPhpReadStateResponseToMigrationRecentReadStateResponse,
+  mapPhpChatMessageRowToMigrationChatMessageRow,
+  mapPhpCurrentCallToMigrationCurrentCall,
+  mapPhpIncomingCallPollToMigrationIncomingCallPollResponse,
+  mapPhpMessageNotificationsToMigrationMessageNotificationsResponse,
   mapPhpChatPreviewBootstrapToMigrationChatBootstrapResponse,
   mapPhpRecentPreviewBootstrapToMigrationRecentBootstrapResponse,
   normalizePhpCallMediaChunksResponse,
   normalizePhpChatMessageRow,
-  mapPhpNotificationThreadToRecentThreadItem,
   normalizePhpChatPreviewBootstrapResponse,
   normalizePhpChatFetchPayload,
   normalizePhpCurrentCall,
@@ -13,16 +18,15 @@ import {
   normalizePhpReadStateResponse
 } from "@afteru/shared";
 import type {
+  MigrationCurrentCall,
+  MigrationChatFetchResponse,
+  MigrationChatMessageRow,
   MigrationCallMediaChunk,
   MigrationChatBootstrapResponse,
+  MigrationIncomingCallPollResponse,
+  MigrationMessageNotificationsResponse,
   MigrationRecentBootstrapResponse,
-  PhpChatSendResponse,
-  NormalizedPhpChatFetchPayload,
-  NormalizedPhpReadStateResponse,
-  PhpChatMessageRow,
-  PhpIncomingCallPollResponse,
-  PhpMessageNotificationsResponse,
-  PhpCurrentCall,
+  MigrationRecentReadStateResponse,
   RecentThreadItem
 } from "@afteru/shared";
 
@@ -119,20 +123,28 @@ async function fetchHomeAction(url: string, body: URLSearchParams, fallbackMessa
   return payload as unknown as PhpHomeActionResponse;
 }
 
-export async function fetchPhpChatMessages(url: string, init?: RequestInit): Promise<NormalizedPhpChatFetchPayload> {
-  return normalizePhpChatFetchPayload(await fetchJson(url, init));
+export async function fetchPhpChatMessages(url: string, init?: RequestInit): Promise<MigrationChatFetchResponse> {
+  return mapNormalizedPhpChatFetchPayloadToMigrationChatFetchResponse(
+    normalizePhpChatFetchPayload(await fetchJson(url, init))
+  );
 }
 
-export async function fetchPhpReadState(url: string, init?: RequestInit): Promise<NormalizedPhpReadStateResponse> {
-  return normalizePhpReadStateResponse(await fetchJson(url, init));
+export async function fetchPhpReadState(url: string, init?: RequestInit): Promise<MigrationRecentReadStateResponse> {
+  return mapNormalizedPhpReadStateResponseToMigrationRecentReadStateResponse(
+    normalizePhpReadStateResponse(await fetchJson(url, init))
+  );
 }
 
-export async function fetchPhpIncomingCallPoll(url: string, init?: RequestInit): Promise<PhpIncomingCallPollResponse> {
-  return normalizePhpIncomingCallPollResponse(await fetchJson(url, init));
+export async function fetchPhpIncomingCallPoll(url: string, init?: RequestInit): Promise<MigrationIncomingCallPollResponse> {
+  return mapPhpIncomingCallPollToMigrationIncomingCallPollResponse(
+    normalizePhpIncomingCallPollResponse(await fetchJson(url, init))
+  );
 }
 
-export async function fetchPhpMessageNotifications(url: string, init?: RequestInit): Promise<PhpMessageNotificationsResponse> {
-  return normalizePhpMessageNotificationsResponse(await fetchJson(url, init));
+export async function fetchPhpMessageNotifications(url: string, init?: RequestInit): Promise<MigrationMessageNotificationsResponse> {
+  return mapPhpMessageNotificationsToMigrationMessageNotificationsResponse(
+    normalizePhpMessageNotificationsResponse(await fetchJson(url, init))
+  );
 }
 
 export async function fetchPhpRecentThreads(url: string, init?: RequestInit): Promise<{
@@ -146,8 +158,6 @@ export async function fetchPhpRecentThreads(url: string, init?: RequestInit): Pr
     unchanged: payload.unchanged,
     version: payload.version,
     threads: payload.threads
-      .map(mapPhpNotificationThreadToRecentThreadItem)
-      .filter((thread): thread is RecentThreadItem => thread !== null)
   };
 }
 
@@ -196,13 +206,15 @@ export async function logoutPhpHome(url: string, body: URLSearchParams): Promise
   return payload.redirect_url;
 }
 
-export async function sendPhpChatMessage(url: string, init?: RequestInit): Promise<PhpChatMessageRow> {
+export async function sendPhpChatMessage(url: string, init?: RequestInit): Promise<MigrationChatMessageRow> {
   const payload = await fetchJson(url, init);
   if (!payload || typeof payload !== "object" || !("ok" in payload) || !("message" in payload)) {
     throw new Error("The PHP send endpoint returned an invalid JSON response.");
   }
 
-  return normalizePhpChatMessageRow((payload as PhpChatSendResponse).message);
+  return mapPhpChatMessageRowToMigrationChatMessageRow(
+    normalizePhpChatMessageRow((payload as { message?: unknown }).message)
+  );
 }
 
 export async function sendPhpChatMessageWithUploadProgress(
@@ -210,7 +222,7 @@ export async function sendPhpChatMessageWithUploadProgress(
   body: FormData,
   timeoutMs: number,
   onProgress?: (progressValue: number) => void
-): Promise<PhpChatMessageRow> {
+): Promise<MigrationChatMessageRow> {
   const response = await new Promise<UploadProgressResponse>((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open("POST", url, true);
@@ -264,13 +276,15 @@ export async function sendPhpChatMessageWithUploadProgress(
     throw new Error("The PHP send endpoint returned an invalid JSON response.");
   }
 
-  return normalizePhpChatMessageRow((payload as PhpChatSendResponse).message);
+  return mapPhpChatMessageRowToMigrationChatMessageRow(
+    normalizePhpChatMessageRow((payload as { message?: unknown }).message)
+  );
 }
 
 export async function setPhpMessageReaction(
   url: string,
   body: URLSearchParams
-): Promise<PhpChatMessageRow> {
+): Promise<MigrationChatMessageRow> {
   const payload = await fetchJson(url, {
     method: "POST",
     body,
@@ -281,7 +295,9 @@ export async function setPhpMessageReaction(
     throw new Error("The PHP reaction endpoint returned an invalid JSON response.");
   }
 
-  return normalizePhpChatMessageRow((payload as PhpChatSendResponse).message);
+  return mapPhpChatMessageRowToMigrationChatMessageRow(
+    normalizePhpChatMessageRow((payload as { message?: unknown }).message)
+  );
 }
 
 export async function editPhpOwnMessage(url: string, body: URLSearchParams): Promise<void> {
@@ -327,7 +343,7 @@ export async function markPhpVoicePlayed(url: string, body: URLSearchParams): Pr
   return Number.isFinite(deleteAfter) ? Math.max(0, deleteAfter) : 0;
 }
 
-export async function submitPhpCallAction(url: string, body: FormData, fallbackMessage: string): Promise<PhpCurrentCall | null> {
+export async function submitPhpCallAction(url: string, body: FormData, fallbackMessage: string): Promise<MigrationCurrentCall | null> {
   const response = await fetch(url, {
     method: "POST",
     body,
@@ -349,7 +365,7 @@ export async function submitPhpCallAction(url: string, body: FormData, fallbackM
     throw parseCallApiError(responseText, fallbackMessage);
   }
 
-  return normalizePhpCurrentCall(payload.call);
+  return mapPhpCurrentCallToMigrationCurrentCall(normalizePhpCurrentCall(payload.call));
 }
 
 export async function fetchPhpCallAudioChunks(url: string, init?: RequestInit): Promise<MigrationCallMediaChunk[]> {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { PhpIncomingCallSummary } from "@afteru/shared";
+import type { MigrationIncomingCallSummary } from "@afteru/shared";
 import { submitCallAction } from "../chatPreview/callDataService";
 import { setPreviewCryptoStatus } from "../preview/chatCrypto";
 import { fetchRecentIncomingCallPoll } from "./recentDataService";
@@ -10,7 +10,7 @@ const INCOMING_CALL_POLL_MS = 2500;
 const INCOMING_CALL_RETRY_MS = 4500;
 
 export function useRecentIncomingCall(config: MigrationRuntimeConfig): RecentIncomingCallController {
-  const [incomingCall, setIncomingCall] = useState<PhpIncomingCallSummary | null>(null);
+  const [incomingCall, setIncomingCall] = useState<MigrationIncomingCallSummary | null>(null);
   const [isDeclining, setIsDeclining] = useState(false);
   const versionRef = useRef(0);
 
@@ -63,7 +63,7 @@ export function useRecentIncomingCall(config: MigrationRuntimeConfig): RecentInc
       body.set("action", "call_decline");
       body.set("csrf_token", config.csrfToken);
       body.set("cid", incomingCall.cid);
-      body.set("session_id", incomingCall.session_id);
+      body.set("session_id", incomingCall.sessionId);
       await submitCallAction(config, body, "رد تماس انجام نشد.");
       setIncomingCall(null);
     } catch (error) {
@@ -74,11 +74,11 @@ export function useRecentIncomingCall(config: MigrationRuntimeConfig): RecentInc
   }
 
   function handleAnswer() {
-    if (!incomingCall || incomingCall.chat_url.trim() === "") {
+    if (!incomingCall || incomingCall.chatUrl.trim() === "") {
       return;
     }
 
-    window.location.assign(incomingCall.chat_url);
+    window.location.assign(incomingCall.chatUrl);
   }
 
   return {

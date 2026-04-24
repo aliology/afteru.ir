@@ -1,4 +1,12 @@
 import type {
+  MigrationChatFetchResponse,
+  MigrationChatMessageRow,
+  MigrationIncomingCallPollResponse,
+  MigrationIncomingCallSummary,
+  MigrationMessageNotificationsResponse,
+  MigrationCurrentCall,
+  MigrationRecentReadStateResponse,
+  MigrationRtcDescription,
   MigrationCallMediaChunk,
   MigrationCallMediaChunksResponse,
   MigrationChatBootstrapResponse,
@@ -236,6 +244,19 @@ export function normalizePhpRtcDescription(value: unknown): PhpRtcDescription | 
   };
 }
 
+export function mapPhpRtcDescriptionToMigrationRtcDescription(
+  value: PhpRtcDescription | null
+): MigrationRtcDescription | null {
+  if (!value) {
+    return null;
+  }
+
+  return {
+    type: value.type,
+    sdp: value.sdp
+  };
+}
+
 export function normalizePhpCurrentCall(value: unknown): PhpCurrentCall | null {
   if (!isRecord(value)) {
     return null;
@@ -261,6 +282,28 @@ export function normalizePhpCurrentCall(value: unknown): PhpCurrentCall | null {
     ended_at: normalizeNumber(value.ended_at),
     ended_by: normalizeString(value.ended_by),
     end_reason: normalizeString(value.end_reason)
+  };
+}
+
+export function mapPhpCurrentCallToMigrationCurrentCall(value: PhpCurrentCall | null): MigrationCurrentCall | null {
+  if (!value) {
+    return null;
+  }
+
+  return {
+    sessionId: value.session_id,
+    initiator: value.initiator,
+    recipient: value.recipient,
+    status: value.status,
+    mediaMode: value.media_mode,
+    offer: mapPhpRtcDescriptionToMigrationRtcDescription(value.offer),
+    answer: mapPhpRtcDescriptionToMigrationRtcDescription(value.answer),
+    createdAt: value.created_at,
+    updatedAt: value.updated_at,
+    answeredAt: value.answered_at,
+    endedAt: value.ended_at,
+    endedBy: value.ended_by,
+    endReason: value.end_reason
   };
 }
 
@@ -338,6 +381,57 @@ export function normalizePhpChatMessageRow(value: unknown): PhpChatMessageRow {
   };
 }
 
+export function mapPhpChatMessageRowToMigrationChatMessageRow(row: PhpChatMessageRow): MigrationChatMessageRow {
+  return {
+    id: row.id,
+    from: row.from,
+    time: row.time,
+    cursorTime: row.cursor_time,
+    version: row.version,
+    text: row.text,
+    ciphertext: row.ciphertext,
+    iv: row.iv,
+    keys: row.keys,
+    canDelete: row.can_delete,
+    canEdit: row.can_edit,
+    seenByPeer: row.seen_by_peer,
+    replyToId: row.reply_to_id,
+    reactions: row.reactions,
+    ownReaction: row.own_reaction,
+    imageUrl: row.image_url,
+    imageDownloadUrl: row.image_download_url,
+    imageDownloadName: row.image_download_name,
+    imageExpiresAt: row.image_expires_at,
+    imageMime: row.image_mime,
+    imageExpired: row.image_expired,
+    videoUrl: row.video_url,
+    videoDownloadUrl: row.video_download_url,
+    videoDownloadName: row.video_download_name,
+    videoExpiresAt: row.video_expires_at,
+    videoMime: row.video_mime,
+    videoExpired: row.video_expired,
+    voiceUrl: row.voice_url,
+    voiceMime: row.voice_mime,
+    voiceDurationMs: row.voice_duration_ms,
+    voiceDeleteAfter: row.voice_delete_after,
+    voiceNeedsRecipientPlayAck: row.voice_needs_recipient_play_ack,
+    voiceExpired: row.voice_expired,
+    pdfUrl: row.pdf_url,
+    pdfDownloadUrl: row.pdf_download_url,
+    pdfDownloadName: row.pdf_download_name,
+    pdfExpiresAt: row.pdf_expires_at,
+    pdfSize: row.pdf_size,
+    pdfExpired: row.pdf_expired,
+    audioUrl: row.audio_url,
+    audioDownloadUrl: row.audio_download_url,
+    audioDownloadName: row.audio_download_name,
+    audioExpiresAt: row.audio_expires_at,
+    audioSize: row.audio_size,
+    audioMime: row.audio_mime,
+    audioExpired: row.audio_expired
+  };
+}
+
 export function normalizePhpChatFetchPayload(payload: unknown): NormalizedPhpChatFetchPayload {
   if (Array.isArray(payload)) {
     return {
@@ -380,6 +474,28 @@ export function normalizePhpReadStateResponse(payload: unknown): NormalizedPhpRe
   return {
     peerLastRead: Math.max(0, normalizeNumber(payload.peer_last_read)),
     currentCall: normalizePhpCurrentCall(payload.current_call)
+  };
+}
+
+export function mapNormalizedPhpReadStateResponseToMigrationRecentReadStateResponse(
+  payload: NormalizedPhpReadStateResponse
+): MigrationRecentReadStateResponse {
+  return {
+    peerLastRead: payload.peerLastRead,
+    currentCall: mapPhpCurrentCallToMigrationCurrentCall(payload.currentCall)
+  };
+}
+
+export function mapNormalizedPhpChatFetchPayloadToMigrationChatFetchResponse(
+  payload: NormalizedPhpChatFetchPayload
+): MigrationChatFetchResponse {
+  return {
+    messages: payload.messages.map(mapPhpChatMessageRowToMigrationChatMessageRow),
+    hasOlder: payload.hasOlder,
+    peerLastRead: payload.peerLastRead,
+    currentCall: payload.currentCall === undefined
+      ? undefined
+      : mapPhpCurrentCallToMigrationCurrentCall(payload.currentCall)
   };
 }
 
@@ -631,6 +747,34 @@ function normalizePhpIncomingCallSummary(value: unknown): PhpIncomingCallSummary
   };
 }
 
+export function mapPhpIncomingCallSummaryToMigrationIncomingCallSummary(
+  value: PhpIncomingCallSummary | null
+): MigrationIncomingCallSummary | null {
+  if (!value) {
+    return null;
+  }
+
+  return {
+    sessionId: value.session_id,
+    cid: value.cid,
+    chatUrl: value.chat_url,
+    peerEmail: value.peer_email,
+    peerName: value.peer_name,
+    updatedAt: value.updated_at
+  };
+}
+
+export function mapPhpIncomingCallPollToMigrationIncomingCallPollResponse(
+  payload: PhpIncomingCallPollResponse
+): MigrationIncomingCallPollResponse {
+  return {
+    ok: payload.ok,
+    unchanged: payload.unchanged,
+    version: payload.version,
+    call: mapPhpIncomingCallSummaryToMigrationIncomingCallSummary(payload.call)
+  };
+}
+
 export function mapPhpNotificationThreadToRecentThreadItem(thread: PhpMessageNotificationThread): RecentThreadItem | null {
   if (!thread.thread_id || (thread.type !== "direct" && thread.type !== "group")) {
     return null;
@@ -650,6 +794,19 @@ export function mapPhpNotificationThreadToRecentThreadItem(thread: PhpMessageNot
     hasUnseenReaction: thread.has_unseen_reaction,
     notificationSenderLabel: thread.notification_sender_label,
     notificationPreview: thread.notification_preview
+  };
+}
+
+export function mapPhpMessageNotificationsToMigrationMessageNotificationsResponse(
+  payload: PhpMessageNotificationsResponse
+): MigrationMessageNotificationsResponse {
+  return {
+    ok: payload.ok,
+    unchanged: payload.unchanged,
+    version: payload.version,
+    threads: payload.threads
+      .map(mapPhpNotificationThreadToRecentThreadItem)
+      .filter((thread): thread is RecentThreadItem => thread !== null)
   };
 }
 

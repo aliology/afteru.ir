@@ -1,13 +1,14 @@
 import type {
+  MigrationIncomingCallPollResponse,
+  MigrationIncomingCallSummary,
+  MigrationMessageNotificationsResponse,
   MigrationCallMediaChunk,
+  MigrationCurrentCall,
   MigrationChatBootstrapResponse,
+  MigrationChatFetchResponse,
+  MigrationChatMessageRow,
   MigrationRecentBootstrapResponse,
-  NormalizedPhpChatFetchPayload,
-  NormalizedPhpReadStateResponse,
-  PhpChatMessageRow,
-  PhpCurrentCall,
-  PhpIncomingCallPollResponse,
-  PhpMessageNotificationsResponse,
+  MigrationRecentReadStateResponse,
   RecentThreadItem
 } from "@afteru/shared";
 import {
@@ -40,9 +41,9 @@ export interface MigrationBootstrapApi {
 
 export interface MigrationRecentApi {
   createHomeGroup: (url: string, body: URLSearchParams) => Promise<string>;
-  fetchIncomingCallPoll: (url: string, init?: RequestInit) => Promise<PhpIncomingCallPollResponse>;
-  fetchMessageNotifications: (url: string, init?: RequestInit) => Promise<PhpMessageNotificationsResponse>;
-  fetchReadState: (url: string, init?: RequestInit) => Promise<NormalizedPhpReadStateResponse>;
+  fetchIncomingCallPoll: (url: string, init?: RequestInit) => Promise<MigrationIncomingCallPollResponse>;
+  fetchMessageNotifications: (url: string, init?: RequestInit) => Promise<MigrationMessageNotificationsResponse>;
+  fetchReadState: (url: string, init?: RequestInit) => Promise<MigrationRecentReadStateResponse>;
   fetchRecentThreads: (
     url: string,
     init?: RequestInit
@@ -55,22 +56,22 @@ export interface MigrationChatApi {
   clearChatForMe: (url: string, body: URLSearchParams) => Promise<void>;
   deleteMessageForMe: (url: string, body: URLSearchParams) => Promise<void>;
   editOwnMessage: (url: string, body: URLSearchParams) => Promise<void>;
-  fetchChatMessages: (url: string, init?: RequestInit) => Promise<NormalizedPhpChatFetchPayload>;
+  fetchChatMessages: (url: string, init?: RequestInit) => Promise<MigrationChatFetchResponse>;
   markVoicePlayed: (url: string, body: URLSearchParams) => Promise<number>;
-  sendMessage: (url: string, init?: RequestInit) => Promise<PhpChatMessageRow>;
+  sendMessage: (url: string, init?: RequestInit) => Promise<MigrationChatMessageRow>;
   sendMessageWithUploadProgress: (
     url: string,
     body: FormData,
     timeoutMs: number,
     onProgress?: (progressValue: number) => void
-  ) => Promise<PhpChatMessageRow>;
-  setMessageReaction: (url: string, body: URLSearchParams) => Promise<PhpChatMessageRow>;
+  ) => Promise<MigrationChatMessageRow>;
+  setMessageReaction: (url: string, body: URLSearchParams) => Promise<MigrationChatMessageRow>;
 }
 
 export interface MigrationCallApi {
   fetchAudioChunks: (url: string, init?: RequestInit) => Promise<MigrationCallMediaChunk[]>;
   fetchVideoChunks: (url: string, init?: RequestInit) => Promise<MigrationCallMediaChunk[]>;
-  submitAction: (url: string, body: FormData, fallbackMessage: string) => Promise<PhpCurrentCall | null>;
+  submitAction: (url: string, body: FormData, fallbackMessage: string) => Promise<MigrationCurrentCall | null>;
 }
 
 export const migrationBootstrapApi: MigrationBootstrapApi = {

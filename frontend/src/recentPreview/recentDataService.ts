@@ -1,7 +1,7 @@
 import type {
-  NormalizedPhpReadStateResponse,
-  PhpIncomingCallPollResponse,
-  PhpMessageNotificationsResponse
+  MigrationIncomingCallPollResponse,
+  MigrationMessageNotificationsResponse,
+  MigrationRecentReadStateResponse,
 } from "@afteru/shared";
 import { buildRecentTransportContext } from "../lib/migrationTransportContext";
 import { resolveMigrationRecentApi } from "../lib/migrationBackendResolver";
@@ -34,7 +34,7 @@ export async function fetchRecentThreadsPage(
 export async function fetchRecentIncomingCallPoll(
   config: MigrationRecentTransportContext,
   version: number
-): Promise<PhpIncomingCallPollResponse> {
+): Promise<MigrationIncomingCallPollResponse> {
   const transport = buildRecentTransportContext(config);
 
   return resolveMigrationRecentApi(transport).fetchIncomingCallPoll(
@@ -49,7 +49,7 @@ export async function fetchRecentIncomingCallPoll(
 export async function fetchRecentMessageNotifications(
   config: MigrationRecentTransportContext,
   version: number
-): Promise<PhpMessageNotificationsResponse> {
+): Promise<MigrationMessageNotificationsResponse> {
   const transport = buildRecentTransportContext(config);
 
   return resolveMigrationRecentApi(transport).fetchMessageNotifications(
@@ -64,7 +64,7 @@ export async function fetchRecentMessageNotifications(
 export async function fetchRecentReadState(
   config: MigrationRecentTransportContext,
   cid: string
-): Promise<NormalizedPhpReadStateResponse> {
+): Promise<MigrationRecentReadStateResponse> {
   const transport = buildRecentTransportContext(config);
 
   return resolveMigrationRecentApi(transport).fetchReadState(

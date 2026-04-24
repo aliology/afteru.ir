@@ -8,13 +8,11 @@ import type {
 import { loadMigrationRuntimeConfig } from "./migrationBootstrapService";
 
 function applyPreviewGlobals(config: MigrationRuntimeConfig) {
-  const runtime = buildMigrationBrowserRuntime(config);
-
-  window.AfteruMigrationRuntime = runtime;
-  window.API_URL = runtime.absoluteApiUrl;
-  window.CSRF_TOKEN = runtime.csrfToken;
-  window.MY_EMAIL = runtime.myEmail;
-  window.CURRENT_USER_CRYPTO = runtime.currentUserCrypto;
+  window.AfteruMigrationRuntime = buildMigrationBrowserRuntime(config);
+  Reflect.deleteProperty(window, "API_URL");
+  Reflect.deleteProperty(window, "CSRF_TOKEN");
+  Reflect.deleteProperty(window, "MY_EMAIL");
+  Reflect.deleteProperty(window, "CURRENT_USER_CRYPTO");
 }
 
 export function useMigrationBootstrap() {

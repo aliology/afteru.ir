@@ -1,5 +1,6 @@
-import type { ChatMessage, PhpChatMessageRow } from "@afteru/shared";
+import type { ChatMessage, MigrationChatMessageRow } from "@afteru/shared";
 import type { MigrationRuntimeConfig } from "./migrationTypes";
+import { decryptPreviewChatMessage } from "./preview/chatCrypto";
 
 function normalizeString(value: unknown): string {
   return typeof value === "string" ? value : "";
@@ -424,14 +425,14 @@ export function mapCallErrorMessage(errorMessage: string, fallbackMessage: strin
   return errorMessage.trim() !== "" ? errorMessage : fallbackMessage;
 }
 
-export async function decryptChatRows(rows: PhpChatMessageRow[], myEmail: string): Promise<ChatMessage[]> {
+export async function decryptChatRows(rows: MigrationChatMessageRow[], myEmail: string): Promise<ChatMessage[]> {
   return Promise.all(
     rows.map(async (row) => {
       let text = normalizeString(row.text);
 
       if (!text && normalizeString(row.version) && normalizeString(row.ciphertext) && normalizeString(row.iv)) {
         try {
-          text = window.ChatCrypto ? await window.ChatCrypto.decryptMessage(row) : "رمزگشایی پیام در دسترس نیست.";
+          text = await decryptPreviewChatMessage(row);
         } catch {
           text = "پیام رمزگشایی نشد.";
         }
@@ -441,36 +442,36 @@ export async function decryptChatRows(rows: PhpChatMessageRow[], myEmail: string
         id: normalizeString(row.id),
         from: normalizeString(row.from),
         time: normalizeNumber(row.time, 0),
-        cursorTime: normalizeNumber(row.cursor_time ?? row.time, 0),
+        cursorTime: normalizeNumber(row.cursorTime ?? row.time, 0),
         version: normalizeString(row.version) === "server-v1" || normalizeString(row.version) === "e2ee-v1"
           ? (normalizeString(row.version) as ChatMessage["version"])
           : "",
         text,
-        imageUrl: normalizeString(row.image_url),
-        imageDownloadUrl: normalizeString(row.image_download_url),
-        imageDownloadName: normalizeString(row.image_download_name),
-        imageExpired: !!row.image_expired,
-        videoUrl: normalizeString(row.video_url),
-        videoDownloadUrl: normalizeString(row.video_download_url),
-        videoDownloadName: normalizeString(row.video_download_name),
-        videoExpired: !!row.video_expired,
-        voiceUrl: normalizeString(row.voice_url),
-        voiceMime: normalizeString(row.voice_mime),
-        voiceDurationMs: normalizeNumber(row.voice_duration_ms, 0),
-        voiceExpired: !!row.voice_expired,
-        voiceNeedsRecipientPlayAck: !!row.voice_needs_recipient_play_ack,
-        audioUrl: normalizeString(row.audio_url),
-        audioDownloadUrl: normalizeString(row.audio_download_url),
-        audioDownloadName: normalizeString(row.audio_download_name),
-        audioSize: normalizeNumber(row.audio_size, 0),
-        audioMime: normalizeString(row.audio_mime),
-        audioExpired: !!row.audio_expired,
-        pdfUrl: normalizeString(row.pdf_url),
-        pdfDownloadUrl: normalizeString(row.pdf_download_url),
-        pdfDownloadName: normalizeString(row.pdf_download_name),
-        pdfSize: normalizeNumber(row.pdf_size, 0),
-        pdfExpired: !!row.pdf_expired,
-        replyToId: normalizeString(row.reply_to_id),
+        imageUrl: normalizeString(row.imageUrl),
+        imageDownloadUrl: normalizeString(row.imageDownloadUrl),
+        imageDownloadName: normalizeString(row.imageDownloadName),
+        imageExpired: !!row.imageExpired,
+        videoUrl: normalizeString(row.videoUrl),
+        videoDownloadUrl: normalizeString(row.videoDownloadUrl),
+        videoDownloadName: normalizeString(row.videoDownloadName),
+        videoExpired: !!row.videoExpired,
+        voiceUrl: normalizeString(row.voiceUrl),
+        voiceMime: normalizeString(row.voiceMime),
+        voiceDurationMs: normalizeNumber(row.voiceDurationMs, 0),
+        voiceExpired: !!row.voiceExpired,
+        voiceNeedsRecipientPlayAck: !!row.voiceNeedsRecipientPlayAck,
+        audioUrl: normalizeString(row.audioUrl),
+        audioDownloadUrl: normalizeString(row.audioDownloadUrl),
+        audioDownloadName: normalizeString(row.audioDownloadName),
+        audioSize: normalizeNumber(row.audioSize, 0),
+        audioMime: normalizeString(row.audioMime),
+        audioExpired: !!row.audioExpired,
+        pdfUrl: normalizeString(row.pdfUrl),
+        pdfDownloadUrl: normalizeString(row.pdfDownloadUrl),
+        pdfDownloadName: normalizeString(row.pdfDownloadName),
+        pdfSize: normalizeNumber(row.pdfSize, 0),
+        pdfExpired: !!row.pdfExpired,
+        replyToId: normalizeString(row.replyToId),
         reactions: Array.isArray(row.reactions)
           ? row.reactions
               .filter((item) => !!item && typeof item === "object")
@@ -481,10 +482,10 @@ export async function decryptChatRows(rows: PhpChatMessageRow[], myEmail: string
               }))
               .filter((item) => item.emoji !== "")
           : [],
-        ownReaction: normalizeString(row.own_reaction),
-        canDelete: !!row.can_delete,
-        canEdit: !!row.can_edit,
-        seenByPeer: normalizeString(row.from).trim().toLowerCase() === myEmail.trim().toLowerCase() && !!row.seen_by_peer
+        ownReaction: normalizeString(row.ownReaction),
+        canDelete: !!row.canDelete,
+        canEdit: !!row.canEdit,
+        seenByPeer: normalizeString(row.from).trim().toLowerCase() === myEmail.trim().toLowerCase() && !!row.seenByPeer
       };
     })
   );

@@ -1,7 +1,6 @@
 import type { ChatPublicKeyJwk } from "./authTypes";
 import type { RecentThreadItem } from "./chatTypes";
-import type { CurrentUserCryptoState, ThreadType } from "./chatTypes";
-import type { NormalizedPhpChatFetchPayload, PhpChatMessageRow, PhpCurrentCall } from "./phpApiTypes";
+import type { ChatReactionSummaryItem, CurrentUserCryptoState, MessageVersion, ThreadType } from "./chatTypes";
 
 export const migrationApiRoutes = {
   health: "/api/migration/health",
@@ -157,16 +156,109 @@ export interface MigrationHomeRedirectResponse extends MigrationOkResponse {
   redirectUrl: string;
 }
 
+export interface MigrationIncomingCallSummary {
+  sessionId: string;
+  cid: string;
+  chatUrl: string;
+  peerEmail: string;
+  peerName: string;
+  updatedAt: number;
+}
+
+export interface MigrationIncomingCallPollResponse {
+  ok: boolean;
+  unchanged: boolean;
+  version: number;
+  call: MigrationIncomingCallSummary | null;
+}
+
+export interface MigrationChatMessageRow {
+  id: string;
+  from: string;
+  time: number;
+  cursorTime?: number;
+  version?: MessageVersion;
+  text?: string;
+  ciphertext?: string;
+  iv?: string;
+  keys?: Record<string, string>;
+  canDelete?: boolean;
+  canEdit?: boolean;
+  seenByPeer?: boolean;
+  replyToId?: string;
+  reactions?: ChatReactionSummaryItem[];
+  ownReaction?: string;
+  imageUrl?: string;
+  imageDownloadUrl?: string;
+  imageDownloadName?: string;
+  imageExpiresAt?: number;
+  imageMime?: string;
+  imageExpired?: boolean;
+  videoUrl?: string;
+  videoDownloadUrl?: string;
+  videoDownloadName?: string;
+  videoExpiresAt?: number;
+  videoMime?: string;
+  videoExpired?: boolean;
+  voiceUrl?: string;
+  voiceMime?: string;
+  voiceDurationMs?: number;
+  voiceDeleteAfter?: number;
+  voiceNeedsRecipientPlayAck?: boolean;
+  voiceExpired?: boolean;
+  pdfUrl?: string;
+  pdfDownloadUrl?: string;
+  pdfDownloadName?: string;
+  pdfExpiresAt?: number;
+  pdfSize?: number;
+  pdfExpired?: boolean;
+  audioUrl?: string;
+  audioDownloadUrl?: string;
+  audioDownloadName?: string;
+  audioExpiresAt?: number;
+  audioSize?: number;
+  audioMime?: string;
+  audioExpired?: boolean;
+}
+
 export interface MigrationChatMessageMutationResponse extends MigrationOkResponse {
-  message: PhpChatMessageRow;
+  message: MigrationChatMessageRow;
 }
 
 export interface MigrationVoicePlayedResponse extends MigrationOkResponse {
   deleteAfter: number;
 }
 
+export interface MigrationRtcDescription {
+  type: "offer" | "answer";
+  sdp: string;
+}
+
+export interface MigrationCurrentCall {
+  sessionId: string;
+  initiator: string;
+  recipient: string;
+  status: string;
+  mediaMode: string;
+  offer: MigrationRtcDescription | null;
+  answer: MigrationRtcDescription | null;
+  createdAt: number;
+  updatedAt: number;
+  answeredAt: number;
+  endedAt: number;
+  endedBy: string;
+  endReason: string;
+}
+
 export interface MigrationCallActionResponse extends MigrationOkResponse {
-  call: PhpCurrentCall | null;
+  call: MigrationCurrentCall | null;
+}
+
+export interface MigrationMessageNotificationsResponse {
+  ok: boolean;
+  unchanged: boolean;
+  version: number;
+  threads: RecentThreadItem[];
 }
 
 export interface MigrationRecentThreadsResponse {
@@ -178,10 +270,15 @@ export interface MigrationRecentThreadsResponse {
 
 export interface MigrationRecentReadStateResponse {
   peerLastRead: number;
-  currentCall: PhpCurrentCall | null;
+  currentCall: MigrationCurrentCall | null;
 }
 
-export interface MigrationChatFetchResponse extends NormalizedPhpChatFetchPayload {}
+export interface MigrationChatFetchResponse {
+  messages: MigrationChatMessageRow[];
+  hasOlder: boolean;
+  peerLastRead: number | null;
+  currentCall: MigrationCurrentCall | null | undefined;
+}
 
 export interface MigrationPreviewAvatarEntry {
   url: string;

@@ -1,5 +1,5 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
-import type { ChatMessage, PhpCurrentCall } from "@afteru/shared";
+import type { ChatMessage, MigrationCurrentCall } from "@afteru/shared";
 import type { ChatComposerController } from "./chatComposerTypes";
 import type { ReplyTargetMessage } from "../migrationTypes";
 
@@ -10,7 +10,7 @@ export interface ChatCallController {
   callLocalVideoRef: MutableRefObject<HTMLVideoElement | null>;
   callRemoteAudioRef: MutableRefObject<HTMLAudioElement | null>;
   callRemoteVideoRef: MutableRefObject<HTMLVideoElement | null>;
-  currentCall: PhpCurrentCall | null;
+  currentCall: MigrationCurrentCall | null;
   endCurrentCall: (nextAction: "call_decline" | "call_end") => Promise<void>;
   handleRemoteAudioEnded: () => void;
   handleRemoteAudioError: () => void;
@@ -25,7 +25,7 @@ export interface ChatCallController {
   isSendingCallVideo: boolean;
   isStartingVideoCall: boolean;
   isStartingVoiceCall: boolean;
-  setCurrentCall: Dispatch<SetStateAction<PhpCurrentCall | null>>;
+  setCurrentCall: Dispatch<SetStateAction<MigrationCurrentCall | null>>;
   startVideoCall: () => Promise<void>;
   startVoiceCall: () => Promise<void>;
   toggleCallTalkCapture: () => void;
