@@ -1,6 +1,12 @@
 import type { FastifyRequest } from "fastify";
 import { Readable } from "node:stream";
 
+export interface LegacyPhpProxyResponse {
+  contentType: string;
+  payload: string;
+  statusCode: number;
+}
+
 function normalizeBaseUrl(value: string | undefined) {
   return (value || "").trim().replace(/\/+$/u, "");
 }
@@ -19,7 +25,10 @@ function buildCookieHeader(request: FastifyRequest) {
   return typeof cookieHeader === "string" && cookieHeader.trim() !== "" ? cookieHeader : "";
 }
 
-export async function proxyLegacyPhpGet(request: FastifyRequest, searchParams: URLSearchParams) {
+export async function proxyLegacyPhpGet(
+  request: FastifyRequest,
+  searchParams: URLSearchParams
+): Promise<LegacyPhpProxyResponse> {
   const response = await fetch(getLegacyApiUrl(searchParams), {
     method: "GET",
     headers: buildCookieHeader(request) === "" ? undefined : {
@@ -37,7 +46,10 @@ export async function proxyLegacyPhpGet(request: FastifyRequest, searchParams: U
   };
 }
 
-export async function proxyLegacyPhpPost(request: FastifyRequest, formBody: URLSearchParams) {
+export async function proxyLegacyPhpPost(
+  request: FastifyRequest,
+  formBody: URLSearchParams
+): Promise<LegacyPhpProxyResponse> {
   const response = await fetch(getLegacyApiUrl(new URLSearchParams()), {
     method: "POST",
     body: formBody.toString(),
@@ -57,7 +69,7 @@ export async function proxyLegacyPhpPost(request: FastifyRequest, formBody: URLS
   };
 }
 
-export async function proxyLegacyPhpMultipart(request: FastifyRequest) {
+export async function proxyLegacyPhpMultipart(request: FastifyRequest): Promise<LegacyPhpProxyResponse> {
   const headers: Record<string, string> = {};
   const cookieHeader = buildCookieHeader(request);
   const contentType = request.headers["content-type"];

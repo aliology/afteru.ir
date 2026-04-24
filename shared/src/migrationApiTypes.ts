@@ -1,7 +1,20 @@
+import type { ChatPublicKeyJwk } from "./authTypes";
+import type { RecentThreadItem } from "./chatTypes";
+import type { CurrentUserCryptoState, ThreadType } from "./chatTypes";
+import type { NormalizedPhpChatFetchPayload, PhpChatMessageRow, PhpCurrentCall } from "./phpApiTypes";
+
 export const migrationApiRoutes = {
   health: "/api/migration/health",
   bootstrapChat: "/api/migration/bootstrap/chat",
   bootstrapRecent: "/api/migration/bootstrap/recent",
+  notificationPushAck: "/api/migration/notification/push-ack",
+  notificationPushPoll: "/api/migration/notification/push-poll",
+  notificationPushPublicKey: "/api/migration/notification/push-public-key",
+  notificationPushSubscribe: "/api/migration/notification/push-subscribe",
+  notificationPushTest: "/api/migration/notification/push-test",
+  recentIncomingCalls: "/api/migration/recent/incoming-calls",
+  recentMessageNotifications: "/api/migration/recent/message-notifications",
+  recentReadState: "/api/migration/recent/read-state",
   callAction: "/api/migration/call/action",
   callAudioFetch: "/api/migration/call/audio-fetch",
   callVideoFetch: "/api/migration/call/video-fetch",
@@ -18,7 +31,235 @@ export const migrationApiRoutes = {
   recentHomeLogout: "/api/migration/home/logout"
 } as const;
 
+export type MigrationApiRoutePath = (typeof migrationApiRoutes)[keyof typeof migrationApiRoutes];
+
+export type MigrationQueryParamValue = string | number | null | undefined;
+export type MigrationQueryParamsRecord = Record<string, MigrationQueryParamValue>;
+
+export const migrationLegacyPhpActions = {
+  bootstrapChat: "react_chat_preview_bootstrap",
+  bootstrapRecent: "react_recent_preview_bootstrap",
+  callAudioFetch: "call_audio_fetch",
+  callVideoFetch: "call_video_fetch",
+  chatFetch: "fetch",
+  notificationPushPoll: "push_poll",
+  notificationPushPublicKey: "push_public_key",
+  recentIncomingCalls: "incoming_calls",
+  recentMessageNotifications: "message_notifications",
+  recentReadState: "read_state"
+} as const;
+
+export type MigrationLegacyPhpAction = (typeof migrationLegacyPhpActions)[keyof typeof migrationLegacyPhpActions];
+
+export interface MigrationLegacyActionRouteDefinition<Route extends MigrationApiRoutePath = MigrationApiRoutePath> {
+  route: Route;
+  legacyAction: MigrationLegacyPhpAction;
+}
+
+export interface MigrationLegacyJsonGetRouteDefinition<Route extends MigrationApiRoutePath = MigrationApiRoutePath>
+  extends MigrationLegacyActionRouteDefinition<Route> {}
+
+export interface MigrationLegacyPassthroughGetRouteDefinition<Route extends MigrationApiRoutePath = MigrationApiRoutePath>
+  extends MigrationLegacyActionRouteDefinition<Route> {}
+
+export interface MigrationBootstrapChatQuery {
+  cid?: string;
+  gid?: string;
+}
+
+export interface MigrationRecentVersionedQuery {
+  since?: string;
+}
+
+export interface MigrationRecentReadStateQuery {
+  cid?: string;
+}
+
+export interface MigrationNotificationPushPollQuery {
+  endpoint_hash?: string;
+  _?: string;
+}
+
+export interface MigrationChatFetchQuery {
+  cid?: string;
+  gid?: string;
+  last?: string;
+  before?: string;
+  limit?: string;
+}
+
+export interface MigrationCallMediaFetchQuery {
+  cid?: string;
+  session_id?: string;
+  after_seq?: string;
+}
+
+export interface MigrationRecentHomeSearchBody {
+  action: "react_home_search_user";
+  csrf_token: string;
+  search: string;
+}
+
+export interface MigrationRecentHomeCreateGroupBody {
+  action: "react_home_create_group";
+  csrf_token: string;
+  group_name: string;
+  group_members_json: string;
+}
+
+export interface MigrationRecentHomeLogoutBody {
+  action: "react_logout";
+  csrf_token: string;
+}
+
+export interface MigrationNotificationPushSubscribeBody {
+  action: "push_subscribe";
+  csrf_token: string;
+  subscription: string;
+}
+
+export interface MigrationNotificationPushTestBody {
+  action: "push_test_notification";
+  csrf_token: string;
+}
+
+export function buildMigrationQueryParams(payload: MigrationQueryParamsRecord) {
+  const searchParams = new URLSearchParams();
+
+  Object.entries(payload).forEach(([key, value]) => {
+    if (value === null || value === undefined) {
+      return;
+    }
+
+    const normalizedValue = String(value).trim();
+    if (normalizedValue !== "") {
+      searchParams.set(key, normalizedValue);
+    }
+  });
+
+  return searchParams;
+}
+
 export interface MigrationApiErrorResponse {
   ok: false;
   error: string;
+}
+
+export interface MigrationOkResponse {
+  ok: true;
+}
+
+export interface MigrationHomeChatLinkResponse extends MigrationOkResponse {
+  chatUrl: string;
+}
+
+export interface MigrationHomeRedirectResponse extends MigrationOkResponse {
+  redirectUrl: string;
+}
+
+export interface MigrationChatMessageMutationResponse extends MigrationOkResponse {
+  message: PhpChatMessageRow;
+}
+
+export interface MigrationVoicePlayedResponse extends MigrationOkResponse {
+  deleteAfter: number;
+}
+
+export interface MigrationCallActionResponse extends MigrationOkResponse {
+  call: PhpCurrentCall | null;
+}
+
+export interface MigrationRecentThreadsResponse {
+  ok: boolean;
+  unchanged: boolean;
+  version: number;
+  threads: RecentThreadItem[];
+}
+
+export interface MigrationRecentReadStateResponse {
+  peerLastRead: number;
+  currentCall: PhpCurrentCall | null;
+}
+
+export interface MigrationChatFetchResponse extends NormalizedPhpChatFetchPayload {}
+
+export interface MigrationPreviewAvatarEntry {
+  url: string;
+  initial: string;
+}
+
+export interface MigrationChatUploadLimits {
+  imageMaxBytes: number;
+  imageMaxLabel: string;
+  enableVideoUploads: boolean;
+  videoMaxBytes: number;
+  videoMaxLabel: string;
+  audioMaxBytes: number;
+  audioMaxLabel: string;
+  pdfMaxBytes: number;
+  pdfMaxLabel: string;
+  enableVoiceMessages: boolean;
+  voiceMaxBytes: number;
+  voiceMaxDurationSeconds: number;
+  voiceRecordingBitsPerSecond: number;
+  callAudioMaxBytes: number;
+  callAudioMaxDurationSeconds: number;
+  callVideoMaxBytes: number;
+  callVideoMaxDurationSeconds: number;
+  mediaRetentionHours: number;
+}
+
+export interface MigrationRecentBootstrapResponse {
+  ok: boolean;
+  pageTitle: string;
+  recentThreadsApiUrl: string;
+  currentUserEmail: string;
+  csrfToken: string;
+  settingsUrl: string;
+  legacyHomeUrl: string;
+  logoutApiUrl: string;
+  currentUserName: string;
+  currentUserAvatarUrl: string;
+  currentUserAvatarInitial: string;
+  showAppDownload: boolean;
+  appDownloadUrl: string;
+  noticeAdminChatUrl: string;
+  pollIntervalMs: number;
+}
+
+export interface MigrationChatBootstrapResponse {
+  ok: boolean;
+  pageTitle: string;
+  chatFetchApiUrl: string;
+  pollIntervalMs: number;
+  threadType: ThreadType | "";
+  threadTitle: string;
+  threadSubtitle: string;
+  threadAvatarUrl: string;
+  threadAvatarInitial: string;
+  cid: string;
+  gid: string;
+  myEmail: string;
+  apiUrl: string;
+  csrfToken: string;
+  emailNameMap: Record<string, string>;
+  emailAvatarMap: Record<string, MigrationPreviewAvatarEntry>;
+  otherEmail: string;
+  otherPublicKey: ChatPublicKeyJwk | null;
+  groupMemberKeys: Record<string, ChatPublicKeyJwk | null>;
+  uploadLimits: MigrationChatUploadLimits;
+  currentUserCrypto: CurrentUserCryptoState | null;
+}
+
+export interface MigrationCallMediaChunk {
+  id: string;
+  seq: number;
+  from: string;
+  mime: string;
+  durationMs: number;
+  streamUrl: string;
+}
+
+export interface MigrationCallMediaChunksResponse {
+  chunks: MigrationCallMediaChunk[];
 }

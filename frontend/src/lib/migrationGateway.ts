@@ -1,12 +1,13 @@
 import type {
+  MigrationCallMediaChunk,
+  MigrationChatBootstrapResponse,
+  MigrationRecentBootstrapResponse,
   NormalizedPhpChatFetchPayload,
   NormalizedPhpReadStateResponse,
   PhpChatMessageRow,
-  PhpChatPreviewBootstrapResponse,
   PhpCurrentCall,
   PhpIncomingCallPollResponse,
   PhpMessageNotificationsResponse,
-  PhpRecentPreviewBootstrapResponse,
   RecentThreadItem
 } from "@afteru/shared";
 import {
@@ -31,13 +32,10 @@ import {
   setPhpMessageReaction,
   submitPhpCallAction
 } from "./phpApiClient";
-import type { PhpCallAudioChunk, PhpCallVideoChunk } from "./phpApiClient";
-
-export type { PhpCallAudioChunk, PhpCallVideoChunk } from "./phpApiClient";
 
 export interface MigrationBootstrapApi {
-  fetchChatPreviewBootstrap: (url: string, init?: RequestInit) => Promise<PhpChatPreviewBootstrapResponse>;
-  fetchRecentPreviewBootstrap: (url: string, init?: RequestInit) => Promise<PhpRecentPreviewBootstrapResponse>;
+  fetchChatPreviewBootstrap: (url: string, init?: RequestInit) => Promise<MigrationChatBootstrapResponse>;
+  fetchRecentPreviewBootstrap: (url: string, init?: RequestInit) => Promise<MigrationRecentBootstrapResponse>;
 }
 
 export interface MigrationRecentApi {
@@ -70,8 +68,8 @@ export interface MigrationChatApi {
 }
 
 export interface MigrationCallApi {
-  fetchAudioChunks: (url: string, init?: RequestInit) => Promise<PhpCallAudioChunk[]>;
-  fetchVideoChunks: (url: string, init?: RequestInit) => Promise<PhpCallVideoChunk[]>;
+  fetchAudioChunks: (url: string, init?: RequestInit) => Promise<MigrationCallMediaChunk[]>;
+  fetchVideoChunks: (url: string, init?: RequestInit) => Promise<MigrationCallMediaChunk[]>;
   submitAction: (url: string, body: FormData, fallbackMessage: string) => Promise<PhpCurrentCall | null>;
 }
 

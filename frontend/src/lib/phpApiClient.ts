@@ -1,4 +1,7 @@
 import {
+  mapPhpChatPreviewBootstrapToMigrationChatBootstrapResponse,
+  mapPhpRecentPreviewBootstrapToMigrationRecentBootstrapResponse,
+  normalizePhpCallMediaChunksResponse,
   normalizePhpChatMessageRow,
   mapPhpNotificationThreadToRecentThreadItem,
   normalizePhpChatPreviewBootstrapResponse,
@@ -10,15 +13,16 @@ import {
   normalizePhpReadStateResponse
 } from "@afteru/shared";
 import type {
+  MigrationCallMediaChunk,
+  MigrationChatBootstrapResponse,
+  MigrationRecentBootstrapResponse,
   PhpChatSendResponse,
-  PhpChatPreviewBootstrapResponse,
   NormalizedPhpChatFetchPayload,
   NormalizedPhpReadStateResponse,
   PhpChatMessageRow,
   PhpIncomingCallPollResponse,
   PhpMessageNotificationsResponse,
   PhpCurrentCall,
-  PhpRecentPreviewBootstrapResponse,
   RecentThreadItem
 } from "@afteru/shared";
 
@@ -33,24 +37,6 @@ interface PhpHomeActionResponse {
   error?: string;
   chat_url?: string;
   redirect_url?: string;
-}
-
-export interface PhpCallAudioChunk {
-  id: string;
-  seq: number;
-  from: string;
-  mime: string;
-  durationMs: number;
-  streamUrl: string;
-}
-
-export interface PhpCallVideoChunk {
-  id: string;
-  seq: number;
-  from: string;
-  mime: string;
-  durationMs: number;
-  streamUrl: string;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -168,15 +154,19 @@ export async function fetchPhpRecentThreads(url: string, init?: RequestInit): Pr
 export async function fetchPhpRecentPreviewBootstrap(
   url: string,
   init?: RequestInit
-): Promise<PhpRecentPreviewBootstrapResponse> {
-  return normalizePhpRecentPreviewBootstrapResponse(await fetchJson(url, init));
+): Promise<MigrationRecentBootstrapResponse> {
+  return mapPhpRecentPreviewBootstrapToMigrationRecentBootstrapResponse(
+    normalizePhpRecentPreviewBootstrapResponse(await fetchJson(url, init))
+  );
 }
 
 export async function fetchPhpChatPreviewBootstrap(
   url: string,
   init?: RequestInit
-): Promise<PhpChatPreviewBootstrapResponse> {
-  return normalizePhpChatPreviewBootstrapResponse(await fetchJson(url, init));
+): Promise<MigrationChatBootstrapResponse> {
+  return mapPhpChatPreviewBootstrapToMigrationChatBootstrapResponse(
+    normalizePhpChatPreviewBootstrapResponse(await fetchJson(url, init))
+  );
 }
 
 export async function searchPhpHomeUser(url: string, body: URLSearchParams): Promise<string> {
@@ -362,42 +352,10 @@ export async function submitPhpCallAction(url: string, body: FormData, fallbackM
   return normalizePhpCurrentCall(payload.call);
 }
 
-export async function fetchPhpCallAudioChunks(url: string, init?: RequestInit): Promise<PhpCallAudioChunk[]> {
-  const payload = await fetchJson(url, init);
-  if (!isRecord(payload)) {
-    return [];
-  }
-
-  const rawChunks = Array.isArray(payload.chunks) ? payload.chunks : [];
-  return rawChunks
-    .filter(isRecord)
-    .map((chunk) => ({
-      id: typeof chunk.id === "string" ? chunk.id : "",
-      seq: Math.max(0, Number(chunk.seq) || 0),
-      from: typeof chunk.from === "string" ? chunk.from : "",
-      mime: typeof chunk.mime === "string" && chunk.mime.trim() !== "" ? chunk.mime : "audio/webm",
-      durationMs: Math.max(0, Number(chunk.duration_ms) || 0),
-      streamUrl: typeof chunk.stream_url === "string" ? chunk.stream_url : ""
-    }))
-    .filter((chunk) => chunk.id !== "" && chunk.streamUrl !== "");
+export async function fetchPhpCallAudioChunks(url: string, init?: RequestInit): Promise<MigrationCallMediaChunk[]> {
+  return normalizePhpCallMediaChunksResponse(await fetchJson(url, init), "audio/webm").chunks;
 }
 
-export async function fetchPhpCallVideoChunks(url: string, init?: RequestInit): Promise<PhpCallVideoChunk[]> {
-  const payload = await fetchJson(url, init);
-  if (!isRecord(payload)) {
-    return [];
-  }
-
-  const rawChunks = Array.isArray(payload.chunks) ? payload.chunks : [];
-  return rawChunks
-    .filter(isRecord)
-    .map((chunk) => ({
-      id: typeof chunk.id === "string" ? chunk.id : "",
-      seq: Math.max(0, Number(chunk.seq) || 0),
-      from: typeof chunk.from === "string" ? chunk.from : "",
-      mime: typeof chunk.mime === "string" && chunk.mime.trim() !== "" ? chunk.mime : "video/webm",
-      durationMs: Math.max(0, Number(chunk.duration_ms) || 0),
-      streamUrl: typeof chunk.stream_url === "string" ? chunk.stream_url : ""
-    }))
-    .filter((chunk) => chunk.id !== "" && chunk.streamUrl !== "");
+export async function fetchPhpCallVideoChunks(url: string, init?: RequestInit): Promise<MigrationCallMediaChunk[]> {
+  return normalizePhpCallMediaChunksResponse(await fetchJson(url, init), "video/webm").chunks;
 }

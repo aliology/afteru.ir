@@ -1,20 +1,23 @@
 import type { PhpCurrentCall } from "@afteru/shared";
-import type { PhpCallAudioChunk, PhpCallVideoChunk } from "../lib/migrationGateway";
-import {
-  buildCallAudioFetchUrl,
-  buildCallVideoFetchUrl,
-  buildChatSendUrl
-} from "../migrationConfig";
+import type { MigrationCallMediaChunk } from "@afteru/shared";
 import { resolveMigrationCallApi } from "../lib/migrationBackendResolver";
-import type { MigrationRuntimeConfig } from "../migrationTypes";
+import { buildCallTransportContext } from "../lib/migrationTransportContext";
+import {
+  buildCallActionUrl,
+  buildCallAudioFetchUrl,
+  buildCallVideoFetchUrl
+} from "../migrationConfig";
+import type { MigrationCallTransportContext, MigrationTransportContext } from "../migrationTypes";
 
 export function fetchCallAudioChunksPage(
-  config: Pick<MigrationRuntimeConfig, "apiUrl" | "backendApiUrl" | "backendKind" | "cid">,
+  config: MigrationCallTransportContext,
   sessionId: string,
   afterSeq: number
-): Promise<PhpCallAudioChunk[]> {
-  return resolveMigrationCallApi(config).fetchAudioChunks(
-    buildCallAudioFetchUrl(config as MigrationRuntimeConfig, sessionId, afterSeq),
+): Promise<MigrationCallMediaChunk[]> {
+  const transport = buildCallTransportContext(config);
+
+  return resolveMigrationCallApi(transport).fetchAudioChunks(
+    buildCallAudioFetchUrl(transport, sessionId, afterSeq),
     {
       credentials: "same-origin",
       cache: "no-store"
@@ -23,12 +26,14 @@ export function fetchCallAudioChunksPage(
 }
 
 export function fetchCallVideoChunksPage(
-  config: Pick<MigrationRuntimeConfig, "apiUrl" | "backendApiUrl" | "backendKind" | "cid">,
+  config: MigrationCallTransportContext,
   sessionId: string,
   afterSeq: number
-): Promise<PhpCallVideoChunk[]> {
-  return resolveMigrationCallApi(config).fetchVideoChunks(
-    buildCallVideoFetchUrl(config as MigrationRuntimeConfig, sessionId, afterSeq),
+): Promise<MigrationCallMediaChunk[]> {
+  const transport = buildCallTransportContext(config);
+
+  return resolveMigrationCallApi(transport).fetchVideoChunks(
+    buildCallVideoFetchUrl(transport, sessionId, afterSeq),
     {
       credentials: "same-origin",
       cache: "no-store"
@@ -37,13 +42,9 @@ export function fetchCallVideoChunksPage(
 }
 
 export function submitCallAction(
-  config: Pick<MigrationRuntimeConfig, "apiUrl" | "backendApiUrl" | "backendKind">,
+  config: MigrationTransportContext,
   body: FormData,
   fallbackMessage: string
 ): Promise<PhpCurrentCall | null> {
-  return resolveMigrationCallApi(config).submitAction(
-    buildChatSendUrl(config as MigrationRuntimeConfig),
-    body,
-    fallbackMessage
-  );
+  return resolveMigrationCallApi(config).submitAction(buildCallActionUrl(config), body, fallbackMessage);
 }

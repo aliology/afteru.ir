@@ -1,13 +1,74 @@
+import type {
+  NormalizedPhpReadStateResponse,
+  PhpIncomingCallPollResponse,
+  PhpMessageNotificationsResponse
+} from "@afteru/shared";
+import { buildRecentTransportContext } from "../lib/migrationTransportContext";
 import { resolveMigrationRecentApi } from "../lib/migrationBackendResolver";
-import { buildRecentThreadsUrl } from "../migrationConfig";
-import type { MigrationRuntimeConfig } from "../migrationTypes";
+import {
+  buildRecentHomeCreateGroupUrl,
+  buildRecentHomeLogoutUrl,
+  buildRecentHomeSearchUrl,
+  buildRecentIncomingCallPollUrl,
+  buildRecentMessageNotificationsUrl,
+  buildRecentReadStateUrl,
+  buildRecentThreadsUrl
+} from "../migrationConfig";
+import type { MigrationRecentTransportContext, MigrationTransportContext } from "../migrationTypes";
 
 export async function fetchRecentThreadsPage(
-  config: Pick<MigrationRuntimeConfig, "backendApiUrl" | "backendKind" | "recentThreadsApiUrl">,
+  config: MigrationRecentTransportContext,
   version: number
 ) {
-  return resolveMigrationRecentApi(config).fetchRecentThreads(
-    buildRecentThreadsUrl(config.recentThreadsApiUrl, version),
+  const transport = buildRecentTransportContext(config);
+
+  return resolveMigrationRecentApi(transport).fetchRecentThreads(
+    buildRecentThreadsUrl(transport, version),
+    {
+      credentials: "same-origin",
+      cache: "no-store"
+    }
+  );
+}
+
+export async function fetchRecentIncomingCallPoll(
+  config: MigrationRecentTransportContext,
+  version: number
+): Promise<PhpIncomingCallPollResponse> {
+  const transport = buildRecentTransportContext(config);
+
+  return resolveMigrationRecentApi(transport).fetchIncomingCallPoll(
+    buildRecentIncomingCallPollUrl(transport, version),
+    {
+      credentials: "same-origin",
+      cache: "no-store"
+    }
+  );
+}
+
+export async function fetchRecentMessageNotifications(
+  config: MigrationRecentTransportContext,
+  version: number
+): Promise<PhpMessageNotificationsResponse> {
+  const transport = buildRecentTransportContext(config);
+
+  return resolveMigrationRecentApi(transport).fetchMessageNotifications(
+    buildRecentMessageNotificationsUrl(transport, version),
+    {
+      credentials: "same-origin",
+      cache: "no-store"
+    }
+  );
+}
+
+export async function fetchRecentReadState(
+  config: MigrationRecentTransportContext,
+  cid: string
+): Promise<NormalizedPhpReadStateResponse> {
+  const transport = buildRecentTransportContext(config);
+
+  return resolveMigrationRecentApi(transport).fetchReadState(
+    buildRecentReadStateUrl(transport, cid),
     {
       credentials: "same-origin",
       cache: "no-store"
@@ -16,22 +77,24 @@ export async function fetchRecentThreadsPage(
 }
 
 export async function searchRecentHomeUser(
-  config: Pick<MigrationRuntimeConfig, "apiUrl" | "backendApiUrl" | "backendKind">,
+  config: MigrationTransportContext,
   body: URLSearchParams
 ) {
-  return resolveMigrationRecentApi(config).searchHomeUser(config.apiUrl, body);
+  return resolveMigrationRecentApi(config).searchHomeUser(buildRecentHomeSearchUrl(config), body);
 }
 
 export async function createRecentHomeGroup(
-  config: Pick<MigrationRuntimeConfig, "apiUrl" | "backendApiUrl" | "backendKind">,
+  config: MigrationTransportContext,
   body: URLSearchParams
 ) {
-  return resolveMigrationRecentApi(config).createHomeGroup(config.apiUrl, body);
+  return resolveMigrationRecentApi(config).createHomeGroup(buildRecentHomeCreateGroupUrl(config), body);
 }
 
 export async function logoutRecentHome(
-  config: Pick<MigrationRuntimeConfig, "apiUrl" | "backendApiUrl" | "backendKind" | "logoutApiUrl">,
+  config: MigrationRecentTransportContext,
   body: URLSearchParams
 ) {
-  return resolveMigrationRecentApi(config).logoutHome(config.logoutApiUrl || config.apiUrl, body);
+  const transport = buildRecentTransportContext(config);
+
+  return resolveMigrationRecentApi(transport).logoutHome(buildRecentHomeLogoutUrl(transport), body);
 }

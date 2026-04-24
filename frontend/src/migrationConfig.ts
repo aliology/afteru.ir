@@ -1,10 +1,21 @@
 import type {
-  PhpChatPreviewBootstrapResponse,
-  PhpRecentPreviewBootstrapResponse
+  MigrationBootstrapChatQuery,
+  MigrationCallMediaFetchQuery,
+  MigrationChatBootstrapResponse,
+  MigrationChatFetchQuery,
+  MigrationRecentBootstrapResponse,
+  MigrationRecentReadStateQuery,
+  MigrationRecentVersionedQuery
 } from "@afteru/shared";
+import { buildMigrationQueryParams, migrationApiRoutes } from "@afteru/shared";
 import type {
+  MigrationCallTransportContext,
+  MigrationChatTransportContext,
+  MigrationNotificationTransportContext,
   MigrationPageConfig,
-  MigrationRuntimeConfig
+  MigrationRecentTransportContext,
+  MigrationRuntimeConfig,
+  MigrationTransportContext
 } from "./migrationTypes";
 
 function normalizeString(value: unknown): string {
@@ -18,6 +29,16 @@ function normalizeNumber(value: unknown, fallbackValue: number): number {
 
 export function normalizeEmailInput(value: string) {
   return value.trim().toLowerCase();
+}
+
+function buildMigrationApiUrl(baseUrl: string, path: string, searchParams?: URLSearchParams) {
+  const normalizedBaseUrl = baseUrl.trim().replace(/\/+$/u, "");
+  if (normalizedBaseUrl === "") {
+    throw new Error("backendApiUrl is required when backendKind is set to api.");
+  }
+
+  const query = searchParams?.toString() || "";
+  return `${normalizedBaseUrl}${path}${query !== "" ? `?${query}` : ""}`;
 }
 
 export function readMigrationPageConfig(): MigrationPageConfig {
@@ -41,52 +62,60 @@ export function readMigrationPageConfig(): MigrationPageConfig {
 }
 
 export function buildPreviewBootstrapUrl(config: MigrationPageConfig) {
-  const params = new URLSearchParams({
-    action: config.pageKind === "chatPreview" ? "react_chat_preview_bootstrap" : "react_recent_preview_bootstrap"
-  });
+  if (config.backendKind === "api") {
+    const searchParams = buildMigrationQueryParams({
+      cid: config.pageKind === "chatPreview" && !config.gid ? config.cid : undefined,
+      gid: config.pageKind === "chatPreview" ? config.gid : undefined
+    } satisfies MigrationBootstrapChatQuery);
 
-  if (config.pageKind === "chatPreview") {
-    if (config.gid) {
-      params.set("gid", config.gid);
-    } else if (config.cid) {
-      params.set("cid", config.cid);
-    }
+    return buildMigrationApiUrl(
+      config.backendApiUrl,
+      config.pageKind === "chatPreview" ? migrationApiRoutes.bootstrapChat : migrationApiRoutes.bootstrapRecent,
+      searchParams
+    );
   }
+
+  const params = buildMigrationQueryParams({
+    action: config.pageKind === "chatPreview" ? "react_chat_preview_bootstrap" : "react_recent_preview_bootstrap",
+    cid: config.pageKind === "chatPreview" && !config.gid ? config.cid : undefined,
+    gid: config.pageKind === "chatPreview" ? config.gid : undefined
+  });
 
   return `${config.bootstrapApiUrl}?${params.toString()}`;
 }
 
 export function buildRuntimeConfigFromRecentBootstrap(
   pageConfig: MigrationPageConfig,
-  bootstrap: PhpRecentPreviewBootstrapResponse
+  bootstrap: MigrationRecentBootstrapResponse
 ): MigrationRuntimeConfig {
   return {
     ...pageConfig,
-    pageTitle: bootstrap.page_title || pageConfig.pageTitle,
-    recentThreadsApiUrl: bootstrap.recent_threads_api_url || pageConfig.bootstrapApiUrl,
+    pageTitle: bootstrap.pageTitle || pageConfig.pageTitle,
+    pollIntervalMs: Math.max(3000, bootstrap.pollIntervalMs || pageConfig.pollIntervalMs),
+    recentThreadsApiUrl: bootstrap.recentThreadsApiUrl || pageConfig.bootstrapApiUrl,
     chatFetchApiUrl: pageConfig.bootstrapApiUrl,
     threadType: "direct",
     threadTitle: "",
     threadSubtitle: "",
     threadAvatarUrl: "",
     threadAvatarInitial: "؟",
-    myEmail: bootstrap.current_user_email,
+    myEmail: bootstrap.currentUserEmail,
     apiUrl: pageConfig.bootstrapApiUrl,
-    csrfToken: bootstrap.csrf_token,
+    csrfToken: bootstrap.csrfToken,
     emailNameMap: {},
     emailAvatarMap: {},
     otherEmail: "",
     otherPublicKey: null,
     groupMemberKeys: {},
-    settingsUrl: bootstrap.settings_url,
-    logoutApiUrl: bootstrap.logout_api_url || pageConfig.bootstrapApiUrl,
-    showAppDownload: bootstrap.show_app_download,
-    appDownloadUrl: bootstrap.app_download_url,
-    currentUserDisplayName: bootstrap.current_user_name || bootstrap.current_user_email,
-    currentUserAvatarUrl: bootstrap.current_user_avatar_url,
-    currentUserAvatarInitial: bootstrap.current_user_avatar_initial || "؟",
-    noticeAdminChatUrl: bootstrap.notice_admin_chat_url,
-    legacyHomeUrl: bootstrap.legacy_home_url || pageConfig.legacyHomeUrl,
+    settingsUrl: bootstrap.settingsUrl,
+    logoutApiUrl: bootstrap.logoutApiUrl || pageConfig.bootstrapApiUrl,
+    showAppDownload: bootstrap.showAppDownload,
+    appDownloadUrl: bootstrap.appDownloadUrl,
+    currentUserDisplayName: bootstrap.currentUserName || bootstrap.currentUserEmail,
+    currentUserAvatarUrl: bootstrap.currentUserAvatarUrl,
+    currentUserAvatarInitial: bootstrap.currentUserAvatarInitial || "؟",
+    noticeAdminChatUrl: bootstrap.noticeAdminChatUrl,
+    legacyHomeUrl: bootstrap.legacyHomeUrl || pageConfig.legacyHomeUrl,
     uploadLimits: {
       imageMaxBytes: 0,
       imageMaxLabel: "",
@@ -113,28 +142,29 @@ export function buildRuntimeConfigFromRecentBootstrap(
 
 export function buildRuntimeConfigFromChatBootstrap(
   pageConfig: MigrationPageConfig,
-  bootstrap: PhpChatPreviewBootstrapResponse
+  bootstrap: MigrationChatBootstrapResponse
 ): MigrationRuntimeConfig {
   return {
     ...pageConfig,
-    pageTitle: bootstrap.page_title || pageConfig.pageTitle,
+    pageTitle: bootstrap.pageTitle || pageConfig.pageTitle,
+    pollIntervalMs: Math.max(3000, bootstrap.pollIntervalMs || pageConfig.pollIntervalMs),
     recentThreadsApiUrl: pageConfig.bootstrapApiUrl,
-    chatFetchApiUrl: bootstrap.chat_fetch_api_url || pageConfig.bootstrapApiUrl,
-    threadType: bootstrap.thread_type === "group" ? "group" : "direct",
-    threadTitle: bootstrap.thread_title || "گفت‌وگو",
-    threadSubtitle: bootstrap.thread_subtitle,
-    threadAvatarUrl: bootstrap.thread_avatar_url,
-    threadAvatarInitial: bootstrap.thread_avatar_initial || "؟",
+    chatFetchApiUrl: bootstrap.chatFetchApiUrl || pageConfig.bootstrapApiUrl,
+    threadType: bootstrap.threadType === "group" ? "group" : "direct",
+    threadTitle: bootstrap.threadTitle || "گفت‌وگو",
+    threadSubtitle: bootstrap.threadSubtitle,
+    threadAvatarUrl: bootstrap.threadAvatarUrl,
+    threadAvatarInitial: bootstrap.threadAvatarInitial || "؟",
     cid: bootstrap.cid || pageConfig.cid,
     gid: bootstrap.gid || pageConfig.gid,
-    myEmail: bootstrap.my_email,
-    apiUrl: bootstrap.api_url || pageConfig.bootstrapApiUrl,
-    csrfToken: bootstrap.csrf_token,
-    emailNameMap: bootstrap.email_name_map,
-    emailAvatarMap: bootstrap.email_avatar_map,
-    otherEmail: bootstrap.other_email,
-    otherPublicKey: bootstrap.other_public_key,
-    groupMemberKeys: bootstrap.group_member_keys,
+    myEmail: bootstrap.myEmail,
+    apiUrl: bootstrap.apiUrl || pageConfig.bootstrapApiUrl,
+    csrfToken: bootstrap.csrfToken,
+    emailNameMap: bootstrap.emailNameMap,
+    emailAvatarMap: bootstrap.emailAvatarMap,
+    otherEmail: bootstrap.otherEmail,
+    otherPublicKey: bootstrap.otherPublicKey,
+    groupMemberKeys: bootstrap.groupMemberKeys,
     settingsUrl: "",
     logoutApiUrl: "",
     showAppDownload: false,
@@ -144,89 +174,295 @@ export function buildRuntimeConfigFromChatBootstrap(
     currentUserAvatarInitial: "؟",
     noticeAdminChatUrl: "",
     uploadLimits: {
-      imageMaxBytes: bootstrap.upload_limits.image_max_bytes,
-      imageMaxLabel: bootstrap.upload_limits.image_max_label,
-      enableVideoUploads: bootstrap.upload_limits.enable_video_uploads,
-      videoMaxBytes: bootstrap.upload_limits.video_max_bytes,
-      videoMaxLabel: bootstrap.upload_limits.video_max_label,
-      audioMaxBytes: bootstrap.upload_limits.audio_max_bytes,
-      audioMaxLabel: bootstrap.upload_limits.audio_max_label,
-      pdfMaxBytes: bootstrap.upload_limits.pdf_max_bytes,
-      pdfMaxLabel: bootstrap.upload_limits.pdf_max_label,
-      enableVoiceMessages: bootstrap.upload_limits.enable_voice_messages,
-      voiceMaxBytes: bootstrap.upload_limits.voice_max_bytes,
-      voiceMaxDurationSeconds: bootstrap.upload_limits.voice_max_duration_seconds,
-      voiceRecordingBitsPerSecond: bootstrap.upload_limits.voice_recording_bits_per_second,
-      callAudioMaxBytes: bootstrap.upload_limits.call_audio_max_bytes,
-      callAudioMaxDurationSeconds: bootstrap.upload_limits.call_audio_max_duration_seconds,
-      callVideoMaxBytes: bootstrap.upload_limits.call_video_max_bytes,
-      callVideoMaxDurationSeconds: bootstrap.upload_limits.call_video_max_duration_seconds,
-      mediaRetentionHours: bootstrap.upload_limits.media_retention_hours
+      imageMaxBytes: bootstrap.uploadLimits.imageMaxBytes,
+      imageMaxLabel: bootstrap.uploadLimits.imageMaxLabel,
+      enableVideoUploads: bootstrap.uploadLimits.enableVideoUploads,
+      videoMaxBytes: bootstrap.uploadLimits.videoMaxBytes,
+      videoMaxLabel: bootstrap.uploadLimits.videoMaxLabel,
+      audioMaxBytes: bootstrap.uploadLimits.audioMaxBytes,
+      audioMaxLabel: bootstrap.uploadLimits.audioMaxLabel,
+      pdfMaxBytes: bootstrap.uploadLimits.pdfMaxBytes,
+      pdfMaxLabel: bootstrap.uploadLimits.pdfMaxLabel,
+      enableVoiceMessages: bootstrap.uploadLimits.enableVoiceMessages,
+      voiceMaxBytes: bootstrap.uploadLimits.voiceMaxBytes,
+      voiceMaxDurationSeconds: bootstrap.uploadLimits.voiceMaxDurationSeconds,
+      voiceRecordingBitsPerSecond: bootstrap.uploadLimits.voiceRecordingBitsPerSecond,
+      callAudioMaxBytes: bootstrap.uploadLimits.callAudioMaxBytes,
+      callAudioMaxDurationSeconds: bootstrap.uploadLimits.callAudioMaxDurationSeconds,
+      callVideoMaxBytes: bootstrap.uploadLimits.callVideoMaxBytes,
+      callVideoMaxDurationSeconds: bootstrap.uploadLimits.callVideoMaxDurationSeconds,
+      mediaRetentionHours: bootstrap.uploadLimits.mediaRetentionHours
     },
-    currentUserCrypto: bootstrap.current_user_crypto
+    currentUserCrypto: bootstrap.currentUserCrypto
   };
 }
 
-export function buildRecentThreadsUrl(apiUrl: string, version: number) {
-  const params = new URLSearchParams({
-    action: "message_notifications"
-  });
+export function buildRecentThreadsUrl(
+  config: MigrationRecentTransportContext,
+  version: number
+) {
+  const params = buildMigrationQueryParams({
+    since: version > 0 ? String(version) : undefined
+  } satisfies MigrationRecentVersionedQuery);
 
-  if (version > 0) {
-    params.set("since", String(version));
+  if (config.backendKind === "api") {
+    return buildMigrationApiUrl(config.backendApiUrl, migrationApiRoutes.recentThreads, params);
   }
 
-  return `${apiUrl}?${params.toString()}`;
+  return `${config.recentThreadsApiUrl}?${buildMigrationQueryParams({
+    action: "message_notifications",
+    since: params.get("since") || undefined
+  }).toString()}`;
 }
 
-export function buildChatFetchUrl(config: MigrationRuntimeConfig, lastCursorTime: number, beforeCursorTime = 0, limit = 0) {
-  const params = new URLSearchParams({
+export function buildRecentIncomingCallPollUrl(
+  config: MigrationRecentTransportContext,
+  version: number
+) {
+  const params = buildMigrationQueryParams({
+    since: version > 0 ? String(version) : undefined
+  } satisfies MigrationRecentVersionedQuery);
+
+  if (config.backendKind === "api") {
+    return buildMigrationApiUrl(config.backendApiUrl, migrationApiRoutes.recentIncomingCalls, params);
+  }
+
+  return `${config.recentThreadsApiUrl}?${buildMigrationQueryParams({
+    action: "incoming_calls",
+    since: params.get("since") || undefined
+  }).toString()}`;
+}
+
+export function buildRecentMessageNotificationsUrl(
+  config: MigrationRecentTransportContext,
+  version: number
+) {
+  const params = buildMigrationQueryParams({
+    since: version > 0 ? String(version) : undefined
+  } satisfies MigrationRecentVersionedQuery);
+
+  if (config.backendKind === "api") {
+    return buildMigrationApiUrl(config.backendApiUrl, migrationApiRoutes.recentMessageNotifications, params);
+  }
+
+  return `${config.recentThreadsApiUrl}?${buildMigrationQueryParams({
+    action: "message_notifications",
+    since: params.get("since") || undefined
+  }).toString()}`;
+}
+
+export function buildRecentReadStateUrl(
+  config: MigrationRecentTransportContext,
+  cid: string
+) {
+  const params = buildMigrationQueryParams({
+    cid
+  } satisfies MigrationRecentReadStateQuery);
+
+  if (config.backendKind === "api") {
+    return buildMigrationApiUrl(config.backendApiUrl, migrationApiRoutes.recentReadState, params);
+  }
+
+  return `${config.recentThreadsApiUrl}?${buildMigrationQueryParams({
+    action: "read_state",
+    cid
+  }).toString()}`;
+}
+
+export function buildRecentHomeSearchUrl(
+  config: MigrationTransportContext
+) {
+  return config.backendKind === "api"
+    ? buildMigrationApiUrl(config.backendApiUrl, migrationApiRoutes.recentHomeSearch)
+    : config.apiUrl;
+}
+
+export function buildRecentHomeCreateGroupUrl(
+  config: MigrationTransportContext
+) {
+  return config.backendKind === "api"
+    ? buildMigrationApiUrl(config.backendApiUrl, migrationApiRoutes.recentHomeCreateGroup)
+    : config.apiUrl;
+}
+
+export function buildRecentHomeLogoutUrl(
+  config: MigrationRecentTransportContext
+) {
+  if (config.backendKind === "api") {
+    return buildMigrationApiUrl(config.backendApiUrl, migrationApiRoutes.recentHomeLogout);
+  }
+
+  return config.logoutApiUrl || config.apiUrl;
+}
+
+export function buildNotificationPushPublicKeyUrl(
+  config: MigrationNotificationTransportContext
+) {
+  if (config.backendKind === "api") {
+    return buildMigrationApiUrl(config.backendApiUrl, migrationApiRoutes.notificationPushPublicKey);
+  }
+
+  const params = buildMigrationQueryParams({
+    action: "push_public_key"
+  });
+  return `${config.apiUrl}?${params.toString()}`;
+}
+
+export function buildNotificationPushPollUrl(
+  config: MigrationNotificationTransportContext
+) {
+  if (config.backendKind === "api") {
+    return buildMigrationApiUrl(config.backendApiUrl, migrationApiRoutes.notificationPushPoll);
+  }
+
+  const params = buildMigrationQueryParams({
+    action: "push_poll"
+  });
+  return `${config.apiUrl}?${params.toString()}`;
+}
+
+export function buildNotificationPushAckUrl(
+  config: MigrationNotificationTransportContext
+) {
+  return config.backendKind === "api"
+    ? buildMigrationApiUrl(config.backendApiUrl, migrationApiRoutes.notificationPushAck)
+    : config.apiUrl;
+}
+
+export function buildNotificationPushSubscribeUrl(
+  config: MigrationNotificationTransportContext
+) {
+  return config.backendKind === "api"
+    ? buildMigrationApiUrl(config.backendApiUrl, migrationApiRoutes.notificationPushSubscribe)
+    : config.apiUrl;
+}
+
+export function buildNotificationPushTestUrl(
+  config: MigrationNotificationTransportContext
+) {
+  return config.backendKind === "api"
+    ? buildMigrationApiUrl(config.backendApiUrl, migrationApiRoutes.notificationPushTest)
+    : config.apiUrl;
+}
+
+export function buildChatFetchUrl(
+  config: MigrationChatTransportContext,
+  lastCursorTime: number,
+  beforeCursorTime = 0,
+  limit = 0
+) {
+  const params = buildMigrationQueryParams({
+    before: beforeCursorTime > 0 ? String(beforeCursorTime) : undefined,
+    cid: config.gid ? undefined : config.cid,
+    gid: config.gid || undefined,
+    last: lastCursorTime > 0 ? String(lastCursorTime) : undefined,
+    limit: limit > 0 ? String(limit) : undefined
+  } satisfies MigrationChatFetchQuery);
+
+  if (config.backendKind === "api") {
+    return buildMigrationApiUrl(config.backendApiUrl, migrationApiRoutes.chatFetch, params);
+  }
+
+  return `${config.chatFetchApiUrl}?${buildMigrationQueryParams({
     action: "fetch",
+    before: params.get("before") || undefined,
+    cid: params.get("cid") || undefined,
+    gid: params.get("gid") || undefined,
     include_meta: "1",
+    last: params.get("last") || undefined,
+    limit: params.get("limit") || undefined,
     peek: "1"
-  });
-
-  if (config.gid) {
-    params.set("gid", config.gid);
-  } else {
-    params.set("cid", config.cid);
-  }
-
-  if (lastCursorTime > 0) {
-    params.set("last", String(lastCursorTime));
-  }
-  if (beforeCursorTime > 0) {
-    params.set("before", String(beforeCursorTime));
-  }
-  if (limit > 0) {
-    params.set("limit", String(limit));
-  }
-
-  return `${config.chatFetchApiUrl}?${params.toString()}`;
+  }).toString()}`;
 }
 
-export function buildChatSendUrl(config: MigrationRuntimeConfig) {
-  return config.apiUrl;
+export function buildChatSendUrl(config: MigrationTransportContext) {
+  return config.backendKind === "api"
+    ? buildMigrationApiUrl(config.backendApiUrl, migrationApiRoutes.chatSend)
+    : config.apiUrl;
 }
 
-export function buildCallAudioFetchUrl(config: MigrationRuntimeConfig, sessionId: string, afterSeq: number) {
-  const params = new URLSearchParams({
+export function buildChatEditOwnMessageUrl(config: MigrationTransportContext) {
+  return config.backendKind === "api"
+    ? buildMigrationApiUrl(config.backendApiUrl, migrationApiRoutes.chatEditOwnMessage)
+    : config.apiUrl;
+}
+
+export function buildChatDeleteMessageForMeUrl(
+  config: MigrationTransportContext
+) {
+  return config.backendKind === "api"
+    ? buildMigrationApiUrl(config.backendApiUrl, migrationApiRoutes.chatDeleteMessageForMe)
+    : config.apiUrl;
+}
+
+export function buildChatClearForMeUrl(config: MigrationTransportContext) {
+  return config.backendKind === "api"
+    ? buildMigrationApiUrl(config.backendApiUrl, migrationApiRoutes.chatClearForMe)
+    : config.apiUrl;
+}
+
+export function buildChatReactMessageUrl(config: MigrationTransportContext) {
+  return config.backendKind === "api"
+    ? buildMigrationApiUrl(config.backendApiUrl, migrationApiRoutes.chatReactMessage)
+    : config.apiUrl;
+}
+
+export function buildChatMarkVoicePlayedUrl(
+  config: MigrationTransportContext
+) {
+  return config.backendKind === "api"
+    ? buildMigrationApiUrl(config.backendApiUrl, migrationApiRoutes.chatMarkVoicePlayed)
+    : config.apiUrl;
+}
+
+export function buildCallAudioFetchUrl(
+  config: MigrationCallTransportContext,
+  sessionId: string,
+  afterSeq: number
+) {
+  const params = buildMigrationQueryParams({
+    cid: config.cid,
+    session_id: sessionId,
+    after_seq: String(Math.max(0, afterSeq))
+  } satisfies MigrationCallMediaFetchQuery);
+
+  if (config.backendKind === "api") {
+    return buildMigrationApiUrl(config.backendApiUrl, migrationApiRoutes.callAudioFetch, params);
+  }
+
+  return `${config.apiUrl}?${buildMigrationQueryParams({
     action: "call_audio_fetch",
+    after_seq: params.get("after_seq") || undefined,
     cid: config.cid,
-    session_id: sessionId,
-    after_seq: String(Math.max(0, afterSeq))
-  });
-
-  return `${config.apiUrl}?${params.toString()}`;
+    session_id: sessionId
+  }).toString()}`;
 }
 
-export function buildCallVideoFetchUrl(config: MigrationRuntimeConfig, sessionId: string, afterSeq: number) {
-  const params = new URLSearchParams({
-    action: "call_video_fetch",
+export function buildCallVideoFetchUrl(
+  config: MigrationCallTransportContext,
+  sessionId: string,
+  afterSeq: number
+) {
+  const params = buildMigrationQueryParams({
     cid: config.cid,
     session_id: sessionId,
     after_seq: String(Math.max(0, afterSeq))
-  });
+  } satisfies MigrationCallMediaFetchQuery);
 
-  return `${config.apiUrl}?${params.toString()}`;
+  if (config.backendKind === "api") {
+    return buildMigrationApiUrl(config.backendApiUrl, migrationApiRoutes.callVideoFetch, params);
+  }
+
+  return `${config.apiUrl}?${buildMigrationQueryParams({
+    action: "call_video_fetch",
+    after_seq: params.get("after_seq") || undefined,
+    cid: config.cid,
+    session_id: sessionId
+  }).toString()}`;
+}
+
+export function buildCallActionUrl(config: MigrationTransportContext) {
+  return config.backendKind === "api"
+    ? buildMigrationApiUrl(config.backendApiUrl, migrationApiRoutes.callAction)
+    : config.apiUrl;
 }

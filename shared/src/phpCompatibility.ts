@@ -1,4 +1,11 @@
 import type {
+  MigrationCallMediaChunk,
+  MigrationCallMediaChunksResponse,
+  MigrationChatBootstrapResponse,
+  MigrationChatUploadLimits,
+  MigrationRecentBootstrapResponse
+} from "./migrationApiTypes";
+import type {
   NormalizedPhpChatFetchPayload,
   NormalizedPhpReadStateResponse,
   PhpChatPreviewBootstrapResponse,
@@ -7,6 +14,7 @@ import type {
   PhpChatMessageRow,
   PhpChatReactionSummaryItem,
   PhpCurrentCall,
+  PhpIncomingCallSummary,
   PhpIncomingCallPollResponse,
   PhpMessageNotificationThread,
   PhpMessageNotificationsResponse,
@@ -181,6 +189,29 @@ function normalizeCurrentUserCryptoState(value: unknown): CurrentUserCryptoState
     privateKeyBox: isRecord(value.privateKeyBox)
       ? (value.privateKeyBox as unknown as CurrentUserCryptoState["privateKeyBox"])
       : null
+  };
+}
+
+function mapPhpChatUploadLimitsToMigrationChatUploadLimits(value: PhpChatUploadLimits): MigrationChatUploadLimits {
+  return {
+    imageMaxBytes: value.image_max_bytes,
+    imageMaxLabel: value.image_max_label,
+    enableVideoUploads: value.enable_video_uploads,
+    videoMaxBytes: value.video_max_bytes,
+    videoMaxLabel: value.video_max_label,
+    audioMaxBytes: value.audio_max_bytes,
+    audioMaxLabel: value.audio_max_label,
+    pdfMaxBytes: value.pdf_max_bytes,
+    pdfMaxLabel: value.pdf_max_label,
+    enableVoiceMessages: value.enable_voice_messages,
+    voiceMaxBytes: value.voice_max_bytes,
+    voiceMaxDurationSeconds: value.voice_max_duration_seconds,
+    voiceRecordingBitsPerSecond: value.voice_recording_bits_per_second,
+    callAudioMaxBytes: value.call_audio_max_bytes,
+    callAudioMaxDurationSeconds: value.call_audio_max_duration_seconds,
+    callVideoMaxBytes: value.call_video_max_bytes,
+    callVideoMaxDurationSeconds: value.call_video_max_duration_seconds,
+    mediaRetentionHours: value.media_retention_hours
   };
 }
 
@@ -398,6 +429,31 @@ export function normalizePhpMessageNotificationsResponse(payload: unknown): PhpM
   };
 }
 
+export function normalizePhpCallMediaChunksResponse(
+  payload: unknown,
+  fallbackMime: string
+): MigrationCallMediaChunksResponse {
+  if (!isRecord(payload)) {
+    return {
+      chunks: []
+    };
+  }
+
+  return {
+    chunks: (Array.isArray(payload.chunks) ? payload.chunks : [])
+      .filter(isRecord)
+      .map((chunk): MigrationCallMediaChunk => ({
+        id: normalizeString(chunk.id),
+        seq: Math.max(0, normalizeNumber(chunk.seq)),
+        from: normalizeString(chunk.from),
+        mime: normalizeString(chunk.mime) || fallbackMime,
+        durationMs: Math.max(0, normalizeNumber(chunk.duration_ms)),
+        streamUrl: normalizeString(chunk.stream_url)
+      }))
+      .filter((chunk) => chunk.id !== "" && chunk.streamUrl !== "")
+  };
+}
+
 export function normalizePhpRecentPreviewBootstrapResponse(payload: unknown): PhpRecentPreviewBootstrapResponse {
   if (!isRecord(payload)) {
     return {
@@ -435,6 +491,28 @@ export function normalizePhpRecentPreviewBootstrapResponse(payload: unknown): Ph
     app_download_url: normalizeString(payload.app_download_url),
     notice_admin_chat_url: normalizeString(payload.notice_admin_chat_url),
     poll_interval_ms: Math.max(3000, normalizeNumber(payload.poll_interval_ms) || 12000)
+  };
+}
+
+export function mapPhpRecentPreviewBootstrapToMigrationRecentBootstrapResponse(
+  payload: PhpRecentPreviewBootstrapResponse
+): MigrationRecentBootstrapResponse {
+  return {
+    ok: payload.ok,
+    pageTitle: payload.page_title,
+    recentThreadsApiUrl: payload.recent_threads_api_url,
+    currentUserEmail: payload.current_user_email,
+    csrfToken: payload.csrf_token,
+    settingsUrl: payload.settings_url,
+    legacyHomeUrl: payload.legacy_home_url,
+    logoutApiUrl: payload.logout_api_url,
+    currentUserName: payload.current_user_name,
+    currentUserAvatarUrl: payload.current_user_avatar_url,
+    currentUserAvatarInitial: payload.current_user_avatar_initial,
+    showAppDownload: payload.show_app_download,
+    appDownloadUrl: payload.app_download_url,
+    noticeAdminChatUrl: payload.notice_admin_chat_url,
+    pollIntervalMs: payload.poll_interval_ms
   };
 }
 
@@ -492,6 +570,34 @@ export function normalizePhpChatPreviewBootstrapResponse(payload: unknown): PhpC
   };
 }
 
+export function mapPhpChatPreviewBootstrapToMigrationChatBootstrapResponse(
+  payload: PhpChatPreviewBootstrapResponse
+): MigrationChatBootstrapResponse {
+  return {
+    ok: payload.ok,
+    pageTitle: payload.page_title,
+    chatFetchApiUrl: payload.chat_fetch_api_url,
+    pollIntervalMs: payload.poll_interval_ms,
+    threadType: payload.thread_type,
+    threadTitle: payload.thread_title,
+    threadSubtitle: payload.thread_subtitle,
+    threadAvatarUrl: payload.thread_avatar_url,
+    threadAvatarInitial: payload.thread_avatar_initial,
+    cid: payload.cid,
+    gid: payload.gid,
+    myEmail: payload.my_email,
+    apiUrl: payload.api_url,
+    csrfToken: payload.csrf_token,
+    emailNameMap: payload.email_name_map,
+    emailAvatarMap: payload.email_avatar_map,
+    otherEmail: payload.other_email,
+    otherPublicKey: payload.other_public_key,
+    groupMemberKeys: payload.group_member_keys,
+    uploadLimits: mapPhpChatUploadLimitsToMigrationChatUploadLimits(payload.upload_limits),
+    currentUserCrypto: payload.current_user_crypto
+  };
+}
+
 export function normalizePhpIncomingCallPollResponse(payload: unknown): PhpIncomingCallPollResponse {
   if (!isRecord(payload)) {
     return {
@@ -506,7 +612,22 @@ export function normalizePhpIncomingCallPollResponse(payload: unknown): PhpIncom
     ok: normalizeBoolean(payload.ok),
     unchanged: normalizeBoolean(payload.unchanged),
     version: Math.max(0, normalizeNumber(payload.version)),
-    call: normalizePhpCurrentCall(payload.call)
+    call: normalizePhpIncomingCallSummary(payload.call)
+  };
+}
+
+function normalizePhpIncomingCallSummary(value: unknown): PhpIncomingCallSummary | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  return {
+    session_id: normalizeString(value.session_id),
+    cid: normalizeString(value.cid),
+    chat_url: normalizeString(value.chat_url),
+    peer_email: normalizeString(value.peer_email),
+    peer_name: normalizeString(value.peer_name),
+    updated_at: Math.max(0, normalizeNumber(value.updated_at))
   };
 }
 

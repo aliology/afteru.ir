@@ -1,40 +1,45 @@
 import type {
   MigrationApiErrorResponse,
-  NormalizedPhpChatFetchPayload,
+  MigrationCallActionResponse,
+  MigrationCallMediaChunksResponse,
+  MigrationChatBootstrapResponse,
+  MigrationChatFetchResponse,
+  MigrationChatMessageMutationResponse,
+  MigrationHomeChatLinkResponse,
+  MigrationHomeRedirectResponse,
+  MigrationOkResponse,
+  MigrationRecentHomeCreateGroupBody,
+  MigrationRecentHomeLogoutBody,
+  MigrationRecentHomeSearchBody,
+  MigrationRecentBootstrapResponse,
+  MigrationRecentReadStateResponse,
+  MigrationRecentThreadsResponse,
+  MigrationVoicePlayedResponse,
   PhpCurrentCall,
+  PhpIncomingCallPollResponse,
   PhpMessageNotificationsResponse,
-  PhpChatMessageRow,
-  PhpChatPreviewBootstrapResponse,
-  PhpRecentPreviewBootstrapResponse
+  PhpChatMessageRow
 } from "@afteru/shared";
-import { migrationApiRoutes } from "@afteru/shared";
 import type {
   MigrationBootstrapApi,
   MigrationChatApi,
   MigrationCallApi,
   MigrationRecentApi
 } from "./migrationGateway";
-import type { MigrationPageConfig } from "../migrationTypes";
 import { normalizePhpMessageNotificationsResponse } from "@afteru/shared";
-import { mapPhpNotificationThreadToRecentThreadItem } from "@afteru/shared";
 import {
-  normalizePhpChatFetchPayload,
   normalizePhpChatMessageRow,
-  normalizePhpCurrentCall
+  normalizePhpCurrentCall,
+  normalizePhpIncomingCallPollResponse
 } from "@afteru/shared";
 import { sendPhpChatMessageWithUploadProgress } from "./phpApiClient";
-import {
-  fetchPhpCallAudioChunks,
-  fetchPhpCallVideoChunks
-} from "./phpApiClient";
-
-interface ApiHomeActionResponse {
-  chat_url?: string;
-  redirect_url?: string;
-}
 
 function urlSearchParamsToRecord(body: URLSearchParams) {
   return Object.fromEntries(body.entries());
+}
+
+function urlSearchParamsToTypedRecord<T extends object>(body: URLSearchParams): T {
+  return urlSearchParamsToRecord(body) as unknown as T;
 }
 
 function formDataToRecord(body: FormData) {
@@ -45,15 +50,6 @@ function formDataToRecord(body: FormData) {
     nextEntries[key] = value;
     return nextEntries;
   }, {});
-}
-
-function buildApiUrl(baseUrl: string, path: string, searchParams?: URLSearchParams) {
-  const normalizedBaseUrl = baseUrl.trim().replace(/\/+$/u, "");
-  if (normalizedBaseUrl === "") {
-    throw new Error("backendApiUrl is required when backendKind is set to api.");
-  }
-
-  return `${normalizedBaseUrl}${path}${searchParams ? `?${searchParams.toString()}` : ""}`;
 }
 
 function parseApiError(payload: unknown, fallbackMessage: string) {
@@ -90,7 +86,7 @@ async function fetchApiJson<T>(url: string, init?: RequestInit): Promise<T> {
   return payload as T;
 }
 
-async function postApiJson<T>(url: string, body: Record<string, string>): Promise<T> {
+async function postApiJson<T>(url: string, body: object): Promise<T> {
   return fetchApiJson<T>(url, {
     method: "POST",
     body: JSON.stringify(body),
@@ -102,27 +98,20 @@ async function postApiJson<T>(url: string, body: Record<string, string>): Promis
   });
 }
 
-export function createApiBootstrapApi(pageConfig: Pick<MigrationPageConfig, "backendApiUrl" | "cid" | "gid">): MigrationBootstrapApi {
+export function createApiBootstrapApi(): MigrationBootstrapApi {
   return {
-    async fetchChatPreviewBootstrap() {
-      const searchParams = new URLSearchParams();
-      if (pageConfig.gid) {
-        searchParams.set("gid", pageConfig.gid);
-      } else if (pageConfig.cid) {
-        searchParams.set("cid", pageConfig.cid);
-      }
-
-      return fetchApiJson<PhpChatPreviewBootstrapResponse>(
-        buildApiUrl(pageConfig.backendApiUrl, migrationApiRoutes.bootstrapChat, searchParams),
+    async fetchChatPreviewBootstrap(url) {
+      return fetchApiJson<MigrationChatBootstrapResponse>(
+        url,
         {
           cache: "no-store",
           credentials: "include"
         }
       );
     },
-    async fetchRecentPreviewBootstrap() {
-      return fetchApiJson<PhpRecentPreviewBootstrapResponse>(
-        buildApiUrl(pageConfig.backendApiUrl, migrationApiRoutes.bootstrapRecent),
+    async fetchRecentPreviewBootstrap(url) {
+      return fetchApiJson<MigrationRecentBootstrapResponse>(
+        url,
         {
           cache: "no-store",
           credentials: "include"
@@ -132,121 +121,111 @@ export function createApiBootstrapApi(pageConfig: Pick<MigrationPageConfig, "bac
   };
 }
 
-export function createApiRecentApi(pageConfig: Pick<MigrationPageConfig, "backendApiUrl">): MigrationRecentApi {
+export function createApiRecentApi(): MigrationRecentApi {
   return {
-    async createHomeGroup(_url, body) {
-      const payload = await postApiJson<ApiHomeActionResponse>(
-        buildApiUrl(pageConfig.backendApiUrl, migrationApiRoutes.recentHomeCreateGroup),
-        urlSearchParamsToRecord(body)
+    async createHomeGroup(url, body) {
+      const payload = await postApiJson<MigrationHomeChatLinkResponse>(
+        url,
+        urlSearchParamsToTypedRecord<MigrationRecentHomeCreateGroupBody>(body)
       );
 
-      if (typeof payload.chat_url !== "string" || payload.chat_url.trim() === "") {
+      if (typeof payload.chatUrl !== "string" || payload.chatUrl.trim() === "") {
         throw new Error("Group creation returned no chat link.");
       }
 
-      return payload.chat_url;
+      return payload.chatUrl;
     },
-    async fetchIncomingCallPoll() {
-      throw new Error("API incoming call polling is not wired yet.");
-    },
-    async fetchMessageNotifications() {
-      throw new Error("API message notifications are not wired yet.");
-    },
-    async fetchReadState() {
-      throw new Error("API read state is not wired yet.");
-    },
-    async fetchRecentThreads(_url) {
-      const legacyUrl = new URL(_url, window.location.origin);
-      const since = legacyUrl.searchParams.get("since") || "";
-      const searchParams = new URLSearchParams();
-      if (since !== "") {
-        searchParams.set("since", since);
-      }
-
-      const payload = normalizePhpMessageNotificationsResponse(
-        await fetchApiJson<PhpMessageNotificationsResponse>(
-          buildApiUrl(pageConfig.backendApiUrl, migrationApiRoutes.recentThreads, searchParams),
-          {
-            cache: "no-store",
-            credentials: "include"
-          }
-        )
+    async fetchIncomingCallPoll(url) {
+      return normalizePhpIncomingCallPollResponse(
+        await fetchApiJson<PhpIncomingCallPollResponse>(url, {
+          cache: "no-store",
+          credentials: "include"
+        })
       );
+    },
+    async fetchMessageNotifications(url) {
+      return normalizePhpMessageNotificationsResponse(
+        await fetchApiJson<PhpMessageNotificationsResponse>(url, {
+          cache: "no-store",
+          credentials: "include"
+        })
+      );
+    },
+    async fetchReadState(url) {
+      return fetchApiJson<MigrationRecentReadStateResponse>(url, {
+        cache: "no-store",
+        credentials: "include"
+      });
+    },
+    async fetchRecentThreads(url) {
+      const payload = await fetchApiJson<MigrationRecentThreadsResponse>(url, {
+        cache: "no-store",
+        credentials: "include"
+      });
 
       return {
         unchanged: payload.unchanged,
         version: payload.version,
-        threads: payload.threads
-          .map(mapPhpNotificationThreadToRecentThreadItem)
-          .filter((thread) => thread !== null)
+        threads: Array.isArray(payload.threads) ? payload.threads : []
       };
     },
-    async logoutHome(_url, body) {
-      const payload = await postApiJson<ApiHomeActionResponse>(
-        buildApiUrl(pageConfig.backendApiUrl, migrationApiRoutes.recentHomeLogout),
-        urlSearchParamsToRecord(body)
+    async logoutHome(url, body) {
+      const payload = await postApiJson<MigrationHomeRedirectResponse>(
+        url,
+        urlSearchParamsToTypedRecord<MigrationRecentHomeLogoutBody>(body)
       );
 
-      if (typeof payload.redirect_url !== "string" || payload.redirect_url.trim() === "") {
+      if (typeof payload.redirectUrl !== "string" || payload.redirectUrl.trim() === "") {
         throw new Error("Logout returned no redirect.");
       }
 
-      return payload.redirect_url;
+      return payload.redirectUrl;
     },
-    async searchHomeUser(_url, body) {
-      const payload = await postApiJson<ApiHomeActionResponse>(
-        buildApiUrl(pageConfig.backendApiUrl, migrationApiRoutes.recentHomeSearch),
-        urlSearchParamsToRecord(body)
+    async searchHomeUser(url, body) {
+      const payload = await postApiJson<MigrationHomeChatLinkResponse>(
+        url,
+        urlSearchParamsToTypedRecord<MigrationRecentHomeSearchBody>(body)
       );
 
-      if (typeof payload.chat_url !== "string" || payload.chat_url.trim() === "") {
+      if (typeof payload.chatUrl !== "string" || payload.chatUrl.trim() === "") {
         throw new Error("User search returned no chat link.");
       }
 
-      return payload.chat_url;
+      return payload.chatUrl;
     }
   };
 }
 
-export function createApiChatApi(pageConfig: Pick<MigrationPageConfig, "backendApiUrl">): MigrationChatApi {
+export function createApiChatApi(): MigrationChatApi {
   return {
-    async clearChatForMe(_url, body) {
-      await postApiJson(buildApiUrl(pageConfig.backendApiUrl, migrationApiRoutes.chatClearForMe), urlSearchParamsToRecord(body));
+    async clearChatForMe(url, body) {
+      await postApiJson<MigrationOkResponse>(url, urlSearchParamsToRecord(body));
     },
-    async deleteMessageForMe(_url, body) {
-      await postApiJson(buildApiUrl(pageConfig.backendApiUrl, migrationApiRoutes.chatDeleteMessageForMe), urlSearchParamsToRecord(body));
+    async deleteMessageForMe(url, body) {
+      await postApiJson<MigrationOkResponse>(url, urlSearchParamsToRecord(body));
     },
-    async editOwnMessage(_url, body) {
-      await postApiJson(buildApiUrl(pageConfig.backendApiUrl, migrationApiRoutes.chatEditOwnMessage), urlSearchParamsToRecord(body));
+    async editOwnMessage(url, body) {
+      await postApiJson<MigrationOkResponse>(url, urlSearchParamsToRecord(body));
     },
     async fetchChatMessages(url) {
-      const legacyUrl = new URL(url, window.location.origin);
-      return normalizePhpChatFetchPayload(
-        await fetchApiJson<NormalizedPhpChatFetchPayload>(
-          buildApiUrl(pageConfig.backendApiUrl, migrationApiRoutes.chatFetch, legacyUrl.searchParams),
-          {
-            cache: "no-store",
-            credentials: "include"
-          }
-        )
-      );
+      return fetchApiJson<MigrationChatFetchResponse>(url, {
+        cache: "no-store",
+        credentials: "include"
+      });
     },
-    async markVoicePlayed(_url, body) {
-      const payload = await postApiJson<{ delete_after?: number }>(
-        buildApiUrl(pageConfig.backendApiUrl, migrationApiRoutes.chatMarkVoicePlayed),
-        urlSearchParamsToRecord(body)
-      );
+    async markVoicePlayed(url, body) {
+      const payload = await postApiJson<MigrationVoicePlayedResponse>(url, urlSearchParamsToRecord(body));
 
-      const deleteAfter = Number(payload.delete_after || 0);
+      const deleteAfter = Number(payload.deleteAfter || 0);
       return Number.isFinite(deleteAfter) ? Math.max(0, deleteAfter) : 0;
     },
-    async sendMessage(_url, init) {
+    async sendMessage(url, init) {
       if (!(init?.body instanceof FormData)) {
         throw new Error("Chat send requires FormData.");
       }
 
-      const payload = await postApiJson<{ ok: true; message: PhpChatMessageRow }>(
-        buildApiUrl(pageConfig.backendApiUrl, migrationApiRoutes.chatSend),
+      const payload = await postApiJson<MigrationChatMessageMutationResponse>(
+        url,
         formDataToRecord(init.body)
       );
 
@@ -254,73 +233,51 @@ export function createApiChatApi(pageConfig: Pick<MigrationPageConfig, "backendA
     },
     async sendMessageWithUploadProgress(url, body, timeoutMs, onProgress) {
       return sendPhpChatMessageWithUploadProgress(
-        buildApiUrl(pageConfig.backendApiUrl, migrationApiRoutes.chatSend),
+        url,
         body,
         timeoutMs,
         onProgress
       );
     },
-    async setMessageReaction(_url, body) {
-      const payload = await postApiJson<{ ok: true; message: PhpChatMessageRow }>(
-        buildApiUrl(pageConfig.backendApiUrl, migrationApiRoutes.chatReactMessage),
-        urlSearchParamsToRecord(body)
-      );
+    async setMessageReaction(url, body) {
+      const payload = await postApiJson<MigrationChatMessageMutationResponse>(url, urlSearchParamsToRecord(body));
 
       return normalizePhpChatMessageRow(payload.message);
     }
   };
 }
 
-export function createApiCallApi(pageConfig: Pick<MigrationPageConfig, "backendApiUrl">): MigrationCallApi {
+export function createApiCallApi(): MigrationCallApi {
   return {
     async fetchAudioChunks(url) {
-      const legacyUrl = new URL(url, window.location.origin);
-      return fetchPhpCallAudioChunks(
-        buildApiUrl(pageConfig.backendApiUrl, migrationApiRoutes.callAudioFetch, legacyUrl.searchParams),
-        {
-          cache: "no-store",
-          credentials: "include"
-        }
-      );
+      return (await fetchApiJson<MigrationCallMediaChunksResponse>(url, {
+        cache: "no-store",
+        credentials: "include"
+      })).chunks;
     },
     async fetchVideoChunks(url) {
-      const legacyUrl = new URL(url, window.location.origin);
-      return fetchPhpCallVideoChunks(
-        buildApiUrl(pageConfig.backendApiUrl, migrationApiRoutes.callVideoFetch, legacyUrl.searchParams),
-        {
-          cache: "no-store",
-          credentials: "include"
-        }
-      );
+      return (await fetchApiJson<MigrationCallMediaChunksResponse>(url, {
+        cache: "no-store",
+        credentials: "include"
+      })).chunks;
     },
-    async submitAction(_url, body, fallbackMessage) {
+    async submitAction(url, body, fallbackMessage) {
       const hasBinaryValue = Array.from(body.values()).some((value) => typeof value !== "string");
 
       if (hasBinaryValue) {
-        const payload = await fetchApiJson<{ ok?: boolean; call?: PhpCurrentCall | null }>(
-          buildApiUrl(pageConfig.backendApiUrl, migrationApiRoutes.callAction),
-          {
-            method: "POST",
-            body,
-            cache: "no-store",
-            credentials: "include"
-          }
-        );
+        const payload = await fetchApiJson<MigrationCallActionResponse>(url, {
+          method: "POST",
+          body,
+          cache: "no-store",
+          credentials: "include"
+        });
 
-        return normalizePhpCurrentCall(payload?.call);
+        return normalizePhpCurrentCall(payload.call);
       }
 
-      const payload = await postApiJson<{ ok?: boolean; call?: PhpCurrentCall | null }>(
-        buildApiUrl(pageConfig.backendApiUrl, migrationApiRoutes.callAction),
-        formDataToRecord(body)
-      );
+      const payload = await postApiJson<MigrationCallActionResponse>(url, formDataToRecord(body));
 
-      const nextCall = normalizePhpCurrentCall(payload?.call);
-      if (payload && typeof payload === "object" && "ok" in payload && payload.ok === false) {
-        throw new Error(fallbackMessage);
-      }
-
-      return nextCall;
+      return normalizePhpCurrentCall(payload.call);
     }
   };
 }

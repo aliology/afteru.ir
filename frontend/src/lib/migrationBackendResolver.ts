@@ -23,23 +23,23 @@ import type {
 export function resolveMigrationBootstrapApi(
   config: Pick<MigrationPageConfig, "backendApiUrl" | "backendKind" | "cid" | "gid">
 ): MigrationBootstrapApi {
-  return config.backendKind === "api" ? createApiBootstrapApi(config) : migrationBootstrapApi;
+  return config.backendKind === "api" ? createApiBootstrapApi() : migrationBootstrapApi;
 }
 
 export function resolveMigrationRecentApi(
   config: Pick<MigrationPageConfig, "backendApiUrl" | "backendKind">
 ): MigrationRecentApi {
-  return config.backendKind === "api" ? createApiRecentApi(config) : migrationRecentApi;
+  return config.backendKind === "api" ? createApiRecentApi() : migrationRecentApi;
 }
 
 export function resolveMigrationChatApi(
   config: Pick<MigrationPageConfig, "backendApiUrl" | "backendKind">
 ): MigrationChatApi {
-  return config.backendKind === "api" ? createApiChatApi(config) : migrationChatApi;
+  return config.backendKind === "api" ? createApiChatApi() : migrationChatApi;
 }
 
 export function resolveMigrationCallApi(
   config: Pick<MigrationPageConfig, "backendApiUrl" | "backendKind">
 ): MigrationCallApi {
-  return config.backendKind === "api" ? createApiCallApi(config) : migrationCallApi;
+  return config.backendKind === "api" ? createApiCallApi() : migrationCallApi;
 }

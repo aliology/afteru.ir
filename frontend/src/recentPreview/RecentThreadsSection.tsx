@@ -18,7 +18,15 @@ function ThreadBadge({ thread }: { thread: RecentThreadItem }) {
   return null;
 }
 
-function RecentThreadCard({ config, thread }: { config: MigrationRuntimeConfig; thread: RecentThreadItem }) {
+function RecentThreadCard({
+  config,
+  onThreadOpen,
+  thread
+}: {
+  config: MigrationRuntimeConfig;
+  onThreadOpen: (threadId: string) => void;
+  thread: RecentThreadItem;
+}) {
   const isGroupThread = thread.type === "group";
   const hasUnread = thread.unread > 0;
   const hasReactionOnly = !hasUnread && thread.hasUnseenReaction;
@@ -36,6 +44,9 @@ function RecentThreadCard({ config, thread }: { config: MigrationRuntimeConfig; 
         ]
           .filter(Boolean)
           .join(" ")}
+        onClick={() => {
+          onThreadOpen(thread.threadId);
+        }}
       >
         <span className="recent-chat-thread-content">
           {thread.avatarUrl ? (
@@ -58,13 +69,15 @@ function RecentThreadCard({ config, thread }: { config: MigrationRuntimeConfig; 
 
 export function RecentThreadsSection({
   config,
-  threads,
   isLoading,
+  onThreadOpen,
+  threads,
   errorMessage
 }: {
   config: MigrationRuntimeConfig;
-  threads: RecentThreadItem[];
   isLoading: boolean;
+  onThreadOpen: (threadId: string) => void;
+  threads: RecentThreadItem[];
   errorMessage: string;
 }) {
   if (isLoading) {
@@ -108,7 +121,7 @@ export function RecentThreadsSection({
       </div>
       <ul className="user-list migrationRecentThreadsList">
         {threads.map((thread) => (
-          <RecentThreadCard key={thread.threadId} config={config} thread={thread} />
+          <RecentThreadCard key={thread.threadId} config={config} onThreadOpen={onThreadOpen} thread={thread} />
         ))}
       </ul>
     </section>

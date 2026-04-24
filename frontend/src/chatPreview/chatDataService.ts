@@ -2,18 +2,29 @@ import type {
   NormalizedPhpChatFetchPayload,
   PhpChatMessageRow
 } from "@afteru/shared";
-import { buildChatFetchUrl, buildChatSendUrl } from "../migrationConfig";
+import { buildChatTransportContext } from "../lib/migrationTransportContext";
+import {
+  buildChatClearForMeUrl,
+  buildChatDeleteMessageForMeUrl,
+  buildChatEditOwnMessageUrl,
+  buildChatFetchUrl,
+  buildChatMarkVoicePlayedUrl,
+  buildChatReactMessageUrl,
+  buildChatSendUrl
+} from "../migrationConfig";
 import { resolveMigrationChatApi } from "../lib/migrationBackendResolver";
-import type { MigrationRuntimeConfig } from "../migrationTypes";
+import type { MigrationChatTransportContext, MigrationTransportContext } from "../migrationTypes";
 
 export function fetchChatMessagesPage(
-  config: Pick<MigrationRuntimeConfig, "backendApiUrl" | "backendKind" | "chatFetchApiUrl" | "cid" | "gid">,
+  config: MigrationChatTransportContext,
   lastCursorTime: number,
   beforeCursorTime = 0,
   limit = 0
 ): Promise<NormalizedPhpChatFetchPayload> {
-  return resolveMigrationChatApi(config).fetchChatMessages(
-    buildChatFetchUrl(config as MigrationRuntimeConfig, lastCursorTime, beforeCursorTime, limit),
+  const transport = buildChatTransportContext(config);
+
+  return resolveMigrationChatApi(transport).fetchChatMessages(
+    buildChatFetchUrl(transport, lastCursorTime, beforeCursorTime, limit),
     {
       credentials: "same-origin",
       cache: "no-store"
@@ -22,27 +33,27 @@ export function fetchChatMessagesPage(
 }
 
 export function editOwnChatMessage(
-  config: Pick<MigrationRuntimeConfig, "apiUrl" | "backendApiUrl" | "backendKind">,
+  config: MigrationTransportContext,
   body: URLSearchParams
 ) {
-  return resolveMigrationChatApi(config).editOwnMessage(buildChatSendUrl(config as MigrationRuntimeConfig), body);
+  return resolveMigrationChatApi(config).editOwnMessage(buildChatEditOwnMessageUrl(config), body);
 }
 
 export function sendChatMessage(
-  config: Pick<MigrationRuntimeConfig, "apiUrl" | "backendApiUrl" | "backendKind">,
+  config: MigrationTransportContext,
   init?: RequestInit
 ): Promise<PhpChatMessageRow> {
-  return resolveMigrationChatApi(config).sendMessage(buildChatSendUrl(config as MigrationRuntimeConfig), init);
+  return resolveMigrationChatApi(config).sendMessage(buildChatSendUrl(config), init);
 }
 
 export function sendChatMessageWithUploadProgress(
-  config: Pick<MigrationRuntimeConfig, "apiUrl" | "backendApiUrl" | "backendKind">,
+  config: MigrationTransportContext,
   body: FormData,
   timeoutMs: number,
   onProgress?: (progressValue: number) => void
 ): Promise<PhpChatMessageRow> {
   return resolveMigrationChatApi(config).sendMessageWithUploadProgress(
-    buildChatSendUrl(config as MigrationRuntimeConfig),
+    buildChatSendUrl(config),
     body,
     timeoutMs,
     onProgress
@@ -50,29 +61,29 @@ export function sendChatMessageWithUploadProgress(
 }
 
 export function deleteChatMessageForMe(
-  config: Pick<MigrationRuntimeConfig, "apiUrl" | "backendApiUrl" | "backendKind">,
+  config: MigrationTransportContext,
   body: URLSearchParams
 ) {
-  return resolveMigrationChatApi(config).deleteMessageForMe(buildChatSendUrl(config as MigrationRuntimeConfig), body);
+  return resolveMigrationChatApi(config).deleteMessageForMe(buildChatDeleteMessageForMeUrl(config), body);
 }
 
 export function clearChatForMe(
-  config: Pick<MigrationRuntimeConfig, "apiUrl" | "backendApiUrl" | "backendKind">,
+  config: MigrationTransportContext,
   body: URLSearchParams
 ) {
-  return resolveMigrationChatApi(config).clearChatForMe(buildChatSendUrl(config as MigrationRuntimeConfig), body);
+  return resolveMigrationChatApi(config).clearChatForMe(buildChatClearForMeUrl(config), body);
 }
 
 export function reactToChatMessage(
-  config: Pick<MigrationRuntimeConfig, "apiUrl" | "backendApiUrl" | "backendKind">,
+  config: MigrationTransportContext,
   body: URLSearchParams
 ) {
-  return resolveMigrationChatApi(config).setMessageReaction(buildChatSendUrl(config as MigrationRuntimeConfig), body);
+  return resolveMigrationChatApi(config).setMessageReaction(buildChatReactMessageUrl(config), body);
 }
 
 export function markChatVoicePlayed(
-  config: Pick<MigrationRuntimeConfig, "apiUrl" | "backendApiUrl" | "backendKind">,
+  config: MigrationTransportContext,
   body: URLSearchParams
 ) {
-  return resolveMigrationChatApi(config).markVoicePlayed(buildChatSendUrl(config as MigrationRuntimeConfig), body);
+  return resolveMigrationChatApi(config).markVoicePlayed(buildChatMarkVoicePlayedUrl(config), body);
 }

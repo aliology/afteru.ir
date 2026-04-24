@@ -109,11 +109,20 @@ export interface NormalizedPhpReadStateResponse {
   currentCall: PhpCurrentCall | null;
 }
 
+export interface PhpIncomingCallSummary {
+  session_id: string;
+  cid: string;
+  chat_url: string;
+  peer_email: string;
+  peer_name: string;
+  updated_at: number;
+}
+
 export interface PhpIncomingCallPollResponse {
   ok: boolean;
   unchanged: boolean;
   version: number;
-  call: PhpCurrentCall | null;
+  call: PhpIncomingCallSummary | null;
 }
 
 export interface PhpMessageNotificationThread {

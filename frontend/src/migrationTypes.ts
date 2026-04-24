@@ -77,6 +77,31 @@ export interface MigrationRuntimeConfig extends MigrationPageConfig {
   currentUserCrypto: CurrentUserCryptoState | null;
 }
 
+export interface MigrationTransportContext {
+  apiUrl: string;
+  backendApiUrl: string;
+  backendKind: MigrationBackendKind;
+}
+
+export interface MigrationRecentTransportContext extends MigrationTransportContext {
+  logoutApiUrl: string;
+  recentThreadsApiUrl: string;
+}
+
+export interface MigrationChatTransportContext extends MigrationTransportContext {
+  chatFetchApiUrl: string;
+  cid: string;
+  gid: string;
+}
+
+export interface MigrationCallTransportContext extends MigrationTransportContext {
+  cid: string;
+}
+
+export interface MigrationNotificationTransportContext extends MigrationTransportContext {
+  csrfToken: string;
+}
+
 export interface ReplyTargetMessage {
   id: string;
   from: string;
@@ -93,9 +118,38 @@ export interface ReplyTargetMessage {
   pdfExpired: boolean;
 }
 
+export interface MigrationBrowserRuntime {
+  absoluteApiUrl: string;
+  csrfToken: string;
+  currentUserCrypto: CurrentUserCryptoState | null;
+  myEmail: string;
+  notificationTransport: {
+    pushAckUrl: string;
+    pushPollUrl: string;
+    pushPublicKeyUrl: string;
+    pushSubscribeUrl: string;
+    pushTestUrl: string;
+  };
+}
+
+export interface MigrationServiceWorkerPollConfig {
+  messageNotificationsUrl: string;
+  pushAckUrl: string;
+  pushPollUrl: string;
+}
+
 declare global {
   interface Window {
+    AfteruAndroid?: {
+      configureBackgroundNotifications?: (apiUrl: string, enabled: boolean) => void;
+      notificationPermission?: () => string;
+      openNotificationSettings?: () => void;
+      requestNotificationPermission?: () => void;
+      showNotification?: (title: string, body: string, url: string, tag: string) => boolean;
+      updateBackgroundNotificationSnapshot?: (snapshotJson: string) => void;
+    };
     AfteruMigrationConfig?: Partial<MigrationPageConfig & MigrationRuntimeConfig>;
+    AfteruMigrationRuntime?: MigrationBrowserRuntime;
     API_URL?: string;
     CSRF_TOKEN?: string;
     ChatCrypto?: {
@@ -111,5 +165,33 @@ declare global {
     };
     CURRENT_USER_CRYPTO?: CurrentUserCryptoState | null;
     MY_EMAIL?: string;
+    SiteNotifications?: {
+      ensurePushSubscription?: (
+        config: MigrationNotificationTransportContext
+      ) => Promise<boolean>;
+      ensureServiceWorkerRegistration?: () => Promise<ServiceWorkerRegistration | null>;
+      isSupported?: () => boolean;
+      openPermissionSettings?: () => boolean;
+      permission: () => string;
+      requestPermission?: () => Promise<string>;
+      sendTestPush?: (
+        config: MigrationNotificationTransportContext
+      ) => Promise<boolean>;
+      showNotification: (
+        title: string,
+        options?: {
+          body?: string;
+          icon?: string;
+          tag?: string;
+          url?: string;
+        }
+      ) => Promise<boolean>;
+      supportsRemotePush?: () => boolean;
+    };
+    SiteTabAttention?: {
+      markThreadRead: (threadId: string) => boolean;
+      refreshNow: () => void;
+    };
+    refreshRecentChatsNow?: () => void;
   }
 }

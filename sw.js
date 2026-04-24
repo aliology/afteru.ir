@@ -112,7 +112,11 @@ async function _showQueuedPushEvents() {
         return;
     }
 
-    const response = await fetch('/api?action=push_poll&endpoint_hash=' + encodeURIComponent(endpointHash) + '&_=' + Date.now(), {
+    const pollUrl = new URL((_bgPoll.config && _bgPoll.config.pushPollUrl) || '/api?action=push_poll', self.location.origin);
+    pollUrl.searchParams.set('endpoint_hash', endpointHash);
+    pollUrl.searchParams.set('_', String(Date.now()));
+
+    const response = await fetch(pollUrl.toString(), {
         cache: 'no-store',
     });
     if (!response.ok) {
@@ -145,7 +149,7 @@ async function _ackDeliveredPushEvents(eventIds) {
     body.set('endpoint_hash', endpointHash);
     body.set('event_ids', JSON.stringify(eventIds));
 
-    await fetch('/api', {
+    await fetch((_bgPoll.config && _bgPoll.config.pushAckUrl) || '/api', {
         method: 'POST',
         body: body,
         cache: 'no-store',
@@ -262,7 +266,12 @@ self.addEventListener('message', function(event) {
     const d = event && event.data;
     if (!d) return;
     if (d.type === 'notification-poll-start') {
-        _bgPoll.config = { apiUrl: String(d.apiUrl || '') };
+        const pollConfig = d.pollConfig && typeof d.pollConfig === 'object' ? d.pollConfig : {};
+        _bgPoll.config = {
+            messageNotificationsUrl: String(pollConfig.messageNotificationsUrl || ''),
+            pushAckUrl: String(pollConfig.pushAckUrl || ''),
+            pushPollUrl: String(pollConfig.pushPollUrl || ''),
+        };
         _bgPoll.snapshot = (d.snapshot && typeof d.snapshot === 'object') ? d.snapshot : {};
         _bgPoll.version = Math.max(0, Number(d.version || 0));
         if (!_bgPoll.running) {
@@ -276,7 +285,7 @@ self.addEventListener('message', function(event) {
 
 async function _bgPollLoop() {
     _bgPoll.running = true;
-    while (_bgPoll.running && _bgPoll.config && _bgPoll.config.apiUrl) {
+    while (_bgPoll.running && _bgPoll.config && _bgPoll.config.messageNotificationsUrl) {
         await _bgPollOnce().catch(function() {});
         if (!_bgPoll.running) break;
         await new Promise(function(r) { setTimeout(r, 30000); });
@@ -285,20 +294,17 @@ async function _bgPollLoop() {
 }
 
 async function _bgPollOnce() {
-    const apiUrl = _bgPoll.config && _bgPoll.config.apiUrl;
-    if (!apiUrl) return;
+    const messageNotificationsUrl = _bgPoll.config && _bgPoll.config.messageNotificationsUrl;
+    if (!messageNotificationsUrl) return;
 
-    const res = await fetch(
-        apiUrl
-        + '?action=message_notifications&since='
-        + encodeURIComponent(String(_bgPoll.version || 0))
-        + '&_='
-        + Date.now(),
-        {
-            cache: 'no-store',
-            credentials: 'include',
-        }
-    );
+    const pollUrl = new URL(messageNotificationsUrl, self.location.origin);
+    pollUrl.searchParams.set('since', String(_bgPoll.version || 0));
+    pollUrl.searchParams.set('_', String(Date.now()));
+
+    const res = await fetch(pollUrl.toString(), {
+        cache: 'no-store',
+        credentials: 'include',
+    });
     if (!res.ok) return;
 
     const data = await res.json();

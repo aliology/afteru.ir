@@ -1,16 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
 import { readMigrationPageConfig } from "../migrationConfig";
+import { buildMigrationBrowserRuntime } from "./migrationRuntimeContext";
 import type {
   MigrationPageConfig,
   MigrationRuntimeConfig
 } from "../migrationTypes";
 import { loadMigrationRuntimeConfig } from "./migrationBootstrapService";
 
-function applyChatPreviewGlobals(config: MigrationRuntimeConfig) {
-  window.API_URL = new URL(config.apiUrl, window.location.origin).toString();
-  window.CSRF_TOKEN = config.csrfToken;
-  window.MY_EMAIL = config.myEmail;
-  window.CURRENT_USER_CRYPTO = config.currentUserCrypto;
+function applyPreviewGlobals(config: MigrationRuntimeConfig) {
+  const runtime = buildMigrationBrowserRuntime(config);
+
+  window.AfteruMigrationRuntime = runtime;
+  window.API_URL = runtime.absoluteApiUrl;
+  window.CSRF_TOKEN = runtime.csrfToken;
+  window.MY_EMAIL = runtime.myEmail;
+  window.CURRENT_USER_CRYPTO = runtime.currentUserCrypto;
 }
 
 export function useMigrationBootstrap() {
@@ -42,9 +46,7 @@ export function useMigrationBootstrap() {
         }
 
         document.title = nextConfig.pageTitle;
-        if (currentPageConfig.pageKind === "chatPreview") {
-          applyChatPreviewGlobals(nextConfig);
-        }
+        applyPreviewGlobals(nextConfig);
 
         setConfig(nextConfig);
         setBootstrapError("");

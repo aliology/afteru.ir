@@ -1,11 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { PhpCurrentCall } from "@afteru/shared";
-import type { PhpCallAudioChunk, PhpCallVideoChunk } from "../lib/migrationGateway";
-import {
-  buildCallAudioFetchUrl,
-  buildCallVideoFetchUrl,
-  buildChatSendUrl
-} from "../migrationConfig";
+import type { MigrationCallMediaChunk, PhpCurrentCall } from "@afteru/shared";
 import {
   callSupportsRequiredFeatures,
   callVideoFileExtension,
@@ -59,12 +53,12 @@ export function useCallRelay(config: MigrationRuntimeConfig): ChatCallController
   const callAudioPollInFlightRef = useRef(false);
   const callVideoPollTimerRef = useRef(0);
   const callVideoPollInFlightRef = useRef(false);
-  const callPlaybackQueueRef = useRef<PhpCallAudioChunk[]>([]);
+  const callPlaybackQueueRef = useRef<MigrationCallMediaChunk[]>([]);
   const playedCallChunkIdsRef = useRef(new Set<string>());
   const isCallChunkPlayingRef = useRef(false);
   const lastCallAudioSeqRef = useRef(0);
   const currentCallAudioSessionIdRef = useRef("");
-  const callVideoPlaybackQueueRef = useRef<PhpCallVideoChunk[]>([]);
+  const callVideoPlaybackQueueRef = useRef<MigrationCallMediaChunk[]>([]);
   const playedCallVideoChunkIdsRef = useRef(new Set<string>());
   const isCallVideoChunkPlayingRef = useRef(false);
   const lastCallVideoSeqRef = useRef(0);

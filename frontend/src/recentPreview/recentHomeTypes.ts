@@ -1,5 +1,5 @@
 import type { FormEvent } from "react";
-import type { RecentThreadItem } from "@afteru/shared";
+import type { PhpIncomingCallSummary, RecentThreadItem } from "@afteru/shared";
 
 export interface RecentHomeController {
   addGroupMember: () => void;
@@ -24,11 +24,20 @@ export interface RecentHomeController {
 
 export interface RecentThreadsController {
   errorMessage: string;
+  handleThreadOpen: (threadId: string) => void;
   isLoading: boolean;
   threads: RecentThreadItem[];
 }
 
+export interface RecentIncomingCallController {
+  handleAnswer: () => void;
+  handleDecline: () => Promise<void>;
+  incomingCall: PhpIncomingCallSummary | null;
+  isDeclining: boolean;
+}
+
 export interface RecentPreviewScreenController {
   home: RecentHomeController;
+  incomingCall: RecentIncomingCallController;
   threads: RecentThreadsController;
 }
