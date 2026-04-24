@@ -86,6 +86,78 @@ self.addEventListener('fetch', function(event) {
 // even after Android suspends the page's JavaScript thread.
 let _bgPoll = { running: false, config: null, snapshot: {}, version: 0 };
 
+function _readString(value) {
+    return typeof value === 'string' ? value : '';
+}
+
+function _readNumber(value) {
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.max(0, number) : 0;
+}
+
+function _normalizePushEvent(value) {
+    if (!value || typeof value !== 'object') {
+        return null;
+    }
+
+    const type = _readString(value.type).trim().toLowerCase() === 'call' ? 'call' : 'message';
+    return {
+        body: _readString(value.body),
+        id: _readString(value.id),
+        tag: _readString(value.tag),
+        title: _readString(value.title),
+        type: type,
+        url: _readString(value.url),
+    };
+}
+
+function _normalizePushEvents(payload) {
+    const rawEvents = payload && Array.isArray(payload.events) ? payload.events : [];
+    return rawEvents.map(_normalizePushEvent).filter(function(event) {
+        return !!event && event.title.trim() !== '';
+    });
+}
+
+function _normalizeThreadAttentionItem(value) {
+    if (!value || typeof value !== 'object') {
+        return null;
+    }
+
+    return {
+        hasUnseenReaction: !!(value.hasUnseenReaction || value.has_unseen_reaction),
+        latestReactionAt: _readNumber(value.latestReactionAt || value.latest_reaction_at),
+        latestUnreadAt: _readNumber(value.latestUnreadAt || value.latest_unread_at),
+        notificationPreview: _readString(value.notificationPreview || value.notification_preview || 'پیام جدید'),
+        notificationSenderLabel: _readString(value.notificationSenderLabel || value.notification_sender_label),
+        threadId: _readString(value.threadId || value.thread_id),
+        threadType: _readString(value.threadType || value.type),
+        unread: _readNumber(value.unread),
+        url: _readString(value.url || '/'),
+        label: _readString(value.label),
+    };
+}
+
+function _normalizeThreadAttentionSnapshot(snapshot) {
+    if (!snapshot || typeof snapshot !== 'object') {
+        return {};
+    }
+
+    return Object.keys(snapshot).reduce(function(nextSnapshot, key) {
+        const item = _normalizeThreadAttentionItem(snapshot[key]);
+        if (item && item.threadId !== '') {
+            nextSnapshot[item.threadId] = item;
+        }
+        return nextSnapshot;
+    }, {});
+}
+
+function _normalizeRecentThreads(payload) {
+    const rawThreads = payload && Array.isArray(payload.threads) ? payload.threads : [];
+    return rawThreads.map(_normalizeThreadAttentionItem).filter(function(thread) {
+        return !!thread && thread.threadId !== '';
+    });
+}
+
 async function _currentPushEndpointHash() {
     if (!self.registration || !self.registration.pushManager) {
         return '';
@@ -124,17 +196,13 @@ async function _showQueuedPushEvents() {
     }
 
     const payload = await response.json();
-    const events = Array.isArray(payload && payload.events) ? payload.events : [];
+    const events = _normalizePushEvents(payload);
     for (const item of events) {
-        if (!item || !item.title) {
+        if (await _shouldSuppressVisibleThreadNotification(item.url || '/')) {
             continue;
         }
 
-        if (await _shouldSuppressVisibleThreadNotification(String(item.url || '/'))) {
-            continue;
-        }
-
-        await self.registration.showNotification(String(item.title || 'اعلان جدید'), _pushNotificationOptions(item));
+        await self.registration.showNotification(item.title || 'اعلان جدید', _pushNotificationOptions(item));
     }
 }
 
@@ -157,24 +225,20 @@ async function _ackDeliveredPushEvents(eventIds) {
 }
 
 async function _showPayloadPushEvents(payload) {
-    const events = Array.isArray(payload && payload.events) ? payload.events : [];
+    const events = _normalizePushEvents(payload);
     const deliveredIds = [];
 
     for (const item of events) {
-        if (!item || !item.title) {
-            continue;
-        }
-
-        const eventId = String(item.id || '').trim();
+        const eventId = item.id.trim();
         if (eventId !== '') {
             deliveredIds.push(eventId);
         }
 
-        if (await _shouldSuppressVisibleThreadNotification(String(item.url || '/'))) {
+        if (await _shouldSuppressVisibleThreadNotification(item.url || '/')) {
             continue;
         }
 
-        await self.registration.showNotification(String(item.title || 'اعلان جدید'), _pushNotificationOptions(item));
+        await self.registration.showNotification(item.title || 'اعلان جدید', _pushNotificationOptions(item));
     }
 
     if (deliveredIds.length > 0) {
@@ -272,7 +336,7 @@ self.addEventListener('message', function(event) {
             pushAckUrl: String(pollConfig.pushAckUrl || ''),
             pushPollUrl: String(pollConfig.pushPollUrl || ''),
         };
-        _bgPoll.snapshot = (d.snapshot && typeof d.snapshot === 'object') ? d.snapshot : {};
+        _bgPoll.snapshot = _normalizeThreadAttentionSnapshot(d.snapshot);
         _bgPoll.version = Math.max(0, Number(d.version || 0));
         if (!_bgPoll.running) {
             // event.waitUntil keeps the SW alive for the duration of the promise
@@ -315,20 +379,11 @@ async function _bgPollOnce() {
         return;
     }
 
-    const threads = Array.isArray(data && data.threads) ? data.threads : [];
+    const threads = _normalizeRecentThreads(data);
     const next = {};
 
-    threads.forEach(function(t) {
-        if (!t || !t.thread_id) return;
-        next[String(t.thread_id)] = {
-            unread: Math.max(0, Number(t.unread || 0)),
-            latest_unread_at: Math.max(0, Number(t.latest_unread_at || 0)),
-            label: String(t.label || ''),
-            type: String(t.type || ''),
-            url: String(t.url || '/'),
-            notification_sender_label: String(t.notification_sender_label || ''),
-            notification_preview: String(t.notification_preview || 'پیام جدید'),
-        };
+    threads.forEach(function(thread) {
+        next[String(thread.threadId)] = thread;
     });
 
     const prev = _bgPoll.snapshot;
@@ -339,15 +394,15 @@ async function _bgPollOnce() {
     Object.keys(next).forEach(function(id) {
         const n = next[id];
         const p = prev[id] || {};
-        const prevTime = Math.max(0, Number(p.latest_unread_at || 0));
-        if (n.unread <= 0 || n.latest_unread_at <= prevTime) return;
+        const prevTime = Math.max(0, Number(p.latestUnreadAt || 0));
+        if (n.unread <= 0 || n.latestUnreadAt <= prevTime) return;
 
-        const sender = n.notification_sender_label.trim();
-        const preview = (n.notification_preview || 'پیام جدید').trim();
-        const title = n.type === 'group'
+        const sender = n.notificationSenderLabel.trim();
+        const preview = (n.notificationPreview || 'پیام جدید').trim();
+        const title = n.threadType === 'group'
             ? 'پیام جدید در ' + (n.label || 'گروه')
             : (sender ? 'پیام جدید از ' + sender : 'پیام جدید');
-        const body = (n.type === 'group' && sender) ? sender + ': ' + preview : preview;
+        const body = (n.threadType === 'group' && sender) ? sender + ': ' + preview : preview;
 
         _shouldSuppressVisibleThreadNotification(n.url).then(function(shouldSuppress) {
             if (shouldSuppress) {

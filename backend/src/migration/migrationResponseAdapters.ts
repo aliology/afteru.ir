@@ -26,6 +26,9 @@ import type {
   MigrationHomeRedirectResponse,
   MigrationIncomingCallPollResponse,
   MigrationMessageNotificationsResponse,
+  MigrationNotificationPushEvent,
+  MigrationNotificationPushPollResponse,
+  MigrationNotificationPushPublicKeyResponse,
   MigrationOkResponse,
   MigrationRecentBootstrapResponse,
   MigrationRecentReadStateResponse,
@@ -53,6 +56,23 @@ function readNumberField(payload: unknown, key: string) {
 
   const value = Number((payload as Record<string, unknown>)[key]);
   return Number.isFinite(value) ? Math.max(0, value) : 0;
+}
+
+function adaptNotificationPushEvent(value: unknown): MigrationNotificationPushEvent | null {
+  const payload = value && typeof value === "object" ? value as Record<string, unknown> : null;
+  if (!payload) {
+    return null;
+  }
+
+  const type = readStringField(payload, "type").toLowerCase() === "call" ? "call" : "message";
+  return {
+    id: readStringField(payload, "id"),
+    type,
+    title: readStringField(payload, "title"),
+    body: readStringField(payload, "body"),
+    url: readStringField(payload, "url"),
+    tag: readStringField(payload, "tag")
+  };
 }
 
 export function adaptRecentBootstrapPayload(payload: unknown): MigrationRecentBootstrapResponse {
@@ -90,6 +110,26 @@ export function adaptRecentMessageNotificationsPayload(payload: unknown): Migrat
   return mapPhpMessageNotificationsToMigrationMessageNotificationsResponse(
     normalizePhpMessageNotificationsResponse(payload)
   );
+}
+
+export function adaptNotificationPushPublicKeyPayload(payload: unknown): MigrationNotificationPushPublicKeyResponse {
+  return {
+    ok: true,
+    publicKey: readStringField(payload, "public_key")
+  };
+}
+
+export function adaptNotificationPushPollPayload(payload: unknown): MigrationNotificationPushPollResponse {
+  const events = payload && typeof payload === "object" && Array.isArray((payload as { events?: unknown[] }).events)
+    ? (payload as { events: unknown[] }).events
+    : [];
+
+  return {
+    ok: true,
+    events: events
+      .map(adaptNotificationPushEvent)
+      .filter((event): event is MigrationNotificationPushEvent => event !== null)
+  };
 }
 
 export function adaptRecentReadStatePayload(payload: unknown): MigrationRecentReadStateResponse {

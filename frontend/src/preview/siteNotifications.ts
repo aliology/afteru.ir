@@ -4,6 +4,7 @@ import {
   buildNotificationPushTestUrl
 } from "../migrationConfig";
 import type {
+  MigrationNotificationPushPublicKeyResponse,
   MigrationNotificationPushSubscribeBody,
   MigrationNotificationPushTestBody
 } from "@afteru/shared";
@@ -115,8 +116,10 @@ async function fetchPushPublicKey(config: MigrationNotificationTransportContext)
           throw new Error("push-public-key");
         }
 
-        const payload = await response.json() as { ok?: boolean; public_key?: string };
-        return payload.ok === true ? String(payload.public_key || "") : "";
+        const payload = await response.json() as MigrationNotificationPushPublicKeyResponse & {
+          public_key?: string;
+        };
+        return payload.ok === true ? String(payload.publicKey || payload.public_key || "") : "";
       })
       .catch(() => {
         pushPublicKeyPromise = null;

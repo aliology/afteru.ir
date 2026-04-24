@@ -19,6 +19,8 @@ import {
   adaptChatFetchPayload,
   adaptHomeChatLinkPayload,
   adaptHomeRedirectPayload,
+  adaptNotificationPushPollPayload,
+  adaptNotificationPushPublicKeyPayload,
   adaptOkPayload,
   adaptRecentBootstrapPayload,
   adaptRecentIncomingCallsPayload,
@@ -120,20 +122,20 @@ export const migrationJsonGetRouteDefinitions: readonly BackendMigrationJsonGetR
     legacyAction: migrationLegacyPhpActions.callVideoFetch,
     buildPayload: buildQueryPayload,
     map: adaptCallVideoFetchPayload
-  }
-] as const;
-
-export const migrationPassthroughGetRouteDefinitions: readonly BackendMigrationPassthroughGetRouteDefinition[] = [
+  },
   {
     route: migrationApiRoutes.notificationPushPublicKey,
-    legacyAction: migrationLegacyPhpActions.notificationPushPublicKey
+    legacyAction: migrationLegacyPhpActions.notificationPushPublicKey,
+    map: adaptNotificationPushPublicKeyPayload
   },
   {
     route: migrationApiRoutes.notificationPushPoll,
     legacyAction: migrationLegacyPhpActions.notificationPushPoll,
-    buildPayload: buildQueryPayload
+    buildPayload: buildQueryPayload,
+    map: adaptNotificationPushPollPayload
   }
 ] as const;
+export const migrationPassthroughGetRouteDefinitions: readonly BackendMigrationPassthroughGetRouteDefinition[] = [] as const;
 
 export const migrationMultipartJsonPostRouteDefinitions: readonly BackendMigrationMultipartJsonPostRouteDefinition[] = [
   {

@@ -261,6 +261,32 @@ export interface MigrationMessageNotificationsResponse {
   threads: RecentThreadItem[];
 }
 
+export type MigrationNotificationPushEventType = "message" | "call";
+
+export interface MigrationNotificationPushEvent {
+  id: string;
+  type: MigrationNotificationPushEventType;
+  title: string;
+  body: string;
+  url: string;
+  tag: string;
+}
+
+export interface MigrationNotificationPushPayload {
+  type: "afteru-push";
+  events: MigrationNotificationPushEvent[];
+}
+
+export interface MigrationNotificationPushPollResponse {
+  ok: true;
+  events: MigrationNotificationPushEvent[];
+}
+
+export interface MigrationNotificationPushPublicKeyResponse {
+  ok: true;
+  publicKey: string;
+}
+
 export interface MigrationRecentThreadsResponse {
   ok: boolean;
   unchanged: boolean;

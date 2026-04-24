@@ -3,28 +3,27 @@ import type { RecentThreadItem } from "@afteru/shared";
 import { buildMigrationBrowserRuntime, buildMigrationServiceWorkerPollConfig } from "../preview/migrationRuntimeContext";
 import { fetchRecentThreadsPage } from "./recentDataService";
 import type { RecentThreadsController } from "./recentHomeTypes";
-import type { MigrationServiceWorkerPollConfig } from "../migrationTypes";
-
-interface RecentThreadAttentionSnapshotItem {
-  has_unseen_reaction: boolean;
-  latest_reaction_at: number;
-  latest_unread_at: number;
-  thread_id: string;
-  unread: number;
-}
+import type {
+  MigrationServiceWorkerMessage,
+  MigrationThreadAttentionSnapshotItem
+} from "../migrationTypes";
 
 function buildSnapshotStorageKey(myEmail: string) {
   return `message-notification-snapshot:${myEmail.trim().toLowerCase()}`;
 }
 
 function buildThreadAttentionSnapshot(threads: RecentThreadItem[]) {
-  return threads.reduce<Record<string, RecentThreadAttentionSnapshotItem>>((nextSnapshot, thread) => {
+  return threads.reduce<Record<string, MigrationThreadAttentionSnapshotItem>>((nextSnapshot, thread) => {
     nextSnapshot[thread.threadId] = {
-      has_unseen_reaction: thread.hasUnseenReaction,
-      latest_reaction_at: thread.latestReactionAt,
-      latest_unread_at: thread.latestUnreadAt,
-      thread_id: thread.threadId,
-      unread: thread.unread
+      hasUnseenReaction: thread.hasUnseenReaction,
+      latestReactionAt: thread.latestReactionAt,
+      latestUnreadAt: thread.latestUnreadAt,
+      notificationPreview: thread.notificationPreview,
+      notificationSenderLabel: thread.notificationSenderLabel,
+      threadId: thread.threadId,
+      threadType: thread.type,
+      unread: thread.unread,
+      url: thread.url
     };
     return nextSnapshot;
   }, {});
@@ -106,13 +105,13 @@ function notificationBody(thread: RecentThreadItem) {
 
 function attentionTitleFromSnapshot(
   baseTitle: string,
-  snapshot: Record<string, RecentThreadAttentionSnapshotItem>
+  snapshot: Record<string, MigrationThreadAttentionSnapshotItem>
 ) {
   const snapshotThreads = Object.values(snapshot).map((thread) => ({
-    hasUnseenReaction: thread.has_unseen_reaction,
-    latestReactionAt: thread.latest_reaction_at,
-    latestUnreadAt: thread.latest_unread_at,
-    threadId: thread.thread_id,
+    hasUnseenReaction: thread.hasUnseenReaction,
+    latestReactionAt: thread.latestReactionAt,
+    latestUnreadAt: thread.latestUnreadAt,
+    threadId: thread.threadId,
     unread: thread.unread
   })) as Array<Pick<RecentThreadItem, "hasUnseenReaction" | "latestReactionAt" | "latestUnreadAt" | "threadId" | "unread">>;
 
@@ -129,7 +128,7 @@ function attentionTitleFromSnapshot(
 
 function applySnapshotToThreads(
   threads: RecentThreadItem[],
-  snapshot: Record<string, RecentThreadAttentionSnapshotItem>
+  snapshot: Record<string, MigrationThreadAttentionSnapshotItem>
 ) {
   return threads.map((thread) => {
     const snapshotThread = snapshot[thread.threadId];
@@ -139,9 +138,11 @@ function applySnapshotToThreads(
 
     return {
       ...thread,
-      hasUnseenReaction: snapshotThread.has_unseen_reaction,
-      latestReactionAt: snapshotThread.latest_reaction_at,
-      latestUnreadAt: snapshotThread.latest_unread_at,
+      hasUnseenReaction: snapshotThread.hasUnseenReaction,
+      latestReactionAt: snapshotThread.latestReactionAt,
+      latestUnreadAt: snapshotThread.latestUnreadAt,
+      notificationPreview: snapshotThread.notificationPreview,
+      notificationSenderLabel: snapshotThread.notificationSenderLabel,
       unread: snapshotThread.unread
     };
   });
@@ -166,7 +167,7 @@ export function useRecentThreads(
   const pollTimerRef = useRef(0);
   const originalDocumentTitleRef = useRef("");
   const isDisposedRef = useRef(false);
-  const snapshotRef = useRef<Record<string, RecentThreadAttentionSnapshotItem>>({});
+  const snapshotRef = useRef<Record<string, MigrationThreadAttentionSnapshotItem>>({});
   const hasPrimedSnapshotRef = useRef(false);
 
   function syncBackgroundNotifications() {
@@ -195,18 +196,13 @@ export function useRecentThreads(
     }
   }
 
-  function sendToServiceWorker(message: {
-    type: "notification-poll-start" | "notification-poll-stop";
-    pollConfig?: MigrationServiceWorkerPollConfig;
-    snapshot?: Record<string, RecentThreadAttentionSnapshotItem>;
-    version?: number;
-  }) {
+  function sendToServiceWorker(message: MigrationServiceWorkerMessage) {
     if (!navigator.serviceWorker) {
       return;
     }
 
     void navigator.serviceWorker.ready.then((registration) => {
-      registration.active?.postMessage(message);
+      registration.active?.postMessage(message as MigrationServiceWorkerMessage);
     }).catch(() => {});
   }
 
@@ -251,8 +247,8 @@ export function useRecentThreads(
             const nextUnreadCount = Math.max(0, thread.unread);
             const nextUnreadTime = Math.max(0, thread.latestUnreadAt);
             const nextReactionTime = Math.max(0, thread.latestReactionAt);
-            const previousUnreadTime = previousThread ? Math.max(0, previousThread.latest_unread_at) : 0;
-            const previousReactionTime = previousThread ? Math.max(0, previousThread.latest_reaction_at) : 0;
+            const previousUnreadTime = previousThread ? Math.max(0, previousThread.latestUnreadAt) : 0;
+            const previousReactionTime = previousThread ? Math.max(0, previousThread.latestReactionAt) : 0;
             const hasReactionOnlyActivity = nextUnreadCount <= 0 && thread.hasUnseenReaction;
             const hasNewUnread = nextUnreadCount > 0 && nextUnreadTime > previousUnreadTime;
             const hasNewReactionOnly = hasReactionOnlyActivity && nextReactionTime > previousReactionTime;
@@ -295,7 +291,7 @@ export function useRecentThreads(
     try {
       const savedSnapshot = window.localStorage.getItem(buildSnapshotStorageKey(config.myEmail));
       if (savedSnapshot) {
-        const parsedSnapshot = JSON.parse(savedSnapshot) as Record<string, RecentThreadAttentionSnapshotItem>;
+        const parsedSnapshot = JSON.parse(savedSnapshot) as Record<string, MigrationThreadAttentionSnapshotItem>;
         snapshotRef.current = parsedSnapshot;
         hasPrimedSnapshotRef.current = Object.keys(parsedSnapshot).length > 0;
         document.title = attentionTitleFromSnapshot(originalDocumentTitleRef.current, parsedSnapshot);
@@ -320,7 +316,7 @@ export function useRecentThreads(
           return;
         }
 
-        const parsedSnapshot = JSON.parse(savedSnapshot) as Record<string, RecentThreadAttentionSnapshotItem>;
+        const parsedSnapshot = JSON.parse(savedSnapshot) as Record<string, MigrationThreadAttentionSnapshotItem>;
         snapshotRef.current = parsedSnapshot;
         hasPrimedSnapshotRef.current = Object.keys(parsedSnapshot).length > 0;
         setThreads((currentThreads) => {

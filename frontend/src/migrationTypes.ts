@@ -139,6 +139,51 @@ export interface MigrationServiceWorkerPollConfig {
   pushPollUrl: string;
 }
 
+export interface MigrationThreadAttentionSnapshotItem {
+  hasUnseenReaction: boolean;
+  latestReactionAt: number;
+  latestUnreadAt: number;
+  notificationPreview: string;
+  notificationSenderLabel: string;
+  threadId: string;
+  threadType: ThreadType;
+  unread: number;
+  url: string;
+}
+
+export interface MigrationServiceWorkerRecentThreadNotification {
+  hasUnseenReaction: boolean;
+  latestReactionAt: number;
+  latestUnreadAt: number;
+  notificationPreview: string;
+  notificationSenderLabel: string;
+  threadId: string;
+  threadType: ThreadType;
+  unread: number;
+  url: string;
+  label: string;
+}
+
+export interface MigrationServiceWorkerPollStartMessage {
+  type: "notification-poll-start";
+  pollConfig: MigrationServiceWorkerPollConfig;
+  snapshot: Record<string, MigrationThreadAttentionSnapshotItem>;
+  version: number;
+}
+
+export interface MigrationServiceWorkerPollStopMessage {
+  type: "notification-poll-stop";
+}
+
+export interface MigrationServiceWorkerNavigateMessage {
+  type: "site-notification-navigate";
+  url: string;
+}
+
+export type MigrationServiceWorkerMessage =
+  | MigrationServiceWorkerPollStartMessage
+  | MigrationServiceWorkerPollStopMessage;
+
 export interface MigrationPreviewChatCryptoRuntime {
   cryptoUnavailableMessage: () => string;
   decryptMessage: (row: MigrationChatMessageRow) => Promise<string>;
@@ -163,7 +208,11 @@ declare global {
     };
     AfteruMigrationConfig?: Partial<MigrationPageConfig & MigrationRuntimeConfig>;
     AfteruMigrationRuntime?: MigrationBrowserRuntime;
+    API_URL?: string;
+    CSRF_TOKEN?: string;
     ChatCrypto?: MigrationPreviewChatCryptoRuntime;
+    CURRENT_USER_CRYPTO?: CurrentUserCryptoState | null;
+    MY_EMAIL?: string;
     SiteNotifications?: {
       ensurePushSubscription?: (
         config: MigrationNotificationTransportContext
