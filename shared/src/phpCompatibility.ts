@@ -317,7 +317,10 @@ export function normalizePhpReactionSummaryItems(value: unknown): PhpChatReactio
     .map((item) => ({
       emoji: normalizeString(item.emoji),
       count: normalizeNumber(item.count),
-      reacted: normalizeBoolean(item.reacted)
+      reacted: normalizeBoolean(item.reacted),
+      users: Array.isArray(item.users)
+        ? item.users.map(normalizeString).filter((entry) => entry !== "")
+        : []
     }))
     .filter((item) => item.emoji !== "");
 }

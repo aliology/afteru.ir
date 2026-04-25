@@ -478,7 +478,12 @@ export async function decryptChatRows(rows: MigrationChatMessageRow[], myEmail: 
               .map((item) => ({
                 emoji: normalizeString((item as { emoji?: unknown }).emoji),
                 count: normalizeNumber((item as { count?: unknown }).count, 0),
-                reacted: !!(item as { reacted?: unknown }).reacted
+                reacted: !!(item as { reacted?: unknown }).reacted,
+                users: Array.isArray((item as { users?: unknown }).users)
+                  ? ((item as { users?: unknown }).users as unknown[])
+                      .map((entry) => normalizeString(entry))
+                      .filter((entry) => entry !== "")
+                  : []
               }))
               .filter((item) => item.emoji !== "")
           : [],

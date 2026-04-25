@@ -37,7 +37,8 @@ export interface ChatComposerSubmitController {
 
 export interface VoiceMessageRecorderController {
   beginVoiceRecording: () => Promise<void>;
-  finishVoiceRecording: (options?: { discard?: boolean }) => Promise<void>;
+  finishVoiceRecording: (options?: { discard?: boolean; autoSend?: boolean }) => Promise<void>;
+  isAutoSendingVoice: boolean;
   isRecordingVoice: boolean;
   isUploadingVoice: boolean;
   isVoiceCapturePending: boolean;
@@ -52,7 +53,7 @@ export interface ChatComposerController {
   composerError: string;
   composerRef: MutableRefObject<HTMLTextAreaElement | null>;
   composerText: string;
-  finishVoiceRecording: (options?: { discard?: boolean }) => Promise<void>;
+  finishVoiceRecording: (options?: { discard?: boolean; autoSend?: boolean }) => Promise<void>;
   focusComposer: () => void;
   handleAttachmentButtonClick: () => void;
   handleAttachmentChange: (event: ChangeEvent<HTMLInputElement>) => void;
@@ -62,6 +63,7 @@ export interface ChatComposerController {
   insertStickerAtCursor: (emoji: string) => void;
   isComposerBusy: boolean;
   isOptimizingImage: boolean;
+  isAutoSendingVoice: boolean;
   isRecordingVoice: boolean;
   isSending: boolean;
   isStickerPickerOpen: boolean;

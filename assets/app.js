@@ -4290,6 +4290,10 @@ document.addEventListener('DOMContentLoaded', function() {
         reactionGrid.className = 'chat-action-sheet-reaction-grid';
         reactionGrid.hidden = true;
 
+        const reactionSummary = document.createElement('div');
+        reactionSummary.className = 'chat-action-sheet-reaction-summary';
+        reactionSummary.hidden = true;
+
         const replyButton = document.createElement('button');
         replyButton.type = 'button';
         replyButton.className = 'chat-action-sheet-item';
@@ -4317,6 +4321,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         panel.appendChild(reactionBar);
         panel.appendChild(reactionGrid);
+        panel.appendChild(reactionSummary);
         panel.appendChild(replyButton);
         panel.appendChild(editButton);
         panel.appendChild(deleteButton);
@@ -4359,10 +4364,12 @@ document.addEventListener('DOMContentLoaded', function() {
         function renderReactionChoices(message) {
             reactionBar.innerHTML = '';
             reactionGrid.innerHTML = '';
+            reactionSummary.innerHTML = '';
             reactionGrid.hidden = true;
 
             if (!message || !message.id) {
                 reactionBar.hidden = true;
+                reactionSummary.hidden = true;
                 return;
             }
 
@@ -4409,6 +4416,28 @@ document.addEventListener('DOMContentLoaded', function() {
                     applyReactionSelection(emoji);
                 });
                 reactionGrid.appendChild(button);
+            });
+
+            const summarizedReactions = normalizeReactionItems(message.reactions).filter(function(item) {
+                return item.users.length > 0;
+            });
+            reactionSummary.hidden = summarizedReactions.length === 0;
+            summarizedReactions.forEach(function(item) {
+                const summaryRow = document.createElement('div');
+                summaryRow.className = 'chat-action-sheet-reaction-summary-item';
+
+                const emojiNode = document.createElement('span');
+                emojiNode.className = 'chat-action-sheet-reaction-summary-emoji';
+                emojiNode.setAttribute('aria-hidden', 'true');
+                emojiNode.textContent = item.emoji;
+                summaryRow.appendChild(emojiNode);
+
+                const textNode = document.createElement('span');
+                textNode.className = 'chat-action-sheet-reaction-summary-text';
+                textNode.textContent = item.users.join('، ');
+                summaryRow.appendChild(textNode);
+
+                reactionSummary.appendChild(summaryRow);
             });
         }
 
@@ -5262,6 +5291,13 @@ document.addEventListener('DOMContentLoaded', function() {
                 emoji: String(item && item.emoji || ''),
                 count: Math.max(0, Number(item && item.count || 0)),
                 reacted: !!(item && item.reacted),
+                users: Array.isArray(item && item.users)
+                    ? item.users.map(function(entry) {
+                        return String(entry || '').trim();
+                    }).filter(function(entry) {
+                        return entry !== '';
+                    })
+                    : [],
             };
         }).filter(function(item) {
             return item.emoji !== '' && item.count > 0;

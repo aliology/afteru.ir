@@ -5,6 +5,7 @@ export interface PhpChatReactionSummaryItem {
   emoji: string;
   count: number;
   reacted: boolean;
+  users: string[];
 }
 
 export interface PhpRtcDescription {

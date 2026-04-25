@@ -5313,6 +5313,32 @@ body.chat-page::before {
     display: none !important;
 }
 
+.chat-action-sheet-reaction-summary {
+    display: grid;
+    gap: 8px;
+    padding: 0 4px 10px;
+}
+
+.chat-action-sheet-reaction-summary-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 14px;
+    background: rgba(16, 35, 63, 0.04);
+    color: #10233f;
+    line-height: 1.6;
+}
+
+.chat-action-sheet-reaction-summary-emoji {
+    flex: 0 0 auto;
+    font-size: 1.1rem;
+}
+
+.chat-action-sheet-reaction-summary-text {
+    font-size: 0.92rem;
+}
+
 .chat-action-sheet-reaction-button {
     min-width: 42px;
     height: 42px;

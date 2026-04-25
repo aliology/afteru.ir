@@ -15,6 +15,7 @@ export interface ChatReactionSummaryItem {
   emoji: string;
   count: number;
   reacted: boolean;
+  users: string[];
 }
 
 export interface ChatMessage {

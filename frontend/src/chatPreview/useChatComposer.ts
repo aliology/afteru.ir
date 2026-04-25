@@ -124,13 +124,14 @@ export function useChatComposer({
   const {
     beginVoiceRecording,
     finishVoiceRecording,
+    isAutoSendingVoice,
     isRecordingVoice,
     isUploadingVoice,
     isVoiceCapturePending,
     recordingDurationMs
   } = voiceRecorder;
 
-  const isComposerBusy = isSending || isOptimizingImage || isVoiceCapturePending || isRecordingVoice;
+  const isComposerBusy = isSending || isOptimizingImage || isVoiceCapturePending || isRecordingVoice || isAutoSendingVoice;
   const shouldShowVoiceRecorderTrigger =
     config.uploadLimits.enableVoiceMessages &&
     editingMessageId === "" &&
@@ -183,6 +184,7 @@ export function useChatComposer({
     handleComposerSubmit,
     handlePrimaryComposerAction,
     insertStickerAtCursor,
+    isAutoSendingVoice,
     isComposerBusy,
     isOptimizingImage,
     isRecordingVoice,

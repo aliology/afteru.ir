@@ -55,6 +55,7 @@ export function useVoiceMessageRecorder({
   setIsSending,
   setUploadProgress
 }: UseVoiceMessageRecorderParams): VoiceMessageRecorderController {
+  const [isAutoSendingVoice, setIsAutoSendingVoice] = useState(false);
   const [isVoiceCapturePending, setIsVoiceCapturePending] = useState(false);
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
   const [isUploadingVoice, setIsUploadingVoice] = useState(false);
@@ -178,7 +179,8 @@ export function useVoiceMessageRecorder({
         const nextDurationMs = Math.min(elapsedMs, maxDurationMs);
         setRecordingDurationMs(nextDurationMs);
         if (elapsedMs >= maxDurationMs) {
-          void finishVoiceRecording();
+          setPreviewCryptoStatus("زمان ضبط به پایان رسید. پیام در حال ارسال است...", false);
+          void finishVoiceRecording({ autoSend: true });
         }
       }, 250);
 
@@ -203,19 +205,21 @@ export function useVoiceMessageRecorder({
     }
   }
 
-  async function finishVoiceRecording(options?: { discard?: boolean }) {
+  async function finishVoiceRecording(options?: { discard?: boolean; autoSend?: boolean }) {
     const recorder = voiceRecorderRef.current;
     if (!recorder || recorder.state === "inactive") {
       return;
     }
 
     const shouldDiscard = !!options?.discard;
+    const shouldAutoSend = !!options?.autoSend && !shouldDiscard;
     const durationMs = Math.max(1, Date.now() - voiceStartedAtRef.current);
 
     stopVoiceRecordingTicker();
     setIsRecordingVoice(false);
     setRecordingDurationMs(durationMs);
     if (!shouldDiscard) {
+      setIsAutoSendingVoice(shouldAutoSend);
       setIsSending(true);
       setIsUploadingVoice(true);
       setUploadProgress(1);
@@ -231,6 +235,7 @@ export function useVoiceMessageRecorder({
       resetVoiceRecordingState();
 
       if (shouldDiscard) {
+        setIsAutoSendingVoice(false);
         setPreviewCryptoStatus("ضبط پیام صوتی لغو شد.", false);
         focusComposer();
         return;
@@ -241,6 +246,7 @@ export function useVoiceMessageRecorder({
         const nextMessage = "پیام صوتی ضبط نشد.";
         setComposerError(nextMessage);
         setPreviewCryptoStatus(nextMessage, true);
+        setIsAutoSendingVoice(false);
         setIsUploadingVoice(false);
         setUploadProgress(0);
         setIsSending(false);
@@ -252,6 +258,7 @@ export function useVoiceMessageRecorder({
         const nextMessage = `حجم پیام صوتی بیشتر از حد مجاز است. حداکثر ${uploadLimitLabel("", config.uploadLimits.voiceMaxBytes)}.`;
         setComposerError(nextMessage);
         setPreviewCryptoStatus(nextMessage, true);
+        setIsAutoSendingVoice(false);
         setIsUploadingVoice(false);
         setUploadProgress(0);
         setIsSending(false);
@@ -299,6 +306,7 @@ export function useVoiceMessageRecorder({
         setComposerError(nextMessage);
         setPreviewCryptoStatus(nextMessage, true);
       } finally {
+        setIsAutoSendingVoice(false);
         setIsUploadingVoice(false);
         setUploadProgress(0);
         setIsSending(false);
@@ -317,6 +325,7 @@ export function useVoiceMessageRecorder({
     } catch {
       stopVoiceRecordingStream();
       resetVoiceRecordingState();
+      setIsAutoSendingVoice(false);
       setIsUploadingVoice(false);
       setUploadProgress(0);
       setIsSending(false);
@@ -329,6 +338,7 @@ export function useVoiceMessageRecorder({
   return {
     beginVoiceRecording,
     finishVoiceRecording,
+    isAutoSendingVoice,
     isRecordingVoice,
     isUploadingVoice,
     isVoiceCapturePending,

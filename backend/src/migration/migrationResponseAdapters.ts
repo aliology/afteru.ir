@@ -3,7 +3,6 @@ import {
   mapNormalizedPhpReadStateResponseToMigrationRecentReadStateResponse,
   mapPhpChatMessageRowToMigrationChatMessageRow,
   mapPhpCurrentCallToMigrationCurrentCall,
-  mapPhpIncomingCallPollToMigrationIncomingCallPollResponse,
   mapPhpMessageNotificationsToMigrationMessageNotificationsResponse,
   mapPhpChatPreviewBootstrapToMigrationChatBootstrapResponse,
   mapPhpRecentPreviewBootstrapToMigrationRecentBootstrapResponse,
@@ -11,7 +10,6 @@ import {
   normalizePhpCallMediaChunksResponse,
   normalizePhpChatFetchPayload,
   normalizePhpChatPreviewBootstrapResponse,
-  normalizePhpIncomingCallPollResponse,
   normalizePhpMessageNotificationsResponse,
   normalizePhpRecentPreviewBootstrapResponse,
   normalizePhpReadStateResponse
@@ -24,7 +22,6 @@ import type {
   MigrationChatFetchResponse,
   MigrationHomeChatLinkResponse,
   MigrationHomeRedirectResponse,
-  MigrationIncomingCallPollResponse,
   MigrationMessageNotificationsResponse,
   MigrationNotificationPushEvent,
   MigrationNotificationPushPollResponse,
@@ -98,12 +95,6 @@ export function adaptRecentThreadsPayload(payload: unknown): MigrationRecentThre
       .map(mapPhpNotificationThreadToRecentThreadItem)
       .filter((thread) => thread !== null)
   };
-}
-
-export function adaptRecentIncomingCallsPayload(payload: unknown): MigrationIncomingCallPollResponse {
-  return mapPhpIncomingCallPollToMigrationIncomingCallPollResponse(
-    normalizePhpIncomingCallPollResponse(payload)
-  );
 }
 
 export function adaptRecentMessageNotificationsPayload(payload: unknown): MigrationMessageNotificationsResponse {

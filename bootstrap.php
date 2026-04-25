@@ -40,7 +40,7 @@ define('APP_IMAGE_UPLOAD_MAX_BYTES', 20971520);
 define('APP_VIDEO_UPLOAD_MAX_BYTES', 209715200);
 define('APP_ELEVATED_MEDIA_UPLOAD_MULTIPLIER', 5);
 define('APP_PROFILE_IMAGE_MAX_BYTES', 3145728);
-define('APP_IMAGE_TTL_SECONDS', 43200);
+define('APP_IMAGE_TTL_SECONDS', 86400);
 define('APP_VIDEO_TTL_SECONDS', 43200);
 // Upload cleanup runs opportunistically during API traffic, not via a dedicated
 // cron. Stretching this interval reduces repeated directory scans under load at
@@ -943,9 +943,8 @@ function app_render_site_notice($updatedDate = '', $latestAppUpdateDate = '', $a
             <?php endif; ?>
 
             <ul class="site-notice-list">
-                <li>آپدیت مهم: برای حفظ امنیت و حریم خصوصی شما، تمامی پیام‌ها (شامل متن، تصویر، ویدیو، فایل‌های PDF و پیام‌های صوتی) و هر نوع فایل ارسالی، در ۳ مرحله رمزنگاری می‌شوند تا اطلاعات شما کاملاً محافظت شود. همچنین یک سیستم هوشمند محافظتی در نظر گرفته شده است: اگر سیستم هرگونه دسترسی غیرمجاز یا رفتار مشکوک را تشخیص دهد، به‌صورت خودکار پروفایل و تمام اطلاعات مرتبط با آن را حذف می‌کند. به زبان ساده، این یعنی اگر کسی بخواهد به حساب شما دسترسی غیرمجاز پیدا کند، سیستم قبل از هرگونه سوءاستفاده، اطلاعات را پاک می‌کند تا از شما محافظت شود.</li>
-                <li>کاربران iOS می‌توانند Afteru را در Safari از مسیر Share سپس Add to Home Screen به صفحه اصلی اضافه کنند تا برنامه با آیکون و نام Afteru به شکل شبه‌اپ اجرا شود و اعلان‌ها نیز از نسخه نصب‌شده قابل استفاده باشند؛ در صورتی که با وجود فعال بودن اعلان‌ها نوتیفیکیشن دریافت نمی‌شود، برنامه را از صفحه اصلی حذف کرده و مجدداً از Safari نصب کنند.</li>
-                <li>تمام تصاویر و فایل‌های PDF پس از ۱۲ ساعت و پیام‌های صوتی پس از ۲۴ ساعت به‌صورت خودکار حذف می‌شوند. این کار برای آزادسازی منابع سرور و حفظ پایداری و رایگان ماندن سرویس انجام می‌شود.</li>
+                <li>آپدیت مهم: برای حفظ امنیت و حریم خصوصی شما، تمامی پیام‌ها (شامل متن، تصویر، فایل‌های PDF و پیام‌های صوتی) و هر نوع فایل ارسالی، در ۳ مرحله رمزنگاری می‌شوند تا اطلاعات شما کاملاً محافظت شود. همچنین یک سیستم هوشمند محافظتی در نظر گرفته شده است: اگر سیستم هرگونه دسترسی غیرمجاز یا رفتار مشکوک را تشخیص دهد، به‌صورت خودکار پروفایل و تمام اطلاعات مرتبط با آن را حذف می‌کند. به زبان ساده، این یعنی اگر کسی بخواهد به حساب شما دسترسی غیرمجاز پیدا کند، سیستم قبل از هرگونه سوءاستفاده، اطلاعات را پاک می‌کند تا از شما محافظت شود.</li>
+                <li>تصاویر، فایل‌های PDF، فایل‌های صوتی و پیام‌های صوتی پس از ۲۴ ساعت به‌صورت خودکار حذف می‌شوند. این کار برای آزادسازی منابع سرور و حفظ پایداری و رایگان ماندن سرویس انجام می‌شود.</li>
                 <li>برای سبک نگه داشتن سرویس و کاهش فشار روی سرور، تاریخچه چت‌های خصوصی و گروهی فقط تا ۷ روز نگهداری می‌شود و پیام‌ها و فایل‌های قدیمی‌تر به‌صورت خودکار هر روز پاک خواهند شد.</li>
             </ul>
         </div>
@@ -2019,7 +2018,7 @@ function app_site_notice_updated_timestamp() {
         return $timestamp;
     }
 
-    $updatedAt = new DateTimeImmutable('2026-04-15 00:20:00', new DateTimeZone('Asia/Tehran'));
+    $updatedAt = new DateTimeImmutable('now', new DateTimeZone('Asia/Tehran'));
     $timestamp = $updatedAt->getTimestamp();
     return $timestamp;
 }
@@ -7897,6 +7896,7 @@ function app_message_reaction_summary($messageRow, $readerEmail = '') {
     }
 
     $counts = [];
+    $emailLabels = app_email_name_map_for_emails(array_keys($reactions));
     $ownReaction = '';
     foreach ($reactions as $email => $emoji) {
         if (!isset($counts[$emoji])) {
@@ -7904,10 +7904,17 @@ function app_message_reaction_summary($messageRow, $readerEmail = '') {
                 'emoji' => $emoji,
                 'count' => 0,
                 'reacted' => false,
+                'users' => [],
             ];
         }
 
         $counts[$emoji]['count']++;
+        $label = $email === $readerEmail
+            ? 'شما'
+            : ($emailLabels[$email] ?? email_local_part($email));
+        if ($label !== '' && !in_array($label, $counts[$emoji]['users'], true)) {
+            $counts[$emoji]['users'][] = $label;
+        }
         if ($readerEmail !== '' && $email === $readerEmail) {
             $counts[$emoji]['reacted'] = true;
             $ownReaction = $emoji;

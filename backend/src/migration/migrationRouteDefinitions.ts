@@ -16,17 +16,12 @@ import {
   adaptCallVideoFetchPayload,
   adaptChatMessageMutationPayload,
   adaptChatBootstrapPayload,
-  adaptChatFetchPayload,
   adaptHomeChatLinkPayload,
   adaptHomeRedirectPayload,
   adaptNotificationPushPollPayload,
   adaptNotificationPushPublicKeyPayload,
   adaptOkPayload,
   adaptRecentBootstrapPayload,
-  adaptRecentIncomingCallsPayload,
-  adaptRecentMessageNotificationsPayload,
-  adaptRecentReadStatePayload,
-  adaptRecentThreadsPayload,
   adaptVoicePlayedPayload
 } from "./migrationResponseAdapters";
 
@@ -80,36 +75,6 @@ export const migrationJsonGetRouteDefinitions: readonly BackendMigrationJsonGetR
     legacyAction: migrationLegacyPhpActions.bootstrapChat,
     buildPayload: buildChatBootstrapPayload,
     map: adaptChatBootstrapPayload
-  },
-  {
-    route: migrationApiRoutes.recentThreads,
-    legacyAction: migrationLegacyPhpActions.recentMessageNotifications,
-    buildPayload: buildQueryPayload,
-    map: adaptRecentThreadsPayload
-  },
-  {
-    route: migrationApiRoutes.recentIncomingCalls,
-    legacyAction: migrationLegacyPhpActions.recentIncomingCalls,
-    buildPayload: buildQueryPayload,
-    map: adaptRecentIncomingCallsPayload
-  },
-  {
-    route: migrationApiRoutes.recentMessageNotifications,
-    legacyAction: migrationLegacyPhpActions.recentMessageNotifications,
-    buildPayload: buildQueryPayload,
-    map: adaptRecentMessageNotificationsPayload
-  },
-  {
-    route: migrationApiRoutes.recentReadState,
-    legacyAction: migrationLegacyPhpActions.recentReadState,
-    buildPayload: buildQueryPayload,
-    map: adaptRecentReadStatePayload
-  },
-  {
-    route: migrationApiRoutes.chatFetch,
-    legacyAction: migrationLegacyPhpActions.chatFetch,
-    buildPayload: buildQueryPayload,
-    map: adaptChatFetchPayload
   },
   {
     route: migrationApiRoutes.callAudioFetch,

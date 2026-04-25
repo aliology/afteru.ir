@@ -45,19 +45,23 @@ export function ChatPreviewComposer({
 }: ChatPreviewComposerProps) {
   return (
     <form
-      className={`chat-form migrationChatForm${(editingMessageId !== "" || replyingToMessage !== null || composer.selectedAttachment !== null || composer.isRecordingVoice) ? " has-composer-overlay" : ""}`}
+      className={`chat-form migrationChatForm${(editingMessageId !== "" || replyingToMessage !== null || composer.selectedAttachment !== null || composer.isRecordingVoice || composer.isAutoSendingVoice) ? " has-composer-overlay" : ""}`}
       onSubmit={composer.handleComposerSubmit}
     >
-      <div className="chat-voice-modal" hidden={!composer.isRecordingVoice}>
+      <div className="chat-voice-modal" hidden={!composer.isRecordingVoice && !composer.isAutoSendingVoice}>
         <div className="chat-voice-modal-backdrop" />
         <div className="chat-voice-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="migration-voice-modal-title">
           <div className="chat-voice-modal-eyebrow">ضبط پیام صوتی</div>
-          <div className="chat-voice-modal-status" id="migration-voice-modal-title">در حال ضبط پیام صوتی...</div>
+          <div className="chat-voice-modal-status" id="migration-voice-modal-title">
+            {composer.isAutoSendingVoice ? "زمان ضبط به پایان رسید. پیام در حال ارسال است..." : "در حال ضبط پیام صوتی..."}
+          </div>
           <div className="chat-voice-modal-timer">{formatVoiceDuration(composer.recordingDurationMs)}</div>
           <div className="chat-voice-modal-note">
-            بعد از پایان ضبط، روی «ارسال» بزنید. اگر منصرف شدید، «لغو» را انتخاب کنید.
+            {composer.isAutoSendingVoice
+              ? "ضبط به سقف زمانی رسید و پیام صوتی به‌صورت خودکار در حال ارسال است."
+              : "بعد از پایان ضبط، روی «ارسال» بزنید. اگر منصرف شدید، «لغو» را انتخاب کنید."}
           </div>
-          <div className="chat-voice-modal-actions">
+          <div className="chat-voice-modal-actions" hidden={composer.isAutoSendingVoice}>
             <button
               type="button"
               className="chat-voice-modal-button is-cancel"

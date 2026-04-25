@@ -32,6 +32,7 @@ export function MessageActionSheet({
   onToggleExpanded: () => void;
 }) {
   const shownEmojiSet = new Set<string>();
+  const reactionDetails = message?.reactions.filter((reaction) => reaction.users.length > 0) || [];
 
   return (
     <div
@@ -89,6 +90,16 @@ export function MessageActionSheet({
                 );
               })}
             </div>
+            {reactionDetails.length > 0 ? (
+              <div className="chat-action-sheet-reaction-summary">
+                {reactionDetails.map((reaction) => (
+                  <div key={`${message?.id || "message"}-summary-${reaction.emoji}`} className="chat-action-sheet-reaction-summary-item">
+                    <span className="chat-action-sheet-reaction-summary-emoji" aria-hidden="true">{reaction.emoji}</span>
+                    <span className="chat-action-sheet-reaction-summary-text">{reaction.users.join("، ")}</span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
             <button type="button" className="chat-action-sheet-item" onClick={() => onReply(message)}>
               پاسخ
             </button>
