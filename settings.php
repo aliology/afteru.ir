@@ -351,6 +351,8 @@ $currentUserStorageMode = app_user_storage_mode();
 $chatCleanupStatus = $canAccessAdminPanel ? app_chat_retention_cleanup_status() : [];
 $legacyHomeUrl = app_url('home');
 $reactPreviewHomeUrl = app_preview_recent_url();
+$canUseMigrationApiPreview = app_migration_backend_api_url() !== '';
+$reactApiPreviewHomeUrl = app_preview_recent_url(['backend' => 'api']);
 
 if ($canViewWebsiteStats) {
     $websiteUserCount = app_user_storage_count_users();
@@ -482,6 +484,9 @@ if ($canViewWebsiteStats) {
                         <div class="settings-admin-preview-links">
                             <a href="<?=htmlspecialchars($legacyHomeUrl)?>" class="settings-link-button">باز کردن نسخه فعلی</a>
                             <a href="<?=htmlspecialchars($reactPreviewHomeUrl)?>" class="settings-link-button" target="_blank" rel="noopener noreferrer">باز کردن نسخه آزمایشی ری‌اکت</a>
+                            <?php if ($canUseMigrationApiPreview): ?>
+                                <a href="<?=htmlspecialchars($reactApiPreviewHomeUrl)?>" class="settings-link-button" target="_blank" rel="noopener noreferrer">باز کردن ری‌اکت با بک‌اند Node</a>
+                            <?php endif; ?>
                         </div>
                     </div>
                 <?php endif; ?>

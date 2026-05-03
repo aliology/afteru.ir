@@ -18,6 +18,7 @@ $assetBasePath = (string) ($frontendEntry['asset_base_path'] ?? 'frontend/dist/'
 $entryScriptPath = (string) ($frontendEntry['script_path'] ?? '');
 $entryStylePaths = is_array($frontendEntry['style_paths'] ?? null) ? $frontendEntry['style_paths'] : [];
 $nonce = app_csp_nonce();
+$migrationBackendConfig = app_migration_page_backend_config();
 ?>
 <!DOCTYPE html>
 <html lang="fa" class="chat-page">
@@ -49,6 +50,8 @@ $nonce = app_csp_nonce();
 <script nonce="<?=htmlspecialchars($nonce)?>">
 window.CHAT_CRYPTO_AUTO_INIT = false;
 window.AfteruMigrationConfig = <?=json_encode([
+    'backendKind' => $migrationBackendConfig['backendKind'],
+    'backendApiUrl' => $migrationBackendConfig['backendApiUrl'],
     'pageTitle' => 'گفت‌وگوی آزمایشی Afteru',
     'pageKind' => 'chatPreview',
     'bootstrapApiUrl' => app_url('api'),

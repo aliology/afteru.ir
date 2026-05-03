@@ -10,6 +10,7 @@ $assetBasePath = (string) ($frontendEntry['asset_base_path'] ?? 'frontend/dist/'
 $entryScriptPath = (string) ($frontendEntry['script_path'] ?? '');
 $entryStylePaths = is_array($frontendEntry['style_paths'] ?? null) ? $frontendEntry['style_paths'] : [];
 $nonce = app_csp_nonce();
+$migrationBackendConfig = app_migration_page_backend_config();
 ?>
 <!DOCTYPE html>
 <html lang="fa" class="home-page">
@@ -42,6 +43,8 @@ $nonce = app_csp_nonce();
 </div>
 <script nonce="<?=htmlspecialchars($nonce)?>">
 window.AfteruMigrationConfig = <?=json_encode([
+    'backendKind' => $migrationBackendConfig['backendKind'],
+    'backendApiUrl' => $migrationBackendConfig['backendApiUrl'],
     'pageTitle' => 'نسخه آزمایشی Afteru',
     'pageKind' => 'recentThreads',
     'bootstrapApiUrl' => app_url('api'),

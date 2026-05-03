@@ -850,6 +850,24 @@ function app_legacy_chat_url($params = []) {
     return app_url('chat', $params);
 }
 
+function app_migration_backend_api_url() {
+    return rtrim(trim((string) getenv('AFTERU_MIGRATION_API_URL')), '/');
+}
+
+function app_migration_backend_kind_from_request() {
+    return strtolower(trim((string) ($_GET['backend'] ?? ''))) === 'api' && app_migration_backend_api_url() !== ''
+        ? 'api'
+        : 'php';
+}
+
+function app_migration_page_backend_config() {
+    $backendKind = app_migration_backend_kind_from_request();
+    return [
+        'backendKind' => $backendKind,
+        'backendApiUrl' => $backendKind === 'api' ? app_migration_backend_api_url() : '',
+    ];
+}
+
 function app_frontend_build_entry($entryName = 'index.html') {
     $entryName = trim((string) $entryName);
     if ($entryName === '') {

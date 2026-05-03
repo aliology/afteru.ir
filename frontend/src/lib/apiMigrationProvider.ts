@@ -25,7 +25,12 @@ import type {
   MigrationCallApi,
   MigrationRecentApi
 } from "./migrationGateway";
-import { sendPhpChatMessageWithUploadProgress } from "./phpApiClient";
+
+interface UploadProgressResponse {
+  ok: boolean;
+  status: number;
+  text: () => Promise<string>;
+}
 
 function urlSearchParamsToRecord(body: URLSearchParams) {
   return Object.fromEntries(body.entries());
@@ -43,6 +48,71 @@ function formDataToRecord(body: FormData) {
     nextEntries[key] = value;
     return nextEntries;
   }, {});
+}
+
+async function sendApiChatMessageWithUploadProgress(
+  url: string,
+  body: FormData,
+  timeoutMs: number,
+  onProgress?: (progressValue: number) => void
+): Promise<MigrationChatMessageRow> {
+  const response = await new Promise<UploadProgressResponse>((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", url, true);
+    request.withCredentials = true;
+    request.timeout = Math.max(180000, timeoutMs);
+
+    request.upload.addEventListener("progress", (event) => {
+      if (!event.lengthComputable || typeof onProgress !== "function") {
+        return;
+      }
+
+      onProgress((event.loaded / event.total) * 100);
+    });
+
+    request.addEventListener("load", () => {
+      resolve({
+        ok: request.status >= 200 && request.status < 300,
+        status: request.status,
+        text: () => Promise.resolve(request.responseText || "")
+      });
+    });
+
+    request.addEventListener("error", () => {
+      reject(new Error("File upload failed."));
+    });
+
+    request.addEventListener("abort", () => {
+      reject(new Error("File upload was canceled."));
+    });
+
+    request.addEventListener("timeout", () => {
+      reject(new Error("The server did not respond in time."));
+    });
+
+    request.send(body);
+  });
+
+  const responseText = await response.text();
+  let payload: unknown = null;
+  if (responseText.trim() !== "") {
+    try {
+      payload = JSON.parse(responseText) as unknown;
+    } catch {
+      throw new Error(responseText || `Request failed with status ${response.status}.`);
+    }
+  }
+
+  if (!response.ok) {
+    throw parseApiError(payload, responseText || `Request failed with status ${response.status}.`);
+  }
+
+  const message = (payload as MigrationChatMessageMutationResponse | null)?.message;
+  if (!message || typeof message.id !== "string" || message.id.trim() === "") {
+    throw new Error("The migration API send endpoint returned an invalid message response.");
+  }
+
+  return message;
 }
 
 function parseApiError(payload: unknown, fallbackMessage: string) {
@@ -219,7 +289,7 @@ export function createApiChatApi(): MigrationChatApi {
       )).message;
     },
     async sendMessageWithUploadProgress(url, body, timeoutMs, onProgress) {
-      return sendPhpChatMessageWithUploadProgress(
+      return sendApiChatMessageWithUploadProgress(
         url,
         body,
         timeoutMs,
