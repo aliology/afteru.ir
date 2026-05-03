@@ -19,6 +19,7 @@ import type {
   MigrationRecentThreadsResponse,
   MigrationVoicePlayedResponse
 } from "@afteru/shared";
+import { migrationApiRoutes } from "@afteru/shared";
 import type {
   MigrationBootstrapApi,
   MigrationChatApi,
@@ -48,6 +49,50 @@ function formDataToRecord(body: FormData) {
     nextEntries[key] = value;
     return nextEntries;
   }, {});
+}
+
+function buildApiRouteUrlLike(sourceUrl: string, routePath: string, searchParams: URLSearchParams) {
+  const source = new URL(sourceUrl, window.location.origin);
+  return `${source.origin}${routePath}${searchParams.toString() !== "" ? `?${searchParams.toString()}` : ""}`;
+}
+
+function rewriteApiChatMediaUrl(sourceUrl: string, mediaUrl: string | undefined) {
+  const normalizedMediaUrl = String(mediaUrl || "").trim();
+  if (normalizedMediaUrl === "") {
+    return "";
+  }
+
+  const parsedMediaUrl = new URL(normalizedMediaUrl, window.location.origin);
+  const action = parsedMediaUrl.searchParams.get("action") || "";
+  if (!["audio", "image", "pdf", "video", "voice"].includes(action)) {
+    return normalizedMediaUrl;
+  }
+
+  return buildApiRouteUrlLike(sourceUrl, migrationApiRoutes.chatMedia, parsedMediaUrl.searchParams);
+}
+
+function rewriteApiChatMessageMediaUrls(sourceUrl: string, message: MigrationChatMessageRow): MigrationChatMessageRow {
+  return {
+    ...message,
+    audioDownloadUrl: rewriteApiChatMediaUrl(sourceUrl, message.audioDownloadUrl),
+    audioUrl: rewriteApiChatMediaUrl(sourceUrl, message.audioUrl),
+    imageDownloadUrl: rewriteApiChatMediaUrl(sourceUrl, message.imageDownloadUrl),
+    imageUrl: rewriteApiChatMediaUrl(sourceUrl, message.imageUrl),
+    pdfDownloadUrl: rewriteApiChatMediaUrl(sourceUrl, message.pdfDownloadUrl),
+    pdfUrl: rewriteApiChatMediaUrl(sourceUrl, message.pdfUrl),
+    videoDownloadUrl: rewriteApiChatMediaUrl(sourceUrl, message.videoDownloadUrl),
+    videoUrl: rewriteApiChatMediaUrl(sourceUrl, message.videoUrl),
+    voiceUrl: rewriteApiChatMediaUrl(sourceUrl, message.voiceUrl)
+  };
+}
+
+function rewriteApiChatFetchMediaUrls(sourceUrl: string, payload: MigrationChatFetchResponse): MigrationChatFetchResponse {
+  return {
+    ...payload,
+    messages: Array.isArray(payload.messages)
+      ? payload.messages.map((message) => rewriteApiChatMessageMediaUrls(sourceUrl, message))
+      : []
+  };
 }
 
 async function sendApiChatMessageWithUploadProgress(
@@ -112,7 +157,7 @@ async function sendApiChatMessageWithUploadProgress(
     throw new Error("The migration API send endpoint returned an invalid message response.");
   }
 
-  return message;
+  return rewriteApiChatMessageMediaUrls(url, message);
 }
 
 function parseApiError(payload: unknown, fallbackMessage: string) {
@@ -267,10 +312,10 @@ export function createApiChatApi(): MigrationChatApi {
       await postApiJson<MigrationOkResponse>(url, urlSearchParamsToRecord(body));
     },
     async fetchChatMessages(url) {
-      return fetchApiJson<MigrationChatFetchResponse>(url, {
+      return rewriteApiChatFetchMediaUrls(url, await fetchApiJson<MigrationChatFetchResponse>(url, {
         cache: "no-store",
         credentials: "include"
-      });
+      }));
     },
     async markVoicePlayed(url, body) {
       const payload = await postApiJson<MigrationVoicePlayedResponse>(url, urlSearchParamsToRecord(body));
@@ -283,10 +328,10 @@ export function createApiChatApi(): MigrationChatApi {
         throw new Error("Chat send requires FormData.");
       }
 
-      return (await postApiJson<MigrationChatMessageMutationResponse>(
+      return rewriteApiChatMessageMediaUrls(url, (await postApiJson<MigrationChatMessageMutationResponse>(
         url,
         formDataToRecord(init.body)
-      )).message;
+      )).message);
     },
     async sendMessageWithUploadProgress(url, body, timeoutMs, onProgress) {
       return sendApiChatMessageWithUploadProgress(
@@ -297,7 +342,10 @@ export function createApiChatApi(): MigrationChatApi {
       );
     },
     async setMessageReaction(url, body): Promise<MigrationChatMessageRow> {
-      return (await postApiJson<MigrationChatMessageMutationResponse>(url, urlSearchParamsToRecord(body))).message;
+      return rewriteApiChatMessageMediaUrls(
+        url,
+        (await postApiJson<MigrationChatMessageMutationResponse>(url, urlSearchParamsToRecord(body))).message
+      );
     }
   };
 }

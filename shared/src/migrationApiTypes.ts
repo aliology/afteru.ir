@@ -23,6 +23,7 @@ export const migrationApiRoutes = {
   chatEditOwnMessage: "/api/migration/chat/edit-own-message",
   chatFetch: "/api/migration/chat/fetch",
   chatMarkVoicePlayed: "/api/migration/chat/mark-voice-played",
+  chatMedia: "/api/migration/chat/media",
   chatReactMessage: "/api/migration/chat/react-message",
   chatSend: "/api/migration/chat/send",
   recentThreads: "/api/migration/recent-threads",

@@ -10,10 +10,8 @@ import type {
 } from "@afteru/shared";
 import type { FastifyRequest } from "fastify";
 import {
-  adaptCallActionPayload,
   adaptCallAudioFetchPayload,
   adaptCallVideoFetchPayload,
-  adaptChatMessageMutationPayload,
   adaptHomeChatLinkPayload,
   adaptHomeRedirectPayload,
   adaptNotificationPushPollPayload,
@@ -78,14 +76,6 @@ export const migrationJsonGetRouteDefinitions: readonly BackendMigrationJsonGetR
 export const migrationPassthroughGetRouteDefinitions: readonly BackendMigrationPassthroughGetRouteDefinition[] = [] as const;
 
 export const migrationMultipartJsonPostRouteDefinitions: readonly BackendMigrationMultipartJsonPostRouteDefinition[] = [
-  {
-    route: migrationApiRoutes.chatSend,
-    map: adaptChatMessageMutationPayload
-  },
-  {
-    route: migrationApiRoutes.callAction,
-    map: adaptCallActionPayload
-  }
 ] as const;
 
 export const migrationJsonPostRouteDefinitions: readonly BackendMigrationJsonPostRouteDefinition[] = [

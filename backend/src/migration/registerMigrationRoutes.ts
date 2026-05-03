@@ -1,5 +1,6 @@
 import { migrationApiRoutes } from "@afteru/shared";
 import type { FastifyInstance } from "fastify";
+import { submitCallActionFromStorage } from "./callActionFromStorage";
 import { clearChatForMeFromStorage, deleteMessageForMeFromStorage } from "./chatVisibilityMutationsFromStorage";
 import { editOwnMessageFromStorage } from "./editOwnMessageFromStorage";
 import {
@@ -18,9 +19,12 @@ import {
 } from "./migrationRouteTransport";
 import { buildChatFetchResponse } from "./chatFetchFromStorage";
 import { buildIncomingCallsResponse } from "./incomingCallsFromStorage";
+import { streamChatMediaFromStorage } from "./mediaFromStorage";
+import { adaptCallActionPayload } from "./migrationResponseAdapters";
 import { reactToMessageFromStorage } from "./reactionFromStorage";
 import { buildReadStateResponse } from "./readStateFromStorage";
 import { buildRecentThreadsResponse } from "./recentThreadsFromStorage";
+import { sendMessageFromStorage, sendMultipartMessageFromStorage } from "./sendMessageFromStorage";
 import { markVoicePlayedFromStorage } from "./voicePlayedFromStorage";
 
 function mapStorageMutationErrorToResponse(error: unknown, reply: { code: (statusCode: number) => unknown }) {
@@ -50,6 +54,22 @@ function mapStorageMutationErrorToResponse(error: unknown, reply: { code: (statu
 
   if (error instanceof Error && (error.message === "CHAT" || error.message === "MESSAGE" || error.message === "VOICE")) {
     reply.code(404);
+    return {
+      ok: false,
+      error: error.message
+    };
+  }
+
+  if (error instanceof Error && error.message === "VIDEO_DENIED") {
+    reply.code(403);
+    return {
+      ok: false,
+      error: "ارسال ویدیو برای این حساب فعال نیست."
+    };
+  }
+
+  if (error instanceof Error && /[\u0600-\u06FF]/u.test(error.message)) {
+    reply.code(400);
     return {
       ok: false,
       error: error.message
@@ -278,6 +298,127 @@ export async function registerMigrationRoutes(app: FastifyInstance) {
       return {
         ok: false,
         error: "CHAT_FETCH_FAILED"
+      };
+    }
+  });
+
+  app.get(migrationApiRoutes.chatMedia, async (request, reply) => {
+    try {
+      return await streamChatMediaFromStorage(
+        request.headers.cookie,
+        request.query as Record<string, unknown>,
+        String(request.headers.range || ""),
+        reply
+      );
+    } catch (error) {
+      if (error instanceof Error && error.message === "UNAUTHENTICATED") {
+        reply.code(403);
+        return "UNAUTHENTICATED";
+      }
+
+      if (error instanceof Error && error.message === "DENIED") {
+        reply.code(403);
+        return "DENIED";
+      }
+
+      if (error instanceof Error && error.message === "REQUEST") {
+        reply.code(400);
+        return "REQUEST";
+      }
+
+      if (error instanceof Error && ["AUDIO", "IMAGE", "MEDIA", "PDF", "VIDEO", "VOICE"].includes(error.message)) {
+        reply.code(404);
+        return error.message;
+      }
+
+      request.log.error({ error }, "Failed to stream chat media from storage");
+      reply.code(500);
+      return "MEDIA_FAILED";
+    }
+  });
+
+  app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.callAction, async (request, reply) => {
+    const contentType = String(request.headers["content-type"] || "").toLowerCase();
+    if (contentType.includes("multipart/form-data")) {
+      return proxyLegacyActionMultipartOrJsonPost(request, reply, adaptCallActionPayload);
+    }
+
+    try {
+      return await submitCallActionFromStorage(request.headers.cookie, request.body || {});
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) {
+        return mappedError;
+      }
+
+      if (error instanceof Error && error.message === "BUSY") {
+        reply.code(409);
+        return {
+          ok: false,
+          error: "BUSY"
+        };
+      }
+
+      if (error instanceof Error && (error.message === "CALL" || error.message === "CHAT")) {
+        reply.code(404);
+        return {
+          ok: false,
+          error: error.message
+        };
+      }
+
+      if (error instanceof Error && (error.message === "DENIED" || error.message === "STATE")) {
+        reply.code(error.message === "STATE" ? 409 : 403);
+        return {
+          ok: false,
+          error: error.message
+        };
+      }
+
+      if (error instanceof Error && error.message === "OFFER") {
+        reply.code(400);
+        return {
+          ok: false,
+          error: "OFFER"
+        };
+      }
+
+      request.log.error({ error }, "Failed to handle call action from storage");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "CALL_ACTION_FAILED"
+      };
+    }
+  });
+
+  app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.chatSend, async (request, reply) => {
+    const contentType = String(request.headers["content-type"] || "").toLowerCase();
+    try {
+      if (contentType.includes("multipart/form-data")) {
+        return await sendMultipartMessageFromStorage(request);
+      }
+
+      return await sendMessageFromStorage(request.headers.cookie, request.body || {});
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) {
+        return mappedError;
+      }
+
+      if (error instanceof Error && error.message === "DENIED") {
+        reply.code(403);
+        return {
+          ok: false,
+          error: "DENIED"
+        };
+      }
+
+      request.log.error({ error }, "Failed to send chat message from storage");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "SEND_MESSAGE_FAILED"
       };
     }
   });

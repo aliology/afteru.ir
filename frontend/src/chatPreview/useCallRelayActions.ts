@@ -57,7 +57,7 @@ export function useCallRelayActions({
     }
 
     if (!callSupportsRequiredFeatures()) {
-      const nextMessage = "این مرورگر از جریان تماس صوتی رله PHP پشتیبانی نمی‌کند.";
+      const nextMessage = `این مرورگر از جریان تماس صوتی رله ${config.backendKind === "api" ? "Node" : "PHP"} پشتیبانی نمی‌کند.`;
       setCallLiveStatus(nextMessage);
       setPreviewCryptoStatus(nextMessage, true);
       return;
@@ -104,7 +104,7 @@ export function useCallRelayActions({
     }
 
     if (!videoCallSupportsRequiredFeatures()) {
-      const nextMessage = "این مرورگر از جریان رله تصویری PHP پشتیبانی نمی‌کند.";
+      const nextMessage = `این مرورگر از جریان رله تصویری ${config.backendKind === "api" ? "Node" : "PHP"} پشتیبانی نمی‌کند.`;
       setCallLiveStatus(nextMessage);
       setPreviewCryptoStatus(nextMessage, true);
       return;
@@ -152,7 +152,7 @@ export function useCallRelayActions({
     }
 
     if (!callSupportsRequiredFeatures()) {
-      const nextMessage = "این مرورگر از جریان تماس صوتی رله PHP پشتیبانی نمی‌کند.";
+      const nextMessage = `این مرورگر از جریان تماس صوتی رله ${config.backendKind === "api" ? "Node" : "PHP"} پشتیبانی نمی‌کند.`;
       setCallLiveStatus(nextMessage);
       setPreviewCryptoStatus(nextMessage, true);
       return;
@@ -200,7 +200,7 @@ export function useCallRelayActions({
     }
 
     if (!videoCallSupportsRequiredFeatures()) {
-      const nextMessage = "این مرورگر از جریان رله تصویری PHP پشتیبانی نمی‌کند.";
+      const nextMessage = `این مرورگر از جریان رله تصویری ${config.backendKind === "api" ? "Node" : "PHP"} پشتیبانی نمی‌کند.`;
       setCallLiveStatus(nextMessage);
       setPreviewCryptoStatus(nextMessage, true);
       return;

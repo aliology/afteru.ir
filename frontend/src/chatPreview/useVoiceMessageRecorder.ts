@@ -300,7 +300,7 @@ export function useVoiceMessageRecorder({
         clearReplyState();
         closeActionSheet();
         closeStickerPicker();
-        setPreviewCryptoStatus("پیام صوتی با مسیر فعلی PHP ارسال شد.", false);
+        setPreviewCryptoStatus(`پیام صوتی با مسیر ${config.backendKind === "api" ? "Node" : "فعلی PHP"} ارسال شد.`, false);
       } catch (error) {
         const nextMessage = error instanceof Error ? error.message : "ارسال پیام صوتی انجام نشد.";
         setComposerError(nextMessage);

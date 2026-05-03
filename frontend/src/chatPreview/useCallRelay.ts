@@ -386,7 +386,7 @@ export function useCallRelay(config: MigrationRuntimeConfig): ChatCallController
     }
 
     if (config.uploadLimits.callAudioMaxBytes > 0 && blob.size > config.uploadLimits.callAudioMaxBytes) {
-      throw new Error("حجم صدای تماس از محدودیت فعلی PHP بیشتر است.");
+      throw new Error(`حجم صدای تماس از محدودیت فعلی ${config.backendKind === "api" ? "Node" : "PHP"} بیشتر است.`);
     }
 
     const mimeType = blob.type || "audio/webm";
@@ -430,7 +430,7 @@ export function useCallRelay(config: MigrationRuntimeConfig): ChatCallController
     }
 
     if (config.uploadLimits.callVideoMaxBytes > 0 && blob.size > config.uploadLimits.callVideoMaxBytes) {
-      throw new Error("حجم ویدیوی تماس از محدودیت فعلی PHP بیشتر است.");
+      throw new Error(`حجم ویدیوی تماس از محدودیت فعلی ${config.backendKind === "api" ? "Node" : "PHP"} بیشتر است.`);
     }
 
     const mimeType = blob.type || "video/webm";

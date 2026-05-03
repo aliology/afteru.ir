@@ -132,7 +132,9 @@ export function useChatComposerSubmit({
         clearEditingState();
         closeStickerPicker();
         setPreviewCryptoStatus(
-          sentSecurely ? "پیام با رمزنگاری سرتاسری ویرایش شد." : "پیام با مسیر فعلی PHP ویرایش شد.",
+          sentSecurely
+            ? "پیام با رمزنگاری سرتاسری ویرایش شد."
+            : `پیام با مسیر ${config.backendKind === "api" ? "Node" : "فعلی PHP"} ویرایش شد.`,
           false
         );
         focusComposer();
@@ -201,7 +203,9 @@ export function useChatComposerSubmit({
       setPreviewCryptoStatus(
         sentSecurely
           ? (attachmentToSend ? "پیام و فایل با رمزنگاری سرتاسری ارسال شد." : "پیام با رمزنگاری سرتاسری ارسال شد.")
-          : (attachmentToSend ? "فایل با مسیر فعلی PHP ارسال شد." : "پیام با مسیر فعلی PHP ارسال شد."),
+          : (attachmentToSend
+              ? `فایل با مسیر ${config.backendKind === "api" ? "Node" : "فعلی PHP"} ارسال شد.`
+              : `پیام با مسیر ${config.backendKind === "api" ? "Node" : "فعلی PHP"} ارسال شد.`),
         false
       );
 
