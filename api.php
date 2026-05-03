@@ -139,6 +139,104 @@ function app_send_wants_json_response() {
     return (string) ($_POST['response_format'] ?? '') === 'json';
 }
 
+function app_stream_media_file($path, $mime, $cacheControl, $contentDisposition = 'inline') {
+    $path = (string) $path;
+    $mime = trim((string) $mime);
+    if ($path === '' || !is_file($path)) {
+        http_response_code(404);
+        exit('MEDIA');
+    }
+
+    $size = (int) @filesize($path);
+    if ($size <= 0) {
+        http_response_code(404);
+        exit('MEDIA');
+    }
+
+    $start = 0;
+    $end = $size - 1;
+    $statusCode = 200;
+    $rangeHeader = trim((string) ($_SERVER['HTTP_RANGE'] ?? ''));
+
+    if ($rangeHeader !== '') {
+        if (preg_match('/^bytes=(\d*)-(\d*)$/', $rangeHeader, $matches) !== 1) {
+            http_response_code(416);
+            header('Content-Range: bytes */' . $size);
+            exit;
+        }
+
+        $rangeStart = $matches[1];
+        $rangeEnd = $matches[2];
+        if ($rangeStart === '' && $rangeEnd === '') {
+            http_response_code(416);
+            header('Content-Range: bytes */' . $size);
+            exit;
+        }
+
+        if ($rangeStart === '') {
+            $suffixLength = max(0, (int) $rangeEnd);
+            if ($suffixLength <= 0) {
+                http_response_code(416);
+                header('Content-Range: bytes */' . $size);
+                exit;
+            }
+            $start = max(0, $size - $suffixLength);
+        } else {
+            $start = max(0, (int) $rangeStart);
+        }
+
+        if ($rangeEnd !== '' && $rangeStart !== '') {
+            $end = min($size - 1, max(0, (int) $rangeEnd));
+        }
+
+        if ($start > $end || $start >= $size) {
+            http_response_code(416);
+            header('Content-Range: bytes */' . $size);
+            exit;
+        }
+
+        $statusCode = 206;
+    }
+
+    $length = $end - $start + 1;
+    $handle = @fopen($path, 'rb');
+    if ($handle === false) {
+        http_response_code(500);
+        exit('MEDIA');
+    }
+
+    app_send_security_headers();
+    app_send_no_cache_headers();
+    if (!headers_sent()) {
+        http_response_code($statusCode);
+        header('Content-Type: ' . ($mime !== '' ? $mime : 'application/octet-stream'));
+        header('Accept-Ranges: bytes');
+        header('Content-Length: ' . $length);
+        header('Cache-Control: ' . trim((string) $cacheControl));
+        header('Cross-Origin-Resource-Policy: same-origin');
+        header('Content-Disposition: ' . trim((string) $contentDisposition));
+        if ($statusCode === 206) {
+            header('Content-Range: bytes ' . $start . '-' . $end . '/' . $size);
+        }
+    }
+
+    @fseek($handle, $start);
+    $remaining = $length;
+    while ($remaining > 0 && !feof($handle)) {
+        $chunkSize = min(8192, $remaining);
+        $chunk = fread($handle, $chunkSize);
+        if ($chunk === false || $chunk === '') {
+            break;
+        }
+        echo $chunk;
+        $remaining -= strlen($chunk);
+        if (connection_aborted()) {
+            break;
+        }
+    }
+    fclose($handle);
+}
+
 function app_api_message_fetch_limit($value, $defaultLimit = 150, $maxLimit = 200) {
     $limit = max(1, (int) $value);
     $defaultLimit = max(1, (int) $defaultLimit);
@@ -1701,19 +1799,15 @@ if ($action === 'voice') {
         }
     }
 
-    app_send_security_headers();
-    app_send_no_cache_headers();
-    if (!headers_sent()) {
-        header('Content-Type: ' . $streamMime);
-        header('Content-Length: ' . filesize($streamPath));
-        // Voice messages are keyed by unique message ID. The file is auto-deleted
-        // after 6 hours server-side; matching browser cache TTL avoids re-fetches
-        // on page reload or when the user opens the chat again.
-        header('Cache-Control: private, max-age=21600');
-        header('Cross-Origin-Resource-Policy: same-origin');
-        header('Content-Disposition: inline');
+    if ($temporaryStreamPath !== '') {
+        register_shutdown_function(function () use ($temporaryStreamPath) {
+            if (is_file($temporaryStreamPath)) {
+                @unlink($temporaryStreamPath);
+            }
+        });
     }
-    readfile($streamPath);
+
+    app_stream_media_file($streamPath, $streamMime, 'private, max-age=21600', 'inline');
     if ($temporaryStreamPath !== '' && is_file($temporaryStreamPath)) {
         @unlink($temporaryStreamPath);
     }

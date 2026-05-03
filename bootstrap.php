@@ -2013,14 +2013,7 @@ function app_download_meta_cache_path() {
 }
 
 function app_site_notice_updated_timestamp() {
-    static $timestamp = null;
-    if ($timestamp !== null) {
-        return $timestamp;
-    }
-
-    $updatedAt = new DateTimeImmutable('now', new DateTimeZone('Asia/Tehran'));
-    $timestamp = $updatedAt->getTimestamp();
-    return $timestamp;
+    return (new DateTimeImmutable('2026-04-14 20:59:01', new DateTimeZone('Europe/Berlin')))->getTimestamp();
 }
 
 function app_site_notice_primary_text() {
@@ -3500,6 +3493,10 @@ function app_is_browser_safe_image_upload_type($mime) {
     return in_array(strtolower(trim((string) $mime)), app_browser_safe_image_upload_types(), true);
 }
 
+function app_is_heic_image_upload_type($mime) {
+    return in_array(strtolower(trim((string) $mime)), ['image/heic', 'image/heif'], true);
+}
+
 function app_allowed_video_upload_types() {
     return [
         'video/mp4' => 'mp4',
@@ -4874,15 +4871,25 @@ function app_store_uploaded_image($file, $readers, $uploaderEmail = '') {
         throw new RuntimeException('فرمت تصویر پشتیبانی نمی‌شود.');
     }
 
-    if (!app_is_browser_safe_image_upload_type($mime) && !app_can_process_image_with_gd($mime, $tmpName)) {
+    if (!app_is_browser_safe_image_upload_type($mime) && !app_is_heic_image_upload_type($mime) && !app_can_process_image_with_gd($mime, $tmpName)) {
         throw new RuntimeException('این فرمت تصویر در بیشتر دستگاه‌ها به‌درستی نمایش داده نمی‌شود. لطفاً تصویر را به JPG، PNG یا WebP تبدیل کرده و دوباره ارسال کنید.');
+    }
+
+    $sourceHash = (string) @hash_file('sha256', $tmpName);
+    if ($sourceHash !== '') {
+        $reusable = app_find_reusable_uploaded_media('image', $uploaderEmail, $sourceHash, $size);
+        $cloned = app_clone_reusable_uploaded_media('image', $reusable, $readers, $uploaderEmail);
+        if ($cloned !== null) {
+            app_remember_reusable_uploaded_media('image', $uploaderEmail, $sourceHash, $size, $cloned);
+            return $cloned;
+        }
     }
 
     $resourceSlot = app_acquire_media_upload_resource_slot($uploaderEmail);
 
     try {
         $imageInfo = null;
-        if (app_can_process_image_with_gd($mime, $tmpName)) {
+        if (!app_is_heic_image_upload_type($mime) && app_can_process_image_with_gd($mime, $tmpName)) {
             $imageInfo = @getimagesize($tmpName);
             if ($imageInfo === false) {
                 throw new RuntimeException('فایل انتخاب‌شده تصویر معتبر نیست.');
@@ -4909,7 +4916,7 @@ function app_store_uploaded_image($file, $readers, $uploaderEmail = '') {
         $uploadedAt = time();
         $expiresAt = $uploadedAt + app_effective_media_ttl_seconds($uploaderEmail);
         app_mark_media_file_expiration($path, $expiresAt);
-        return [
+        $record = [
             'token' => $token,
             'mime' => $mime,
             'ext' => $ext,
@@ -4918,6 +4925,10 @@ function app_store_uploaded_image($file, $readers, $uploaderEmail = '') {
             'expires_at' => $expiresAt,
             'readers' => $readers,
         ];
+        if ($sourceHash !== '') {
+            app_remember_reusable_uploaded_media('image', $uploaderEmail, $sourceHash, $size, $record);
+        }
+        return $record;
     } finally {
         app_release_media_upload_resource_slot($resourceSlot);
     }
@@ -4953,6 +4964,16 @@ function app_store_uploaded_video($file, $readers, $uploaderEmail = '') {
     $mime = app_resolve_uploaded_mime($file, $allowedTypes);
     if ($mime === '') {
         throw new RuntimeException('فرمت ویدیو پشتیبانی نمی‌شود.');
+    }
+
+    $sourceHash = (string) @hash_file('sha256', $tmpName);
+    if ($sourceHash !== '') {
+        $reusable = app_find_reusable_uploaded_media('video', $uploaderEmail, $sourceHash, $size);
+        $cloned = app_clone_reusable_uploaded_media('video', $reusable, $readers, $uploaderEmail);
+        if ($cloned !== null) {
+            app_remember_reusable_uploaded_media('video', $uploaderEmail, $sourceHash, $size, $cloned);
+            return $cloned;
+        }
     }
 
     $resourceSlot = app_acquire_media_upload_resource_slot($uploaderEmail);
@@ -4997,7 +5018,7 @@ function app_store_uploaded_video($file, $readers, $uploaderEmail = '') {
         $uploadedAt = time();
         $expiresAt = $uploadedAt + app_effective_media_ttl_seconds($uploaderEmail);
         app_mark_media_file_expiration($path, $expiresAt);
-        return [
+        $record = [
             'token' => $token,
             'mime' => $mime,
             'ext' => $ext,
@@ -5006,6 +5027,10 @@ function app_store_uploaded_video($file, $readers, $uploaderEmail = '') {
             'expires_at' => $expiresAt,
             'readers' => $readers,
         ];
+        if ($sourceHash !== '') {
+            app_remember_reusable_uploaded_media('video', $uploaderEmail, $sourceHash, $size, $record);
+        }
+        return $record;
     } finally {
         app_release_media_upload_resource_slot($resourceSlot);
     }
@@ -5055,6 +5080,141 @@ function app_resolve_uploaded_mime($file, $allowedTypes) {
     }
 
     return '';
+}
+
+function app_media_dedup_index_path() {
+    return APP_STORAGE_DIR . '/media-dedup-index.json';
+}
+
+function app_media_dedup_key($kind, $uploaderEmail, $sourceHash, $sourceSize) {
+    $kind = strtolower(trim((string) $kind));
+    $uploaderEmail = normalize_email($uploaderEmail);
+    $sourceHash = strtolower(trim((string) $sourceHash));
+    $sourceSize = max(0, (int) $sourceSize);
+    if ($kind === '' || $uploaderEmail === '' || !preg_match('/^[a-f0-9]{64}$/', $sourceHash) || $sourceSize <= 0) {
+        return '';
+    }
+
+    return hash('sha256', $uploaderEmail) . ':' . $kind . ':' . $sourceHash . ':' . $sourceSize;
+}
+
+function app_uploaded_media_path_for_kind($kind, $record) {
+    $record = is_array($record) ? $record : [];
+    $kind = strtolower(trim((string) $kind));
+    if ($kind === 'image') {
+        return app_message_image_path($record);
+    }
+    if ($kind === 'video') {
+        return app_message_video_path($record);
+    }
+
+    return '';
+}
+
+function app_normalize_uploaded_media_for_kind($kind, $record) {
+    $kind = strtolower(trim((string) $kind));
+    if ($kind === 'image') {
+        return app_normalize_message_image($record);
+    }
+    if ($kind === 'video') {
+        return app_normalize_message_video($record);
+    }
+
+    return null;
+}
+
+function app_find_reusable_uploaded_media($kind, $uploaderEmail, $sourceHash, $sourceSize) {
+    $key = app_media_dedup_key($kind, $uploaderEmail, $sourceHash, $sourceSize);
+    if ($key === '') {
+        return null;
+    }
+
+    $index = json_read_file(app_media_dedup_index_path(), []);
+    $entry = is_array($index) && is_array($index[$key] ?? null) ? $index[$key] : null;
+    $record = is_array($entry['record'] ?? null) ? $entry['record'] : null;
+    $record = app_normalize_uploaded_media_for_kind($kind, $record);
+    if ($record === null || (int) ($record['expires_at'] ?? 0) <= time()) {
+        return null;
+    }
+
+    $path = app_uploaded_media_path_for_kind($kind, $record);
+    if ($path === '' || !is_file($path)) {
+        return null;
+    }
+
+    return $record;
+}
+
+function app_clone_reusable_uploaded_media($kind, $existingRecord, $readers, $uploaderEmail = '') {
+    $existingRecord = app_normalize_uploaded_media_for_kind($kind, $existingRecord);
+    $readers = normalize_email_list($readers);
+    if ($existingRecord === null || empty($readers)) {
+        return null;
+    }
+
+    $sourcePath = app_uploaded_media_path_for_kind($kind, $existingRecord);
+    if ($sourcePath === '' || !is_file($sourcePath)) {
+        return null;
+    }
+
+    $kind = strtolower(trim((string) $kind));
+    $directory = $kind === 'video' ? APP_VIDEO_DIR : APP_UPLOAD_DIR;
+    ensure_directory($directory);
+
+    $token = bin2hex(random_bytes(16));
+    $ext = strtolower(trim((string) ($existingRecord['ext'] ?? '')));
+    $path = $directory . '/' . $token . '.' . $ext;
+    if (!@link($sourcePath, $path)) {
+        return null;
+    }
+
+    @chmod($path, 0600);
+    $uploadedAt = time();
+    $expiresAt = $uploadedAt + app_effective_media_ttl_seconds($uploaderEmail);
+    app_mark_media_file_expiration($path, $expiresAt);
+
+    return [
+        'token' => $token,
+        'mime' => $existingRecord['mime'],
+        'ext' => $ext,
+        'size' => (int) $existingRecord['size'],
+        'uploaded_at' => $uploadedAt,
+        'expires_at' => $expiresAt,
+        'readers' => $readers,
+    ];
+}
+
+function app_remember_reusable_uploaded_media($kind, $uploaderEmail, $sourceHash, $sourceSize, $record) {
+    $key = app_media_dedup_key($kind, $uploaderEmail, $sourceHash, $sourceSize);
+    $record = app_normalize_uploaded_media_for_kind($kind, $record);
+    if ($key === '' || $record === null) {
+        return;
+    }
+
+    $path = app_uploaded_media_path_for_kind($kind, $record);
+    if ($path === '' || !is_file($path)) {
+        return;
+    }
+
+    $lockHandle = app_acquire_maintenance_lock('media-dedup-index', 500);
+    if (!is_resource($lockHandle)) {
+        return;
+    }
+
+    try {
+        $index = json_read_file(app_media_dedup_index_path(), []);
+        $index = is_array($index) ? $index : [];
+        $index[$key] = [
+            'kind' => strtolower(trim((string) $kind)),
+            'record' => $record,
+            'updated_at' => time(),
+        ];
+        json_write_file(app_media_dedup_index_path(), $index);
+    } catch (RuntimeException $exception) {
+        // Dedup is an optimization only; media delivery must not depend on this index.
+    } finally {
+        app_release_maintenance_lock($lockHandle);
+    }
 }
 
 function app_normalize_message_voice($voice) {

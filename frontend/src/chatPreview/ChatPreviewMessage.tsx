@@ -83,6 +83,7 @@ function MessageAttachments({
     const audioRef = useRef<HTMLAudioElement | null>(null);
     const pendingSeekRatioRef = useRef<number | null>(null);
     const isSeekingRef = useRef(false);
+    const voiceRetryCounterRef = useRef(0);
     const [progressRatio, setProgressRatio] = useState(0);
     const [displayDurationMs, setDisplayDurationMs] = useState(Math.max(0, currentMessage.voiceDurationMs));
     const [isPlaying, setIsPlaying] = useState(false);
@@ -138,6 +139,16 @@ function MessageAttachments({
       }
     }
 
+    function voicePlaybackUrl(forceFresh: boolean) {
+      if (!forceFresh) {
+        return currentMessage.voiceUrl;
+      }
+
+      voiceRetryCounterRef.current += 1;
+      const separator = currentMessage.voiceUrl.includes("?") ? "&" : "?";
+      return `${currentMessage.voiceUrl}${separator}play_retry=${encodeURIComponent(`${Date.now()}_${voiceRetryCounterRef.current}`)}`;
+    }
+
     async function togglePlayback() {
       if (!audioRef.current) {
         return;
@@ -147,7 +158,14 @@ function MessageAttachments({
         try {
           await audioRef.current.play();
         } catch {
-          setPreviewCryptoStatus("پخش پیام صوتی انجام نشد.", true);
+          try {
+            audioRef.current.pause();
+            audioRef.current.src = voicePlaybackUrl(true);
+            audioRef.current.load();
+            await audioRef.current.play();
+          } catch {
+            setPreviewCryptoStatus("پخش پیام صوتی انجام نشد.", true);
+          }
         }
         return;
       }

@@ -1987,18 +1987,22 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function groupMessageTone(email) {
         const palette = [
-            { background: 'rgba(220, 234, 255, 0.98)', border: 'rgba(37, 99, 235, 0.5)', label: '#1d4ed8' },
-            { background: 'rgba(221, 245, 233, 0.98)', border: 'rgba(22, 163, 74, 0.48)', label: '#15803d' },
-            { background: 'rgba(255, 234, 221, 0.98)', border: 'rgba(234, 88, 12, 0.5)', label: '#c2410c' },
-            { background: 'rgba(241, 232, 255, 0.98)', border: 'rgba(147, 51, 234, 0.5)', label: '#7e22ce' },
-            { background: 'rgba(255, 244, 214, 0.98)', border: 'rgba(202, 138, 4, 0.5)', label: '#a16207' },
-            { background: 'rgba(255, 228, 236, 0.98)', border: 'rgba(225, 29, 72, 0.5)', label: '#be123c' },
-            { background: 'rgba(221, 247, 244, 0.98)', border: 'rgba(13, 148, 136, 0.5)', label: '#0f766e' },
-            { background: 'rgba(255, 238, 229, 0.98)', border: 'rgba(249, 115, 22, 0.5)', label: '#c2410c' },
-            { background: 'rgba(232, 242, 220, 0.98)', border: 'rgba(101, 163, 13, 0.5)', label: '#4d7c0f' },
-            { background: 'rgba(224, 243, 255, 0.98)', border: 'rgba(2, 132, 199, 0.5)', label: '#0369a1' },
-            { background: 'rgba(234, 236, 255, 0.98)', border: 'rgba(79, 70, 229, 0.5)', label: '#4338ca' },
-            { background: 'rgba(250, 233, 220, 0.98)', border: 'rgba(180, 83, 9, 0.5)', label: '#92400e' }
+            { background: 'rgba(219, 234, 254, 0.98)', border: 'rgba(37, 99, 235, 0.52)', label: '#1d4ed8' },
+            { background: 'rgba(209, 250, 229, 0.98)', border: 'rgba(5, 150, 105, 0.52)', label: '#047857' },
+            { background: 'rgba(254, 226, 226, 0.98)', border: 'rgba(220, 38, 38, 0.50)', label: '#b91c1c' },
+            { background: 'rgba(237, 233, 254, 0.98)', border: 'rgba(124, 58, 237, 0.52)', label: '#6d28d9' },
+            { background: 'rgba(254, 249, 195, 0.98)', border: 'rgba(217, 119, 6, 0.54)', label: '#92400e' },
+            { background: 'rgba(252, 231, 243, 0.98)', border: 'rgba(219, 39, 119, 0.50)', label: '#be185d' },
+            { background: 'rgba(204, 251, 241, 0.98)', border: 'rgba(13, 148, 136, 0.52)', label: '#0f766e' },
+            { background: 'rgba(255, 237, 213, 0.98)', border: 'rgba(234, 88, 12, 0.52)', label: '#c2410c' },
+            { background: 'rgba(236, 252, 203, 0.98)', border: 'rgba(101, 163, 13, 0.52)', label: '#4d7c0f' },
+            { background: 'rgba(207, 250, 254, 0.98)', border: 'rgba(8, 145, 178, 0.52)', label: '#0e7490' },
+            { background: 'rgba(224, 231, 255, 0.98)', border: 'rgba(79, 70, 229, 0.52)', label: '#4338ca' },
+            { background: 'rgba(243, 232, 255, 0.98)', border: 'rgba(168, 85, 247, 0.52)', label: '#7e22ce' },
+            { background: 'rgba(255, 228, 230, 0.98)', border: 'rgba(225, 29, 72, 0.50)', label: '#be123c' },
+            { background: 'rgba(220, 252, 231, 0.98)', border: 'rgba(22, 163, 74, 0.52)', label: '#15803d' },
+            { background: 'rgba(224, 242, 254, 0.98)', border: 'rgba(2, 132, 199, 0.52)', label: '#0369a1' },
+            { background: 'rgba(254, 243, 199, 0.98)', border: 'rgba(180, 83, 9, 0.54)', label: '#92400e' }
         ];
         const normalizedEmail = String(email || '').trim().toLowerCase();
         if (normalizedEmail === '') {
@@ -2153,6 +2157,18 @@ document.addEventListener('DOMContentLoaded', function() {
             || mimeType === 'audio/x-m4a'
             || /\.mp3$/i.test(fileName)
             || /\.m4a$/i.test(fileName);
+    }
+
+    function looksLikeHeicImageFile(file) {
+        if (!file) {
+            return false;
+        }
+
+        const mimeType = String(file.type || '').toLowerCase();
+        const fileName = String(file.name || '').toLowerCase();
+        return mimeType === 'image/heic'
+            || mimeType === 'image/heif'
+            || /\.(heic|heif)$/i.test(fileName);
     }
 
     function audioAttachmentTypeLabel(fileName, mimeType) {
@@ -4791,6 +4807,7 @@ document.addEventListener('DOMContentLoaded', function() {
         let pendingSeekRatio = null;
         let voiceLoadPromise = null;
         let playInFlight = false;
+        let voiceRetryCounter = 0;
 
         function browserLikelySupportsVoiceMime() {
             const voiceMime = String(message.voiceMime || '').trim();
@@ -4807,6 +4824,17 @@ document.addEventListener('DOMContentLoaded', function() {
             }
 
             return Number(message.voiceDurationMs || 0);
+        }
+
+        function voicePlaybackUrl(forceFresh) {
+            const voiceUrl = String(message.voiceUrl || '');
+            if (!forceFresh) {
+                return voiceUrl;
+            }
+
+            voiceRetryCounter += 1;
+            const separator = voiceUrl.indexOf('?') === -1 ? '?' : '&';
+            return voiceUrl + separator + 'play_retry=' + encodeURIComponent(String(Date.now())) + '_' + encodeURIComponent(String(voiceRetryCounter));
         }
 
         function clampProgressRatio(value) {
@@ -4903,7 +4931,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         async function ensureVoiceLoaded(forceReload) {
-            const voiceUrl = String(message.voiceUrl || '');
+            const voiceUrl = voicePlaybackUrl(forceReload);
             if (!voiceUrl) {
                 throw new Error('بارگذاری پیام صوتی انجام نشد.');
             }
@@ -4972,7 +5000,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (audioNode.paused) {
                 playInFlight = true;
                 try {
-                    const voiceUrl = String(message.voiceUrl || '');
+                    const voiceUrl = voicePlaybackUrl(false);
                     if (!voiceUrl) {
                         throw new Error('بارگذاری پیام صوتی انجام نشد.');
                     }
@@ -6545,7 +6573,7 @@ document.addEventListener('DOMContentLoaded', function() {
             return 'تصویری انتخاب نشده است.';
         }
 
-        if (typeof file.type === 'string' && file.type.indexOf('image/') !== 0) {
+        if (typeof file.type === 'string' && file.type !== '' && file.type.indexOf('image/') !== 0 && !looksLikeHeicImageFile(file)) {
             return 'فایل انتخاب‌شده تصویر معتبر نیست.';
         }
 

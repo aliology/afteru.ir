@@ -13,8 +13,8 @@ function normalizeNumber(value: unknown, fallbackValue: number): number {
 
 export function uploadAcceptValue(config: MigrationRuntimeConfig) {
   return config.uploadLimits.enableVideoUploads
-    ? "image/*,video/*,audio/*,audio/mpeg,audio/mp3,audio/mp4,audio/x-m4a,.mp3,.m4a,application/pdf,.pdf"
-    : "image/*,audio/*,audio/mpeg,audio/mp3,audio/mp4,audio/x-m4a,.mp3,.m4a,application/pdf,.pdf";
+    ? "image/*,.heic,.heif,video/*,audio/*,audio/mpeg,audio/mp3,audio/mp4,audio/x-m4a,.mp3,.m4a,application/pdf,.pdf"
+    : "image/*,.heic,.heif,audio/*,audio/mpeg,audio/mp3,audio/mp4,audio/x-m4a,.mp3,.m4a,application/pdf,.pdf";
 }
 
 export function looksLikePdfFile(file: File | null) {
@@ -39,7 +39,12 @@ export function looksLikeVideoFile(file: File | null) {
 }
 
 export function looksLikeImageFile(file: File | null) {
-  return !!file && file.type.startsWith("image/");
+  if (!file) {
+    return false;
+  }
+
+  const fileName = file.name.toLowerCase();
+  return file.type.startsWith("image/") || fileName.endsWith(".heic") || fileName.endsWith(".heif");
 }
 
 export function uploadLimitLabel(label: string, bytes: number) {
