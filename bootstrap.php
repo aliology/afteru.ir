@@ -868,6 +868,15 @@ function app_migration_page_backend_config() {
     ];
 }
 
+function app_migration_backend_diagnostics_url($params = []) {
+    $apiUrl = app_migration_backend_api_url();
+    $params = is_array($params) ? array_filter($params, function ($value) {
+        return $value !== null && $value !== '';
+    }) : [];
+    $queryString = empty($params) ? '' : '?' . http_build_query($params, '', '&', PHP_QUERY_RFC3986);
+    return $apiUrl === '' ? '' : $apiUrl . '/api/migration/diagnostics' . $queryString;
+}
+
 function app_frontend_build_entry($entryName = 'index.html') {
     $entryName = trim((string) $entryName);
     if ($entryName === '') {

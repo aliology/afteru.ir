@@ -353,6 +353,7 @@ $legacyHomeUrl = app_url('home');
 $reactPreviewHomeUrl = app_preview_recent_url();
 $canUseMigrationApiPreview = app_migration_backend_api_url() !== '';
 $reactApiPreviewHomeUrl = app_preview_recent_url(['backend' => 'api']);
+$migrationApiDiagnosticsUrl = app_migration_backend_diagnostics_url();
 
 if ($canViewWebsiteStats) {
     $websiteUserCount = app_user_storage_count_users();
@@ -486,6 +487,7 @@ if ($canViewWebsiteStats) {
                             <a href="<?=htmlspecialchars($reactPreviewHomeUrl)?>" class="settings-link-button" target="_blank" rel="noopener noreferrer">باز کردن نسخه آزمایشی ری‌اکت</a>
                             <?php if ($canUseMigrationApiPreview): ?>
                                 <a href="<?=htmlspecialchars($reactApiPreviewHomeUrl)?>" class="settings-link-button" target="_blank" rel="noopener noreferrer">باز کردن ری‌اکت با بک‌اند Node</a>
+                                <a href="<?=htmlspecialchars($migrationApiDiagnosticsUrl)?>" class="settings-link-button" target="_blank" rel="noopener noreferrer">بررسی وضعیت بک‌اند Node</a>
                             <?php endif; ?>
                         </div>
                     </div>

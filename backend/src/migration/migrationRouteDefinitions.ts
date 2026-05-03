@@ -4,7 +4,6 @@ import {
   migrationLegacyPhpActions
 } from "@afteru/shared";
 import type {
-  MigrationBootstrapChatQuery,
   MigrationLegacyJsonGetRouteDefinition,
   MigrationLegacyPassthroughGetRouteDefinition,
   MigrationQueryParamsRecord,
@@ -15,14 +14,11 @@ import {
   adaptCallAudioFetchPayload,
   adaptCallVideoFetchPayload,
   adaptChatMessageMutationPayload,
-  adaptChatBootstrapPayload,
   adaptHomeChatLinkPayload,
   adaptHomeRedirectPayload,
   adaptNotificationPushPollPayload,
   adaptNotificationPushPublicKeyPayload,
   adaptOkPayload,
-  adaptRecentBootstrapPayload,
-  adaptVoicePlayedPayload
 } from "./migrationResponseAdapters";
 
 type QueryInput =
@@ -54,28 +50,7 @@ function buildQueryPayload(request: FastifyRequest): QueryInput {
   ) as Exclude<QueryInput, undefined>;
 }
 
-function buildChatBootstrapPayload(request: FastifyRequest): QueryInput {
-  const query = request.query as { cid?: string; gid?: string };
-
-  return (
-    typeof query.gid === "string" && query.gid.trim() !== ""
-      ? { gid: query.gid }
-      : { cid: query.cid }
-  ) satisfies MigrationBootstrapChatQuery;
-}
-
 export const migrationJsonGetRouteDefinitions: readonly BackendMigrationJsonGetRouteDefinition[] = [
-  {
-    route: migrationApiRoutes.bootstrapRecent,
-    legacyAction: migrationLegacyPhpActions.bootstrapRecent,
-    map: adaptRecentBootstrapPayload
-  },
-  {
-    route: migrationApiRoutes.bootstrapChat,
-    legacyAction: migrationLegacyPhpActions.bootstrapChat,
-    buildPayload: buildChatBootstrapPayload,
-    map: adaptChatBootstrapPayload
-  },
   {
     route: migrationApiRoutes.callAudioFetch,
     legacyAction: migrationLegacyPhpActions.callAudioFetch,
@@ -114,26 +89,6 @@ export const migrationMultipartJsonPostRouteDefinitions: readonly BackendMigrati
 ] as const;
 
 export const migrationJsonPostRouteDefinitions: readonly BackendMigrationJsonPostRouteDefinition[] = [
-  {
-    route: migrationApiRoutes.chatEditOwnMessage,
-    map: adaptOkPayload
-  },
-  {
-    route: migrationApiRoutes.chatDeleteMessageForMe,
-    map: adaptOkPayload
-  },
-  {
-    route: migrationApiRoutes.chatClearForMe,
-    map: adaptOkPayload
-  },
-  {
-    route: migrationApiRoutes.chatReactMessage,
-    map: adaptChatMessageMutationPayload
-  },
-  {
-    route: migrationApiRoutes.chatMarkVoicePlayed,
-    map: adaptVoicePlayedPayload
-  },
   {
     route: migrationApiRoutes.recentHomeSearch,
     map: adaptHomeChatLinkPayload

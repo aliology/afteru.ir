@@ -107,17 +107,28 @@ function parsePhpSessionPayload(payload: string) {
   return values;
 }
 
-export async function resolveAuthenticatedUserEmail(cookieHeader: string | undefined) {
+export async function resolvePhpSessionValues(cookieHeader: string | undefined) {
   const sessionId = parseCookieValue(String(cookieHeader || ""), "PHPSESSID");
   if (!/^[A-Za-z0-9,-]{8,128}$/u.test(sessionId)) {
-    return "";
+    return {};
   }
 
   try {
     const sessionPayload = await readFile(resolveStoragePath("sessions", `sess_${sessionId}`), "utf8");
-    const sessionValues = parsePhpSessionPayload(sessionPayload);
-    return normalizeEmail(sessionValues.user);
+    return parsePhpSessionPayload(sessionPayload);
   } catch {
-    return "";
+    return {};
   }
+}
+
+export async function resolveAuthenticatedUserEmail(cookieHeader: string | undefined) {
+  const sessionValues = await resolvePhpSessionValues(cookieHeader);
+  return normalizeEmail(sessionValues.user);
+}
+
+export async function verifyPhpCsrfToken(cookieHeader: string | undefined, csrfToken: unknown) {
+  const sessionValues = await resolvePhpSessionValues(cookieHeader);
+  return typeof sessionValues.csrf_token === "string"
+    && sessionValues.csrf_token !== ""
+    && sessionValues.csrf_token === String(csrfToken || "");
 }

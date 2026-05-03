@@ -39,7 +39,7 @@ interface StoredAttachment {
   duration_ms?: number;
 }
 
-interface StoredMessageRow {
+export interface StoredMessageRow {
   id?: string;
   from?: string;
   time?: number;
@@ -898,6 +898,49 @@ function buildBaseRow(messageId: string, message: StoredMessageRow, canDelete: b
     id: messageId,
     time: Math.max(0, Number(message.time || 0))
   } as MigrationChatMessageRow;
+}
+
+export async function buildChatMessageRowFromStorage(
+  message: StoredMessageRow,
+  messageId: string,
+  readerEmail: string,
+  threadType: "direct" | "group",
+  threadParams: { cid?: string; gid?: string },
+  includeDirectMeta = false
+) {
+  const userLabelMap = await readUserLabelMap();
+  const encryptionKey = await readEncryptionKey();
+  const canDelete = true;
+  const canEdit = normalizeEmail(message.from) === readerEmail && !messageHasMediaAttachment(message);
+  const extracted = extractMessageForReader(message, readerEmail, threadType);
+  const row = buildBaseRow(messageId, message, canDelete, canEdit);
+
+  if (includeDirectMeta) {
+    row.seenByPeer = false;
+  }
+
+  if (extracted) {
+    if (extracted.version === "e2ee-v1") {
+      row.version = extracted.version;
+      row.ciphertext = extracted.ciphertext;
+      row.iv = extracted.iv;
+      row.keys = extracted.keys;
+    } else {
+      row.text = extracted.text;
+    }
+  } else {
+    const legacyCiphertext = String(message.msg || "");
+    if (legacyCiphertext === "" && !messageHasMediaAttachment(message)) {
+      return null;
+    }
+
+    row.version = "server-v1";
+    row.text = legacyCiphertext === ""
+      ? ""
+      : (decryptLegacyMessageValue(legacyCiphertext, encryptionKey) || "پیام رمزگشایی نشد");
+  }
+
+  return appendAttachmentFields(row, message, messageId, threadParams, readerEmail, userLabelMap);
 }
 
 function markVoiceSeen(message: StoredMessageRow, readerEmail: string) {

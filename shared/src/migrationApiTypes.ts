@@ -3,6 +3,7 @@ import type { RecentThreadItem } from "./chatTypes";
 import type { ChatReactionSummaryItem, CurrentUserCryptoState, MessageVersion, ThreadType } from "./chatTypes";
 
 export const migrationApiRoutes = {
+  diagnostics: "/api/migration/diagnostics",
   health: "/api/migration/health",
   bootstrapChat: "/api/migration/bootstrap/chat",
   bootstrapRecent: "/api/migration/bootstrap/recent",

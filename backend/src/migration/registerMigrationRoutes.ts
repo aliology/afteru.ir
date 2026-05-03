@@ -1,11 +1,15 @@
 import { migrationApiRoutes } from "@afteru/shared";
 import type { FastifyInstance } from "fastify";
+import { clearChatForMeFromStorage, deleteMessageForMeFromStorage } from "./chatVisibilityMutationsFromStorage";
+import { editOwnMessageFromStorage } from "./editOwnMessageFromStorage";
 import {
   migrationJsonGetRouteDefinitions,
   migrationJsonPostRouteDefinitions,
   migrationMultipartJsonPostRouteDefinitions,
   migrationPassthroughGetRouteDefinitions,
 } from "./migrationRouteDefinitions";
+import { buildChatBootstrapResponse, buildRecentBootstrapResponse } from "./bootstrapFromStorage";
+import { buildMigrationDiagnosticsResponse } from "./migrationDiagnostics";
 import {
   proxyLegacyActionJsonGet,
   proxyLegacyActionJsonPost,
@@ -14,10 +18,113 @@ import {
 } from "./migrationRouteTransport";
 import { buildChatFetchResponse } from "./chatFetchFromStorage";
 import { buildIncomingCallsResponse } from "./incomingCallsFromStorage";
+import { reactToMessageFromStorage } from "./reactionFromStorage";
 import { buildReadStateResponse } from "./readStateFromStorage";
 import { buildRecentThreadsResponse } from "./recentThreadsFromStorage";
+import { markVoicePlayedFromStorage } from "./voicePlayedFromStorage";
+
+function mapStorageMutationErrorToResponse(error: unknown, reply: { code: (statusCode: number) => unknown }) {
+  if (error instanceof Error && error.message === "UNAUTHENTICATED") {
+    reply.code(403);
+    return {
+      ok: false,
+      error: "UNAUTHENTICATED"
+    };
+  }
+
+  if (error instanceof Error && error.message === "CSRF") {
+    reply.code(403);
+    return {
+      ok: false,
+      error: "CSRF"
+    };
+  }
+
+  if (error instanceof Error && (error.message === "REQUEST" || error.message === "THREAD" || error.message === "PAYLOAD")) {
+    reply.code(400);
+    return {
+      ok: false,
+      error: error.message
+    };
+  }
+
+  if (error instanceof Error && (error.message === "CHAT" || error.message === "MESSAGE" || error.message === "VOICE")) {
+    reply.code(404);
+    return {
+      ok: false,
+      error: error.message
+    };
+  }
+
+  return null;
+}
 
 export async function registerMigrationRoutes(app: FastifyInstance) {
+  app.get(migrationApiRoutes.bootstrapRecent, async (request, reply) => {
+    try {
+      return await buildRecentBootstrapResponse(request.headers.cookie, request.headers["user-agent"]);
+    } catch (error) {
+      if (error instanceof Error && error.message === "UNAUTHENTICATED") {
+        reply.code(403);
+        return {
+          ok: false,
+          error: "UNAUTHENTICATED"
+        };
+      }
+
+      request.log.error({ error }, "Failed to build recent bootstrap from storage");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "RECENT_BOOTSTRAP_FAILED"
+      };
+    }
+  });
+
+  app.get(migrationApiRoutes.bootstrapChat, async (request, reply) => {
+    try {
+      const query = request.query as { cid?: string; gid?: string };
+      return await buildChatBootstrapResponse(request.headers.cookie, query);
+    } catch (error) {
+      if (error instanceof Error && error.message === "UNAUTHENTICATED") {
+        reply.code(403);
+        return {
+          ok: false,
+          error: "UNAUTHENTICATED"
+        };
+      }
+
+      if (error instanceof Error && (error.message === "NOT_FOUND" || error.message === "MEMBER_NOT_FOUND")) {
+        reply.code(404);
+        return {
+          ok: false,
+          error: error.message
+        };
+      }
+
+      request.log.error({ error }, "Failed to build chat bootstrap from storage");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "CHAT_BOOTSTRAP_FAILED"
+      };
+    }
+  });
+
+  app.get(migrationApiRoutes.diagnostics, async (request, reply) => {
+    try {
+      const query = request.query as { cid?: string; gid?: string };
+      return await buildMigrationDiagnosticsResponse(request.headers.cookie, query);
+    } catch (error) {
+      request.log.error({ error }, "Failed to build migration diagnostics");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "MIGRATION_DIAGNOSTICS_FAILED"
+      };
+    }
+  });
+
   app.get(migrationApiRoutes.health, async () => {
     return {
       ok: true,
@@ -171,6 +278,96 @@ export async function registerMigrationRoutes(app: FastifyInstance) {
       return {
         ok: false,
         error: "CHAT_FETCH_FAILED"
+      };
+    }
+  });
+
+  app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.chatDeleteMessageForMe, async (request, reply) => {
+    try {
+      return await deleteMessageForMeFromStorage(request.headers.cookie, request.body || {});
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) {
+        return mappedError;
+      }
+
+      request.log.error({ error }, "Failed to hide chat message from storage");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "DELETE_MESSAGE_FOR_ME_FAILED"
+      };
+    }
+  });
+
+  app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.chatEditOwnMessage, async (request, reply) => {
+    try {
+      return await editOwnMessageFromStorage(request.headers.cookie, request.body || {});
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) {
+        return mappedError;
+      }
+
+      request.log.error({ error }, "Failed to edit own chat message from storage");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "EDIT_OWN_MESSAGE_FAILED"
+      };
+    }
+  });
+
+  app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.chatClearForMe, async (request, reply) => {
+    try {
+      return await clearChatForMeFromStorage(request.headers.cookie, request.body || {});
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) {
+        return mappedError;
+      }
+
+      request.log.error({ error }, "Failed to clear chat visibility from storage");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "CLEAR_CHAT_FOR_ME_FAILED"
+      };
+    }
+  });
+
+  app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.chatReactMessage, async (request, reply) => {
+    try {
+      return await reactToMessageFromStorage(request.headers.cookie, request.body || {});
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) {
+        return mappedError;
+      }
+
+      request.log.error({ error }, "Failed to react to chat message from storage");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "REACT_MESSAGE_FAILED"
+      };
+    }
+  });
+
+  app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.chatMarkVoicePlayed, async (request, reply) => {
+    try {
+      return await markVoicePlayedFromStorage(request.headers.cookie, request.body || {});
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) {
+        return mappedError;
+      }
+
+      request.log.error({ error }, "Failed to mark voice message as played from storage");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "MARK_VOICE_PLAYED_FAILED"
       };
     }
   });
