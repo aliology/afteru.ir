@@ -4,8 +4,8 @@ const app = createApp();
 
 app
   .listen({
-    host: "0.0.0.0",
-    port: 3000
+    host: process.env.HOST || "127.0.0.1",
+    port: Number(process.env.PORT || 3000)
   })
   .catch((error) => {
     app.log.error(error);

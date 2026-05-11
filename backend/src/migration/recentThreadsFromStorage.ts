@@ -1,6 +1,7 @@
 import { createDecipheriv, createHash } from "node:crypto";
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
+import { migrationApiRoutes } from "@afteru/shared";
 import type { RecentThreadItem } from "@afteru/shared";
 import type { MigrationRecentThreadsResponse } from "@afteru/shared";
 import { resolveAuthenticatedUserEmail } from "./phpSession";
@@ -329,7 +330,7 @@ function directAvatarUrl(user: StoredUser | null) {
   const token = String(image?.token || "").trim();
   const uploadedAt = Math.max(0, Number(image?.uploaded_at || 0));
   return email !== "" && token !== "" && uploadedAt > 0
-    ? `api?action=profile_image&email=${encodeURIComponent(email)}&v=${uploadedAt}`
+    ? `${migrationApiRoutes.profileImage}?email=${encodeURIComponent(email)}&v=${uploadedAt}`
     : "";
 }
 
@@ -339,7 +340,7 @@ function groupAvatarUrl(group: StoredGroup | null) {
   const token = String(avatar?.token || "").trim();
   const uploadedAt = Math.max(0, Number(avatar?.uploaded_at || 0));
   return groupId !== "" && token !== "" && uploadedAt > 0
-    ? `api?action=group_avatar&gid=${encodeURIComponent(groupId)}&v=${uploadedAt}`
+    ? `${migrationApiRoutes.groupAvatar}?gid=${encodeURIComponent(groupId)}&v=${uploadedAt}`
     : "";
 }
 

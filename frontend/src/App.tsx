@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { AuthScreen } from "./AuthScreen";
 import { ChatPreviewSection } from "./ChatPreviewSection";
 import { RecentThreadsPreview } from "./RecentThreadsPreview";
 import { MigrationBootstrapState } from "./preview/MigrationBootstrapState";
@@ -15,7 +16,7 @@ export function App() {
   }, [config]);
 
   if (!pageConfig) {
-    return null;
+    return <AuthScreen />;
   }
 
   if (isBootstrapping) {

@@ -1,4 +1,5 @@
 import { readFile, stat } from "node:fs/promises";
+import { migrationApiRoutes } from "@afteru/shared";
 import type {
   ChatPublicKeyJwk,
   CurrentUserCryptoState,
@@ -156,7 +157,7 @@ async function profileImageUrl(user: StoredUser | undefined) {
   }
 
   return await fileExists(resolveStoragePath("profiles", `${token}.${ext}`))
-    ? `api?action=profile_image&email=${encodeURIComponent(email)}&v=${uploadedAt}`
+    ? `${migrationApiRoutes.profileImage}?email=${encodeURIComponent(email)}&v=${uploadedAt}`
     : "";
 }
 
@@ -171,7 +172,7 @@ async function groupAvatarUrl(group: StoredGroup | undefined) {
   }
 
   return await fileExists(resolveStoragePath("group-profiles", `${token}.${ext}`))
-    ? `api?action=group_avatar&gid=${encodeURIComponent(groupId)}&v=${uploadedAt}`
+    ? `${migrationApiRoutes.groupAvatar}?gid=${encodeURIComponent(groupId)}&v=${uploadedAt}`
     : "";
 }
 
@@ -325,12 +326,12 @@ export async function buildRecentBootstrapResponse(
     currentUserEmail: myEmail,
     currentUserName,
     legacyHomeUrl: "home",
-    logoutApiUrl: "api",
+    logoutApiUrl: migrationApiRoutes.recentHomeLogout,
     noticeAdminChatUrl: `react-chat-preview?cid=${encodeURIComponent(buildCid(myEmail, "admin@afteru.ir"))}`,
     ok: true,
     pageTitle: "Afteru",
     pollIntervalMs: 12000,
-    recentThreadsApiUrl: "api",
+    recentThreadsApiUrl: migrationApiRoutes.recentThreads,
     settingsUrl: "settings",
     showAppDownload: !isEmbeddedAppUserAgent(userAgent) && !isIosUserAgent(userAgent)
   };
@@ -369,8 +370,8 @@ export async function buildChatBootstrapResponse(
     ]));
 
     return {
-      apiUrl: "api",
-      chatFetchApiUrl: "api",
+      apiUrl: migrationApiRoutes.accountAction,
+      chatFetchApiUrl: migrationApiRoutes.chatFetch,
       cid: "",
       csrfToken,
       currentUserCrypto: currentUserCryptoState(currentUser, myEmail),
@@ -408,8 +409,8 @@ export async function buildChatBootstrapResponse(
   const threadTitle = emailNameMap[otherEmail] || emailLocalPart(otherEmail);
 
   return {
-    apiUrl: "api",
-    chatFetchApiUrl: "api",
+    apiUrl: migrationApiRoutes.accountAction,
+    chatFetchApiUrl: migrationApiRoutes.chatFetch,
     cid: buildCid(chatPair[0], chatPair[1]),
     csrfToken,
     currentUserCrypto: currentUserCryptoState(currentUser, myEmail),

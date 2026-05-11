@@ -5,11 +5,13 @@
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "dev": "node --watch --loader tsx src/server.ts",
+    "dev": "node --import tsx src/server.ts",
+    "dev:watch": "node --watch --import tsx src/server.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
     "@afteru/shared": "0.1.0",
+    "bcryptjs": "^3.0.3",
     "fastify": "^5.0.0"
   },
   "devDependencies": {

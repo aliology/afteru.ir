@@ -1,4 +1,5 @@
 import type { MigrationCurrentCall } from "@afteru/shared";
+import type { MigrationBackendKind } from "../migrationTypes";
 import {
   currentCallActionLabel,
   currentCallStatusText
@@ -6,6 +7,7 @@ import {
 
 export function ChatPreviewCallBanner({
   call,
+  backendKind,
   threadTitle,
   myEmail,
   isCallActionBusy,
@@ -18,6 +20,7 @@ export function ChatPreviewCallBanner({
   onToggleTalkCapture
 }: {
   call: MigrationCurrentCall | null;
+  backendKind: MigrationBackendKind;
   threadTitle: string;
   myEmail: string;
   isCallActionBusy: boolean;
@@ -44,7 +47,7 @@ export function ChatPreviewCallBanner({
         <div className="chat-call-eyebrow">تماس واکی تاکی</div>
         <h2 className="chat-call-title">{threadTitle}</h2>
         <div className="chat-call-status">{currentCallStatusText(call, myEmail)}</div>
-        <div className="chat-call-note">{callLiveStatus || currentCallActionLabel(call, myEmail)}</div>
+        <div className="chat-call-note">{callLiveStatus || currentCallActionLabel(call, myEmail, backendKind)}</div>
         <div className="chat-call-live" hidden={!isActiveVoiceCall}>
           <button
             type="button"

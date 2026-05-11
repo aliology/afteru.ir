@@ -56,6 +56,59 @@ function buildApiRouteUrlLike(sourceUrl: string, routePath: string, searchParams
   return `${source.origin}${routePath}${searchParams.toString() !== "" ? `?${searchParams.toString()}` : ""}`;
 }
 
+function rewriteApiAssetUrl(sourceUrl: string, assetUrl: string | undefined) {
+  const normalizedAssetUrl = String(assetUrl || "").trim();
+  if (normalizedAssetUrl === "") {
+    return "";
+  }
+
+  const source = new URL(sourceUrl, window.location.origin);
+  const asset = new URL(normalizedAssetUrl, source.origin);
+  if (asset.pathname.startsWith("/api/migration/")) {
+    return `${source.origin}${asset.pathname}${asset.search}`;
+  }
+
+  return normalizedAssetUrl;
+}
+
+function rewriteApiAccountUrl(sourceUrl: string, apiUrl: string | undefined) {
+  const normalizedApiUrl = String(apiUrl || "").trim();
+  if (normalizedApiUrl === "") {
+    return "";
+  }
+
+  const source = new URL(sourceUrl, window.location.origin);
+  const api = new URL(normalizedApiUrl, source.origin);
+  return `${source.origin}${api.pathname}${api.search}`;
+}
+
+function rewriteApiRecentBootstrapUrls(sourceUrl: string, payload: MigrationRecentBootstrapResponse): MigrationRecentBootstrapResponse {
+  return {
+    ...payload,
+    currentUserAvatarUrl: rewriteApiAssetUrl(sourceUrl, payload.currentUserAvatarUrl),
+    logoutApiUrl: rewriteApiAccountUrl(sourceUrl, payload.logoutApiUrl),
+    recentThreadsApiUrl: rewriteApiAccountUrl(sourceUrl, payload.recentThreadsApiUrl)
+  };
+}
+
+function rewriteApiChatBootstrapUrls(sourceUrl: string, payload: MigrationChatBootstrapResponse): MigrationChatBootstrapResponse {
+  const emailAvatarMap = Object.fromEntries(Object.entries(payload.emailAvatarMap || {}).map(([email, avatar]) => [
+    email,
+    {
+      ...avatar,
+      url: rewriteApiAssetUrl(sourceUrl, avatar.url)
+    }
+  ]));
+
+  return {
+    ...payload,
+    apiUrl: rewriteApiAccountUrl(sourceUrl, payload.apiUrl),
+    chatFetchApiUrl: rewriteApiAccountUrl(sourceUrl, payload.chatFetchApiUrl),
+    emailAvatarMap,
+    threadAvatarUrl: rewriteApiAssetUrl(sourceUrl, payload.threadAvatarUrl)
+  };
+}
+
 function rewriteApiChatMediaUrl(sourceUrl: string, mediaUrl: string | undefined) {
   const normalizedMediaUrl = String(mediaUrl || "").trim();
   if (normalizedMediaUrl === "") {
@@ -91,6 +144,28 @@ function rewriteApiChatFetchMediaUrls(sourceUrl: string, payload: MigrationChatF
     ...payload,
     messages: Array.isArray(payload.messages)
       ? payload.messages.map((message) => rewriteApiChatMessageMediaUrls(sourceUrl, message))
+      : []
+  };
+}
+
+function rewriteApiCallMediaStreamUrl(sourceUrl: string, streamUrl: string) {
+  const normalizedStreamUrl = String(streamUrl || "").trim();
+  if (normalizedStreamUrl === "") {
+    return "";
+  }
+
+  const source = new URL(sourceUrl, window.location.origin);
+  const stream = new URL(normalizedStreamUrl, source.origin);
+  return `${source.origin}${stream.pathname}${stream.search}`;
+}
+
+function rewriteApiCallMediaChunks(sourceUrl: string, payload: MigrationCallMediaChunksResponse): MigrationCallMediaChunksResponse {
+  return {
+    chunks: Array.isArray(payload.chunks)
+      ? payload.chunks.map((chunk) => ({
+          ...chunk,
+          streamUrl: rewriteApiCallMediaStreamUrl(sourceUrl, chunk.streamUrl)
+        }))
       : []
   };
 }
@@ -209,22 +284,22 @@ async function postApiJson<T>(url: string, body: object): Promise<T> {
 export function createApiBootstrapApi(): MigrationBootstrapApi {
   return {
     async fetchChatPreviewBootstrap(url) {
-      return fetchApiJson<MigrationChatBootstrapResponse>(
+      return rewriteApiChatBootstrapUrls(url, await fetchApiJson<MigrationChatBootstrapResponse>(
         url,
         {
           cache: "no-store",
           credentials: "include"
         }
-      );
+      ));
     },
     async fetchRecentPreviewBootstrap(url) {
-      return fetchApiJson<MigrationRecentBootstrapResponse>(
+      return rewriteApiRecentBootstrapUrls(url, await fetchApiJson<MigrationRecentBootstrapResponse>(
         url,
         {
           cache: "no-store",
           credentials: "include"
         }
-      );
+      ));
     }
   };
 }
@@ -270,7 +345,12 @@ export function createApiRecentApi(): MigrationRecentApi {
       return {
         unchanged: payload.unchanged,
         version: payload.version,
-        threads: Array.isArray(payload.threads) ? payload.threads : []
+        threads: Array.isArray(payload.threads)
+          ? payload.threads.map((thread) => ({
+              ...thread,
+              avatarUrl: rewriteApiAssetUrl(url, thread.avatarUrl)
+            }))
+          : []
       };
     },
     async logoutHome(url, body) {
@@ -353,13 +433,13 @@ export function createApiChatApi(): MigrationChatApi {
 export function createApiCallApi(): MigrationCallApi {
   return {
     async fetchAudioChunks(url) {
-      return (await fetchApiJson<MigrationCallMediaChunksResponse>(url, {
+      return rewriteApiCallMediaChunks(url, await fetchApiJson<MigrationCallMediaChunksResponse>(url, {
         cache: "no-store",
         credentials: "include"
       })).chunks;
     },
     async fetchVideoChunks(url) {
-      return (await fetchApiJson<MigrationCallMediaChunksResponse>(url, {
+      return rewriteApiCallMediaChunks(url, await fetchApiJson<MigrationCallMediaChunksResponse>(url, {
         cache: "no-store",
         credentials: "include"
       })).chunks;

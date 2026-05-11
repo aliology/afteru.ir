@@ -1,4 +1,5 @@
 import type { MigrationCurrentCall } from "@afteru/shared";
+import type { MigrationBackendKind } from "../migrationTypes";
 import {
   currentCallActionLabel,
   currentCallStatusText
@@ -6,6 +7,7 @@ import {
 
 export function ChatPreviewVideoStage({
   call,
+  backendKind,
   threadTitle,
   myEmail,
   callLiveStatus,
@@ -22,6 +24,7 @@ export function ChatPreviewVideoStage({
   onRemotePlaying
 }: {
   call: MigrationCurrentCall | null;
+  backendKind: MigrationBackendKind;
   threadTitle: string;
   myEmail: string;
   callLiveStatus: string;
@@ -58,7 +61,7 @@ export function ChatPreviewVideoStage({
       <div className="chat-video-dialog" role="dialog" aria-modal="true" aria-label="تماس تصویری">
         <div className="chat-video-title">تماس تصویری با {threadTitle}</div>
         <div className="chat-video-status">{currentCallStatusText(call, myEmail)}</div>
-        <div className="chat-video-note">{callLiveStatus || currentCallActionLabel(call, myEmail)}</div>
+        <div className="chat-video-note">{callLiveStatus || currentCallActionLabel(call, myEmail, backendKind)}</div>
         <div className="chat-video-stage">
           <video
             ref={remoteVideoRef}

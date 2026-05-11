@@ -8,6 +8,10 @@ import type { StoredMessageRow } from "./chatFetchFromStorage";
 import { storeUploadedMessageAttachments } from "./mediaAttachmentsFromStorage";
 import type { StoredMessageAttachments } from "./mediaAttachmentsFromStorage";
 import { parseMultipartFormDataRequest } from "./multipartFormData";
+import {
+  queueDirectMessageNotificationFromStorage,
+  queueGroupMessageNotificationsFromStorage
+} from "./notificationPushFromStorage";
 import { resolveAuthenticatedUserEmail, verifyPhpCsrfToken } from "./phpSession";
 import { resolveStoragePath } from "./storagePaths";
 
@@ -20,6 +24,7 @@ interface StoredUser {
 interface StoredGroup {
   id?: string;
   members?: string[];
+  name?: string;
   updated_at?: number;
 }
 
@@ -132,6 +137,7 @@ async function readGroups() {
     ...group,
     id: normalizeGroupId(group.id),
     members: normalizeEmailList(group.members),
+    name: String(group.name || "").trim(),
     updated_at: Math.max(0, Number(group.updated_at || 0))
   })).filter((group) => group.id !== "" && group.members.length >= 2);
 }
@@ -249,6 +255,7 @@ async function resolveSendThread(myEmail: string, body: Record<string, unknown>)
     }
 
     return {
+      groupName: String(group.name || "").trim(),
       includeDirectMeta: false,
       messagePath: resolveStoragePath("messages", `group_${groupId}.json`),
       participants: group.members,
@@ -270,6 +277,7 @@ async function resolveSendThread(myEmail: string, body: Record<string, unknown>)
   }
 
   return {
+    groupName: "",
     includeDirectMeta: true,
     messagePath,
     participants: chatPair,
@@ -344,6 +352,28 @@ async function touchRecentThreadsVersions(emails: string[]) {
 
 function messageAttachmentsHaveAny(attachments: StoredMessageAttachments) {
   return !!(attachments.image || attachments.video || attachments.voice || attachments.pdf || attachments.audio);
+}
+
+function notificationPreviewForMessage(legacyText: string, attachments: StoredMessageAttachments) {
+  if (legacyText.trim() !== "") {
+    return legacyText.trim();
+  }
+  if (attachments.voice) {
+    return "پیام صوتی";
+  }
+  if (attachments.image) {
+    return "تصویر";
+  }
+  if (attachments.video) {
+    return "ویدیو";
+  }
+  if (attachments.audio) {
+    return "فایل صوتی";
+  }
+  if (attachments.pdf) {
+    return "PDF";
+  }
+  return "پیام جدید";
 }
 
 function voiceMessageHasMixedContent(attachments: StoredMessageAttachments, hasEncryptedPayload: boolean, hasLegacyMessage: boolean) {
@@ -439,10 +469,23 @@ async function sendMessageFromStorageFields(
 
   if (targetThread.threadType === "group") {
     await updateGroupTimestamp(targetThread.threadParams.gid || "", timestamp);
+    await queueGroupMessageNotificationsFromStorage(
+      myEmail,
+      targetThread.participants,
+      targetThread.threadParams.gid || "",
+      targetThread.groupName,
+      notificationPreviewForMessage(legacyText, attachments)
+    ).catch(() => undefined);
   } else {
     const otherEmail = targetThread.participants.find((email) => email !== myEmail) || "";
     if (otherEmail !== "") {
       await updateDirectRecentChats(myEmail, otherEmail);
+      await queueDirectMessageNotificationFromStorage(
+        myEmail,
+        otherEmail,
+        targetThread.threadParams.cid || "",
+        notificationPreviewForMessage(legacyText, attachments)
+      ).catch(() => undefined);
     }
   }
 

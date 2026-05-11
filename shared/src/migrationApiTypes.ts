@@ -7,6 +7,11 @@ export const migrationApiRoutes = {
   health: "/api/migration/health",
   bootstrapChat: "/api/migration/bootstrap/chat",
   bootstrapRecent: "/api/migration/bootstrap/recent",
+  accountAction: "/api/migration/account",
+  authSession: "/api/migration/auth/session",
+  authSubmit: "/api/migration/auth/submit",
+  groupAvatar: "/api/migration/account/group-avatar",
+  profileImage: "/api/migration/account/profile-image",
   notificationPushAck: "/api/migration/notification/push-ack",
   notificationPushPoll: "/api/migration/notification/push-poll",
   notificationPushPublicKey: "/api/migration/notification/push-public-key",
@@ -17,7 +22,9 @@ export const migrationApiRoutes = {
   recentReadState: "/api/migration/recent/read-state",
   callAction: "/api/migration/call/action",
   callAudioFetch: "/api/migration/call/audio-fetch",
+  callAudioStream: "/api/migration/call/audio-stream",
   callVideoFetch: "/api/migration/call/video-fetch",
+  callVideoStream: "/api/migration/call/video-stream",
   chatClearForMe: "/api/migration/chat/clear-for-me",
   chatDeleteMessageForMe: "/api/migration/chat/delete-for-me",
   chatEditOwnMessage: "/api/migration/chat/edit-own-message",
@@ -150,6 +157,29 @@ export interface MigrationOkResponse {
   ok: true;
 }
 
+export interface MigrationAuthSessionResponse {
+  ok: true;
+  authenticated: boolean;
+  csrfToken: string;
+  email: string;
+  redirectUrl: string;
+}
+
+export interface MigrationAuthSubmitBody {
+  authMode: "login" | "register";
+  email: string;
+  password?: string;
+  authHash?: string;
+  name?: string;
+  stayLoggedIn?: boolean;
+}
+
+export interface MigrationAuthSubmitResponse extends MigrationOkResponse {
+  csrfToken: string;
+  email: string;
+  redirectUrl: string;
+}
+
 export interface MigrationHomeChatLinkResponse extends MigrationOkResponse {
   chatUrl: string;
 }
@@ -263,7 +293,7 @@ export interface MigrationMessageNotificationsResponse {
   threads: RecentThreadItem[];
 }
 
-export type MigrationNotificationPushEventType = "message" | "call";
+export type MigrationNotificationPushEventType = "message" | "call" | "test" | string;
 
 export interface MigrationNotificationPushEvent {
   id: string;

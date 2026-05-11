@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { MigrationCallActionResponse, MigrationCurrentCall, MigrationRtcDescription } from "@afteru/shared";
+import { queueCallNotificationFromStorage } from "./notificationPushFromStorage";
 import { resolveAuthenticatedUserEmail, verifyPhpCsrfToken } from "./phpSession";
 import { resolveStoragePath } from "./storagePaths";
 
@@ -393,6 +394,13 @@ export async function submitCallActionFromStorage(
   let call: StoredCallState | null = null;
   if (action === "call_start") {
     call = await startCall(myEmail, body, chatPair);
+    await queueCallNotificationFromStorage(
+      myEmail,
+      call.recipient || "",
+      buildCid(chatPair[0], chatPair[1]),
+      call.session_id || "",
+      call.media_mode || ""
+    ).catch(() => undefined);
   } else if (action === "call_answer") {
     call = await answerCall(myEmail, body, chatPair);
   } else if (action === "call_decline" || action === "call_end") {

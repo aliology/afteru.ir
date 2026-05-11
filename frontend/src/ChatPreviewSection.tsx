@@ -16,7 +16,7 @@ export function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig 
     thread
   } = useChatPreviewScreen(config);
   const backendNotice = config.backendKind === "api"
-    ? "این نسخه آزمایشی ری‌اکت اکنون پیام‌ها، فایل‌ها، پاسخ، واکنش، ویرایش، حذف، وضعیت خوانده‌شدن، خواندن رسانه و کنترل تماس‌ها را از مسیر Node بررسی می‌کند؛ رله قطعه‌های صوتی/تصویری تماس هنوز در مسیر سازگار با نسخه فعلی باقی مانده است."
+    ? "این نسخه آزمایشی ری‌اکت اکنون پیام‌ها، فایل‌ها، پاسخ، واکنش، ویرایش، حذف، وضعیت خوانده‌شدن، خواندن رسانه و تماس‌های رله صوتی/تصویری را از مسیر Node بررسی می‌کند."
     : "این نسخه آزمایشی ری‌اکت فعلاً برای پیام‌ها، فایل‌ها، پاسخ، واکنش، ویرایش، حذف، وضعیت خوانده‌شدن و کنترل تماس‌ها از همان مسیر زنده PHP استفاده می‌کند.";
 
   return (
@@ -52,6 +52,7 @@ export function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig 
       {config.threadType === "direct" ? (
         <ChatPreviewCallBanner
           call={call.currentCall}
+          backendKind={config.backendKind}
           threadTitle={config.threadTitle}
           myEmail={config.myEmail}
           isCallActionBusy={isCallActionBusy}
@@ -70,6 +71,7 @@ export function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig 
       ) : null}
       <ChatPreviewVideoStage
         call={call.currentCall}
+        backendKind={config.backendKind}
         threadTitle={config.threadTitle}
         myEmail={config.myEmail}
         callLiveStatus={call.callLiveStatus}

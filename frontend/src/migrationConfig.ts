@@ -41,8 +41,11 @@ function buildMigrationApiUrl(baseUrl: string, path: string, searchParams?: URLS
   return `${normalizedBaseUrl}${path}${query !== "" ? `?${query}` : ""}`;
 }
 
-export function readMigrationPageConfig(): MigrationPageConfig {
+export function readMigrationPageConfig(): MigrationPageConfig | null {
   const runtimeConfig = window.AfteruMigrationConfig || {};
+  if (!window.AfteruMigrationConfig) {
+    return null;
+  }
 
   return {
     backendKind: runtimeConfig.backendKind === "api" ? "api" : "php",

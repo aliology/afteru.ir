@@ -1,6 +1,7 @@
 import type { ChatMessage, MigrationCurrentCall, RecentThreadItem } from "@afteru/shared";
 import type {
   MigrationAvatarEntry,
+  MigrationBackendKind,
   MigrationRuntimeConfig,
   ReplyTargetMessage
 } from "./migrationTypes";
@@ -196,31 +197,32 @@ export function currentCallStatusText(call: MigrationCurrentCall | null, myEmail
   return `تماس ${mediaLabel} پایان یافت.`;
 }
 
-export function currentCallActionLabel(call: MigrationCurrentCall | null, myEmail: string) {
+export function currentCallActionLabel(call: MigrationCurrentCall | null, myEmail: string, backendKind: MigrationBackendKind = "php") {
   if (!call) {
     return "";
   }
 
   const isIncoming = call.recipient.trim().toLowerCase() === myEmail.trim().toLowerCase();
+  const backendLabel = backendKind === "api" ? "Node" : "PHP";
   if (call.status === "ringing") {
     if (call.mediaMode !== "voice_relay") {
       if (call.mediaMode === "video_relay") {
         return isIncoming ? "با پاسخ دادن، دوربین و میکروفون در حالت رله فعال می‌شود." : "در انتظار پاسخ طرف مقابل برای تماس تصویری رله.";
       }
-      return "سیگنال تماس تصویری اینجا دیده می‌شود، اما تماس مستقیم WebRTC هنوز در صفحه PHP است.";
+      return `سیگنال تماس تصویری اینجا دیده می‌شود، اما تماس مستقیم WebRTC هنوز در مسیر ${backendLabel} کامل نشده است.`;
     }
-    return isIncoming ? "با پاسخ دادن به رله صوتی زنده PHP متصل می‌شوید." : "در انتظار پاسخ طرف مقابل.";
+    return isIncoming ? `با پاسخ دادن به رله صوتی زنده ${backendLabel} متصل می‌شوید.` : "در انتظار پاسخ طرف مقابل.";
   }
 
   if (call.status === "active" && call.mediaMode === "voice_relay") {
-    return "حالت صحبت، صدا را در قطعه‌های کوتاه ضبط می‌کند و از مسیر تماس PHP ارسال می‌کند.";
+    return `حالت صحبت، صدا را در قطعه‌های کوتاه ضبط می‌کند و از مسیر تماس ${backendLabel} ارسال می‌کند.`;
   }
 
   if (call.status === "active" && call.mediaMode === "video_relay") {
-    return "دوربین و میکروفون به‌صورت قطعه‌های کوتاه از مسیر تماس تصویری PHP ارسال می‌شوند.";
+    return `دوربین و میکروفون به‌صورت قطعه‌های کوتاه از مسیر تماس تصویری ${backendLabel} ارسال می‌شوند.`;
   }
 
-  return "وضعیت فعلی تماس از گفت‌وگوی زنده PHP خوانده می‌شود.";
+  return `وضعیت فعلی تماس از گفت‌وگوی زنده ${backendLabel} خوانده می‌شود.`;
 }
 
 export function isEmojiOnlyMessage(text: string) {

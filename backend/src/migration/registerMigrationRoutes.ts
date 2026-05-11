@@ -1,27 +1,43 @@
 import { migrationApiRoutes } from "@afteru/shared";
 import type { FastifyInstance } from "fastify";
+import {
+  streamGroupAvatarFromStorage,
+  streamProfileImageFromStorage,
+  submitAccountActionFromStorage
+} from "./accountFromStorage";
+import {
+  buildAuthSessionFromStorage,
+  destroyAuthSessionFromStorage,
+  submitAuthFromStorage
+} from "./authFromStorage";
 import { submitCallActionFromStorage } from "./callActionFromStorage";
+import {
+  buildCallMediaChunksResponse,
+  pushCallMediaChunkFromStorage,
+  streamCallMediaChunkFromStorage
+} from "./callMediaFromStorage";
 import { clearChatForMeFromStorage, deleteMessageForMeFromStorage } from "./chatVisibilityMutationsFromStorage";
 import { editOwnMessageFromStorage } from "./editOwnMessageFromStorage";
 import {
-  migrationJsonGetRouteDefinitions,
-  migrationJsonPostRouteDefinitions,
-  migrationMultipartJsonPostRouteDefinitions,
-  migrationPassthroughGetRouteDefinitions,
-} from "./migrationRouteDefinitions";
-import { buildChatBootstrapResponse, buildRecentBootstrapResponse } from "./bootstrapFromStorage";
+  buildChatBootstrapResponse,
+  buildRecentBootstrapResponse
+} from "./bootstrapFromStorage";
 import { buildMigrationDiagnosticsResponse } from "./migrationDiagnostics";
-import {
-  proxyLegacyActionJsonGet,
-  proxyLegacyActionJsonPost,
-  proxyLegacyActionMultipartOrJsonPost,
-  proxyLegacyActionPassthroughGet
-} from "./migrationRouteTransport";
 import { buildChatFetchResponse } from "./chatFetchFromStorage";
 import { buildIncomingCallsResponse } from "./incomingCallsFromStorage";
 import { streamChatMediaFromStorage } from "./mediaFromStorage";
-import { adaptCallActionPayload } from "./migrationResponseAdapters";
+import {
+  ackNotificationPushFromStorage,
+  buildNotificationPushPollFromStorage,
+  buildNotificationPushPublicKeyFromStorage,
+  subscribeNotificationPushFromStorage,
+  testNotificationPushFromStorage
+} from "./notificationPushFromStorage";
 import { reactToMessageFromStorage } from "./reactionFromStorage";
+import {
+  createRecentHomeGroupFromStorage,
+  searchRecentHomeUserFromStorage
+} from "./recentHomeActionsFromStorage";
 import { buildReadStateResponse } from "./readStateFromStorage";
 import { buildRecentThreadsResponse } from "./recentThreadsFromStorage";
 import { sendMessageFromStorage, sendMultipartMessageFromStorage } from "./sendMessageFromStorage";
@@ -49,6 +65,22 @@ function mapStorageMutationErrorToResponse(error: unknown, reply: { code: (statu
     return {
       ok: false,
       error: error.message
+    };
+  }
+
+  if (error instanceof Error && error.message === "KEYS") {
+    reply.code(400);
+    return {
+      ok: false,
+      error: "KEYS"
+    };
+  }
+
+  if (error instanceof Error && error.message === "EXISTS") {
+    reply.code(409);
+    return {
+      ok: false,
+      error: "EXISTS"
     };
   }
 
@@ -151,6 +183,230 @@ export async function registerMigrationRoutes(app: FastifyInstance) {
       service: "afteru-backend",
       phase: "migration-routes-scaffold"
     };
+  });
+
+  app.get(migrationApiRoutes.authSession, async (request) => {
+    return buildAuthSessionFromStorage(request.headers.cookie, request.headers as Record<string, unknown>);
+  });
+
+  app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.authSubmit, async (request, reply) => {
+    try {
+      const payload = await submitAuthFromStorage(
+        request.body || {},
+        request.headers as Record<string, unknown>,
+        request.ip
+      );
+      reply.header("set-cookie", payload.cookie);
+      return {
+        csrfToken: payload.csrfToken,
+        email: payload.email,
+        ok: true,
+        redirectUrl: payload.redirectUrl
+      };
+    } catch (error) {
+      if (error instanceof Error && error.message === "RATE_LIMIT") {
+        reply.code(429);
+        return {
+          ok: false,
+          error: "تعداد تلاش‌های ورود بیش از حد مجاز است. چند دقیقه دیگر دوباره تلاش کنید."
+        };
+      }
+
+      if (error instanceof Error && error.message === "LOGIN_FAILED") {
+        reply.code(403);
+        return {
+          ok: false,
+          error: "ورود ناموفق بود. ایمیل یا رمز عبور اشتباه است."
+        };
+      }
+
+      if (error instanceof Error && error.message === "EMAIL_EXISTS") {
+        reply.code(409);
+        return {
+          ok: false,
+          error: "برای این ایمیل قبلاً حساب ساخته شده است. از بخش ورود استفاده کنید."
+        };
+      }
+
+      if (error instanceof Error && /[\u0600-\u06FF]/u.test(error.message)) {
+        reply.code(422);
+        return {
+          ok: false,
+          error: error.message
+        };
+      }
+
+      request.log.error({ error }, "Failed to submit auth from storage");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "AUTH_FAILED"
+      };
+    }
+  });
+
+  app.post(migrationApiRoutes.recentHomeLogout, async (request, reply) => {
+    const payload = await destroyAuthSessionFromStorage(request.headers.cookie, request.headers as Record<string, unknown>);
+    reply.header("set-cookie", payload.cookie);
+    return {
+      ok: true,
+      redirectUrl: payload.redirectUrl
+    };
+  });
+
+  app.get(migrationApiRoutes.profileImage, async (request, reply) => {
+    try {
+      return await streamProfileImageFromStorage(request.query as Record<string, unknown>, reply);
+    } catch (error) {
+      if (error instanceof Error && error.message === "EMAIL") {
+        reply.code(400);
+        return "EMAIL";
+      }
+
+      if (error instanceof Error && error.message === "IMAGE") {
+        reply.code(404);
+        return "IMAGE";
+      }
+
+      request.log.error({ error }, "Failed to stream profile image from storage");
+      reply.code(500);
+      return "PROFILE_IMAGE_FAILED";
+    }
+  });
+
+  app.get(migrationApiRoutes.groupAvatar, async (request, reply) => {
+    try {
+      return await streamGroupAvatarFromStorage(request.query as Record<string, unknown>, reply);
+    } catch (error) {
+      if (error instanceof Error && error.message === "GROUP") {
+        reply.code(400);
+        return "GROUP";
+      }
+
+      if (error instanceof Error && error.message === "IMAGE") {
+        reply.code(404);
+        return "IMAGE";
+      }
+
+      request.log.error({ error }, "Failed to stream group avatar from storage");
+      reply.code(500);
+      return "GROUP_AVATAR_FAILED";
+    }
+  });
+
+  app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.accountAction, async (request, reply) => {
+    try {
+      return await submitAccountActionFromStorage(request.headers.cookie, request.body || {});
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) {
+        return mappedError;
+      }
+
+      if (error instanceof Error && error.message === "USER") {
+        reply.code(404);
+        return "USER";
+      }
+
+      request.log.error({ error }, "Failed to submit account action from storage");
+      reply.code(500);
+      return "ACCOUNT_ACTION_FAILED";
+    }
+  });
+
+  app.get(migrationApiRoutes.notificationPushPublicKey, async (_request, reply) => {
+    try {
+      return await buildNotificationPushPublicKeyFromStorage();
+    } catch (error) {
+      reply.code(500);
+      return {
+        ok: false,
+        error: "PUSH_PUBLIC_KEY_FAILED"
+      };
+    }
+  });
+
+  app.get(migrationApiRoutes.notificationPushPoll, async (request, reply) => {
+    try {
+      const query = request.query as { endpoint_hash?: string };
+      return await buildNotificationPushPollFromStorage(query.endpoint_hash);
+    } catch (error) {
+      request.log.error({ error }, "Failed to poll push notifications from storage");
+      reply.code(500);
+      return {
+        ok: false,
+        events: []
+      };
+    }
+  });
+
+  app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.notificationPushAck, async (request, reply) => {
+    try {
+      return await ackNotificationPushFromStorage(request.body || {});
+    } catch (error) {
+      request.log.error({ error }, "Failed to ack push notifications from storage");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "PUSH_ACK_FAILED"
+      };
+    }
+  });
+
+  app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.notificationPushSubscribe, async (request, reply) => {
+    try {
+      return await subscribeNotificationPushFromStorage(
+        request.headers.cookie,
+        request.body || {},
+        request.headers["user-agent"]
+      );
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) {
+        return mappedError;
+      }
+
+      if (error instanceof Error && error.message === "SUBSCRIPTION") {
+        reply.code(400);
+        return {
+          ok: false,
+          error: "SUBSCRIPTION"
+        };
+      }
+
+      request.log.error({ error }, "Failed to subscribe push notifications from storage");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "PUSH_SUBSCRIBE_FAILED"
+      };
+    }
+  });
+
+  app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.notificationPushTest, async (request, reply) => {
+    try {
+      return await testNotificationPushFromStorage(request.headers.cookie, request.body || {});
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) {
+        return mappedError;
+      }
+
+      if (error instanceof Error && error.message === "NO_SUBSCRIPTION") {
+        reply.code(409);
+        return {
+          ok: false,
+          error: "NO_SUBSCRIPTION"
+        };
+      }
+
+      request.log.error({ error }, "Failed to send test push notification from storage");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "PUSH_TEST_FAILED"
+      };
+    }
   });
 
   app.get(migrationApiRoutes.recentThreads, async (request, reply) => {
@@ -337,10 +593,124 @@ export async function registerMigrationRoutes(app: FastifyInstance) {
     }
   });
 
+  app.get(migrationApiRoutes.callAudioFetch, async (request, reply) => {
+    try {
+      return await buildCallMediaChunksResponse(request.headers.cookie, request.query as Record<string, unknown>, "audio");
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) {
+        return mappedError;
+      }
+
+      request.log.error({ error }, "Failed to fetch call audio chunks from storage");
+      reply.code(500);
+      return {
+        chunks: []
+      };
+    }
+  });
+
+  app.get(migrationApiRoutes.callVideoFetch, async (request, reply) => {
+    try {
+      return await buildCallMediaChunksResponse(request.headers.cookie, request.query as Record<string, unknown>, "video");
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) {
+        return mappedError;
+      }
+
+      request.log.error({ error }, "Failed to fetch call video chunks from storage");
+      reply.code(500);
+      return {
+        chunks: []
+      };
+    }
+  });
+
+  app.get(migrationApiRoutes.callAudioStream, async (request, reply) => {
+    try {
+      return await streamCallMediaChunkFromStorage(request.headers.cookie, request.query as Record<string, unknown>, "audio", reply);
+    } catch (error) {
+      if (error instanceof Error && error.message === "UNAUTHENTICATED") {
+        reply.code(403);
+        return "UNAUTHENTICATED";
+      }
+      if (error instanceof Error && error.message === "REQUEST") {
+        reply.code(400);
+        return "REQUEST";
+      }
+      if (error instanceof Error && error.message === "DENIED") {
+        reply.code(403);
+        return "DENIED";
+      }
+      if (error instanceof Error && (error.message === "CHAT" || error.message === "VOICE")) {
+        reply.code(404);
+        return error.message;
+      }
+      request.log.error({ error }, "Failed to stream call audio chunk from storage");
+      reply.code(500);
+      return "CALL_AUDIO_STREAM_FAILED";
+    }
+  });
+
+  app.get(migrationApiRoutes.callVideoStream, async (request, reply) => {
+    try {
+      return await streamCallMediaChunkFromStorage(request.headers.cookie, request.query as Record<string, unknown>, "video", reply);
+    } catch (error) {
+      if (error instanceof Error && error.message === "UNAUTHENTICATED") {
+        reply.code(403);
+        return "UNAUTHENTICATED";
+      }
+      if (error instanceof Error && error.message === "REQUEST") {
+        reply.code(400);
+        return "REQUEST";
+      }
+      if (error instanceof Error && error.message === "DENIED") {
+        reply.code(403);
+        return "DENIED";
+      }
+      if (error instanceof Error && (error.message === "CHAT" || error.message === "VIDEO")) {
+        reply.code(404);
+        return error.message;
+      }
+      request.log.error({ error }, "Failed to stream call video chunk from storage");
+      reply.code(500);
+      return "CALL_VIDEO_STREAM_FAILED";
+    }
+  });
+
   app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.callAction, async (request, reply) => {
     const contentType = String(request.headers["content-type"] || "").toLowerCase();
     if (contentType.includes("multipart/form-data")) {
-      return proxyLegacyActionMultipartOrJsonPost(request, reply, adaptCallActionPayload);
+      try {
+        return await pushCallMediaChunkFromStorage(request);
+      } catch (error) {
+        const mappedError = mapStorageMutationErrorToResponse(error, reply);
+        if (mappedError) {
+          return mappedError;
+        }
+        if (error instanceof Error && error.message === "STATE") {
+          reply.code(409);
+          return {
+            ok: false,
+            error: "STATE"
+          };
+        }
+        if (error instanceof Error && /[\u0600-\u06FF]/u.test(error.message)) {
+          reply.code(400);
+          return {
+            ok: false,
+            error: error.message
+          };
+        }
+
+        request.log.error({ error }, "Failed to push call media chunk from storage");
+        reply.code(500);
+        return {
+          ok: false,
+          error: "CALL_MEDIA_PUSH_FAILED"
+        };
+      }
     }
 
     try {
@@ -513,30 +883,39 @@ export async function registerMigrationRoutes(app: FastifyInstance) {
     }
   });
 
-  migrationJsonGetRouteDefinitions.forEach((definition) => {
-    app.get(definition.route, async (request, reply) => {
-      return proxyLegacyActionJsonGet(request, reply, definition.legacyAction, {
-        payload: definition.buildPayload?.(request),
-        map: definition.map
-      });
-    });
+  app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.recentHomeSearch, async (request, reply) => {
+    try {
+      return await searchRecentHomeUserFromStorage(request.headers.cookie, request.body || {});
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) {
+        return mappedError;
+      }
+
+      request.log.error({ error }, "Failed to search home user from storage");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "RECENT_HOME_SEARCH_FAILED"
+      };
+    }
   });
 
-  migrationPassthroughGetRouteDefinitions.forEach((definition) => {
-    app.get(definition.route, async (request, reply) => {
-      return proxyLegacyActionPassthroughGet(request, reply, definition.legacyAction, definition.buildPayload?.(request));
-    });
-  });
+  app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.recentHomeCreateGroup, async (request, reply) => {
+    try {
+      return await createRecentHomeGroupFromStorage(request.headers.cookie, request.body || {});
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) {
+        return mappedError;
+      }
 
-  migrationMultipartJsonPostRouteDefinitions.forEach((definition) => {
-    app.post<{ Body: Record<string, unknown> }>(definition.route, async (request, reply) => {
-      return proxyLegacyActionMultipartOrJsonPost(request, reply, definition.map);
-    });
-  });
-
-  migrationJsonPostRouteDefinitions.forEach((definition) => {
-    app.post<{ Body: Record<string, unknown> }>(definition.route, async (request, reply) => {
-      return proxyLegacyActionJsonPost(request, reply, definition.map);
-    });
+      request.log.error({ error }, "Failed to create home group from storage");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "RECENT_HOME_CREATE_GROUP_FAILED"
+      };
+    }
   });
 }
