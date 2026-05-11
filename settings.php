@@ -38,6 +38,7 @@ $switchableAccountEmails = app_settings_admin_emails();
 $normalizedMyEmail = normalize_email($myEmail);
 $canAccessAdminPanel = app_can_access_settings_admin_panel($myEmail);
 $canUseReactPreview = $normalizedMyEmail === normalize_email('admin@afteru.ir');
+$canUseReactPreview = in_array($normalizedMyEmail, [normalize_email('admin@afteru.ir'), normalize_email('aliologys@gmail.com'),], true);
 $canViewWebsiteStats = $canAccessAdminPanel;
 $canUseAccountSwitcher = $canAccessAdminPanel;
 $canManageGlobalVideoUploads = $canAccessAdminPanel;
