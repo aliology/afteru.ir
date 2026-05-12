@@ -1,6 +1,7 @@
 import { createReadStream } from "node:fs";
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import bcrypt from "bcryptjs";
 import type { FastifyReply } from "fastify";
 import { resolveAuthenticatedUserEmail, verifyPhpCsrfToken } from "./phpSession";
 import { resolveStoragePath } from "./storagePaths";
@@ -16,6 +17,8 @@ interface StoredProfileImage {
 interface StoredUser {
   email?: string;
   crypto_version?: string;
+  auth_hash?: string;
+  password?: string;
   public_key?: unknown;
   private_key_box?: unknown;
   profile_image?: StoredProfileImage | null;
@@ -29,6 +32,24 @@ interface StoredGroup {
 function normalizeEmail(value: unknown) {
   const normalized = String(value || "").trim().toLowerCase();
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(normalized) ? normalized : "";
+}
+
+function normalizeAuthHash(value: unknown) {
+  const normalized = String(value || "").trim();
+  if (normalized === "" || normalized.length > 128 || !/^[A-Za-z0-9+/]+={0,2}$/u.test(normalized)) {
+    return "";
+  }
+
+  try {
+    return Buffer.from(normalized, "base64").length === 32 ? normalized : "";
+  } catch {
+    return "";
+  }
+}
+
+function normalizeBcryptHash(hash: unknown) {
+  const normalized = String(hash || "").trim();
+  return normalized.startsWith("$2y$") ? `$2b$${normalized.slice(4)}` : normalized;
 }
 
 function normalizeGroupId(value: unknown) {
@@ -197,11 +218,32 @@ export async function submitAccountActionFromStorage(
   body: Record<string, unknown>
 ) {
   const action = String(body.action || "").trim();
-  if (action !== "store_keys" && action !== "replace_keys") {
+  if (action !== "store_keys" && action !== "replace_keys" && action !== "verify_password") {
     throw new Error("REQUEST");
   }
 
   const myEmail = await requireValidAccountPost(cookieHeader, body.csrf_token);
+  if (action === "verify_password") {
+    const user = (await readUsers()).find((entry) => normalizeEmail(entry.email) === myEmail);
+    if (!user) {
+      throw new Error("USER");
+    }
+
+    const password = String(body.password || "");
+    const authHash = normalizeAuthHash(body.auth_hash);
+    let verified = false;
+    if (authHash !== "" && user.auth_hash) {
+      verified = await bcrypt.compare(authHash, normalizeBcryptHash(user.auth_hash));
+    }
+    if (!verified && password !== "" && user.password) {
+      verified = await bcrypt.compare(password, normalizeBcryptHash(user.password));
+    }
+    if (!verified) {
+      throw new Error("DENIED");
+    }
+    return "OK";
+  }
+
   let parsedPublicKey: unknown = body.public_key;
   let parsedPrivateKeyBox: unknown = body.private_key_box;
   try {

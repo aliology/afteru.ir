@@ -203,7 +203,7 @@ export async function buildAuthSessionFromStorage(
     csrfToken: String((await resolvePhpSessionValues(cookieHeader)).csrf_token || ""),
     email,
     ok: true,
-    redirectUrl: "react-recent-preview?backend=api"
+    redirectUrl: "/react-recent-preview"
   };
 }
 
@@ -268,7 +268,7 @@ export async function submitAuthFromStorage(
       csrfToken: session.csrfToken,
       email,
       ok: true,
-      redirectUrl: "react-recent-preview?backend=api"
+      redirectUrl: "/react-recent-preview"
     };
   }
 
@@ -296,7 +296,7 @@ export async function submitAuthFromStorage(
     csrfToken: session.csrfToken,
     email,
     ok: true,
-    redirectUrl: "react-recent-preview?backend=api"
+    redirectUrl: "/react-recent-preview"
   };
 }
 

@@ -41,6 +41,20 @@ import {
 import { buildReadStateResponse } from "./readStateFromStorage";
 import { buildRecentThreadsResponse } from "./recentThreadsFromStorage";
 import { sendMessageFromStorage, sendMultipartMessageFromStorage } from "./sendMessageFromStorage";
+import {
+  buildSettingsBootstrapFromStorage,
+  buildSettingsUserDirectoryFromStorage,
+  buildSettingsVideoUploadAllowlistFromStorage,
+  cleanupSettingsOldMessagesFromStorage,
+  deleteSettingsAccountFromStorage,
+  switchSettingsAccountFromStorage,
+  updateSettingsGlobalVideoUploadsFromStorage,
+  updateSettingsPasswordFromStorage,
+  updateSettingsProfileFromMultipartStorage,
+  updateSettingsProfileFromStorage,
+  updateSettingsStorageModeFromStorage,
+  updateSettingsVideoUploadAllowlistFromStorage
+} from "./settingsFromStorage";
 import { markVoicePlayedFromStorage } from "./voicePlayedFromStorage";
 
 function mapStorageMutationErrorToResponse(error: unknown, reply: { code: (statusCode: number) => unknown }) {
@@ -97,6 +111,14 @@ function mapStorageMutationErrorToResponse(error: unknown, reply: { code: (statu
     return {
       ok: false,
       error: "ارسال ویدیو برای این حساب فعال نیست."
+    };
+  }
+
+  if (error instanceof Error && error.message === "DENIED") {
+    reply.code(403);
+    return {
+      ok: false,
+      error: "DENIED"
     };
   }
 
@@ -252,6 +274,234 @@ export async function registerMigrationRoutes(app: FastifyInstance) {
       ok: true,
       redirectUrl: payload.redirectUrl
     };
+  });
+
+  app.get(migrationApiRoutes.settingsBootstrap, async (request, reply) => {
+    try {
+      return await buildSettingsBootstrapFromStorage(request.headers.cookie);
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) {
+        return mappedError;
+      }
+      request.log.error({ error }, "Failed to build settings bootstrap from storage");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "SETTINGS_BOOTSTRAP_FAILED"
+      };
+    }
+  });
+
+  app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.settingsProfile, async (request, reply) => {
+    try {
+      const contentType = String(request.headers["content-type"] || "").toLowerCase();
+      if (contentType.includes("multipart/form-data")) {
+        return await updateSettingsProfileFromMultipartStorage(request);
+      }
+      return await updateSettingsProfileFromStorage(request.headers.cookie, request.body as never);
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) {
+        return mappedError;
+      }
+      if (error instanceof Error && /[\u0600-\u06FF]/u.test(error.message)) {
+        reply.code(400);
+        return {
+          ok: false,
+          error: error.message
+        };
+      }
+      request.log.error({ error }, "Failed to update settings profile from storage");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "SETTINGS_PROFILE_FAILED"
+      };
+    }
+  });
+
+  app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.settingsPassword, async (request, reply) => {
+    try {
+      return await updateSettingsPasswordFromStorage(request.headers.cookie, request.body as never);
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) {
+        return mappedError;
+      }
+      if (error instanceof Error && /[\u0600-\u06FF]/u.test(error.message)) {
+        reply.code(400);
+        return {
+          ok: false,
+          error: error.message
+        };
+      }
+      request.log.error({ error }, "Failed to update settings password from storage");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "SETTINGS_PASSWORD_FAILED"
+      };
+    }
+  });
+
+  app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.settingsDeleteAccount, async (request, reply) => {
+    try {
+      return await deleteSettingsAccountFromStorage(request.headers.cookie, request.body as never);
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) {
+        return mappedError;
+      }
+      if (error instanceof Error && /[\u0600-\u06FF]/u.test(error.message)) {
+        reply.code(400);
+        return {
+          ok: false,
+          error: error.message
+        };
+      }
+      request.log.error({ error }, "Failed to delete settings account from storage");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "SETTINGS_DELETE_FAILED"
+      };
+    }
+  });
+
+  app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.settingsSwitchAccount, async (request, reply) => {
+    try {
+      return await switchSettingsAccountFromStorage(request.headers.cookie, (request.body || {}) as never);
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) {
+        return mappedError;
+      }
+      request.log.error({ error }, "Failed to switch settings account from storage");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "SETTINGS_SWITCH_ACCOUNT_FAILED"
+      };
+    }
+  });
+
+  app.get(migrationApiRoutes.settingsVideoUploadAllowlist, async (request, reply) => {
+    try {
+      return await buildSettingsVideoUploadAllowlistFromStorage(request.headers.cookie, request.query as { page?: string; q?: string });
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) {
+        return mappedError;
+      }
+      request.log.error({ error }, "Failed to build settings video upload allowlist");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "SETTINGS_VIDEO_ALLOWLIST_FAILED",
+        entries: []
+      };
+    }
+  });
+
+  app.get(migrationApiRoutes.settingsUserDirectory, async (request, reply) => {
+    try {
+      return await buildSettingsUserDirectoryFromStorage(request.headers.cookie, request.query as { page?: string; q?: string });
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) {
+        return mappedError;
+      }
+      request.log.error({ error }, "Failed to build settings user directory");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "SETTINGS_USER_DIRECTORY_FAILED",
+        users: []
+      };
+    }
+  });
+
+  app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.settingsStorageMode, async (request, reply) => {
+    try {
+      return await updateSettingsStorageModeFromStorage(request.headers.cookie, (request.body || {}) as never);
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) {
+        return mappedError;
+      }
+      if (error instanceof Error && /[\u0600-\u06FF]/u.test(error.message)) {
+        reply.code(400);
+        return {
+          ok: false,
+          error: error.message
+        };
+      }
+      request.log.error({ error }, "Failed to update settings storage mode");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "SETTINGS_STORAGE_MODE_FAILED"
+      };
+    }
+  });
+
+  app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.settingsCleanupOldMessages, async (request, reply) => {
+    try {
+      return await cleanupSettingsOldMessagesFromStorage(request.headers.cookie, (request.body || {}) as never);
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) {
+        return mappedError;
+      }
+      request.log.error({ error }, "Failed to cleanup old settings messages");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "SETTINGS_CLEANUP_OLD_MESSAGES_FAILED"
+      };
+    }
+  });
+
+  app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.settingsGlobalVideoUploads, async (request, reply) => {
+    try {
+      return await updateSettingsGlobalVideoUploadsFromStorage(request.headers.cookie, request.body as never);
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) {
+        return mappedError;
+      }
+      request.log.error({ error }, "Failed to update global video uploads from settings");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "SETTINGS_GLOBAL_VIDEO_UPLOADS_FAILED"
+      };
+    }
+  });
+
+  app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.settingsVideoUploadAllowlistAction, async (request, reply) => {
+    try {
+      return await updateSettingsVideoUploadAllowlistFromStorage(request.headers.cookie, request.body as never);
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) {
+        return mappedError;
+      }
+      if (error instanceof Error && /[\u0600-\u06FF]/u.test(error.message)) {
+        reply.code(400);
+        return {
+          ok: false,
+          error: error.message
+        };
+      }
+      request.log.error({ error }, "Failed to update settings video upload allowlist");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "SETTINGS_VIDEO_ALLOWLIST_ACTION_FAILED"
+      };
+    }
   });
 
   app.get(migrationApiRoutes.profileImage, async (request, reply) => {

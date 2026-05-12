@@ -1,4 +1,5 @@
-import { readFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolveStoragePath } from "./storagePaths";
 
 function normalizeEmail(value: unknown) {
@@ -17,6 +18,10 @@ function parseCookieValue(cookieHeader: string, name: string) {
     .find((part) => part.startsWith(`${name}=`))
     ?.slice(name.length + 1)
     .trim() || "";
+}
+
+function phpSerializedString(key: string, value: string) {
+  return `${key}|s:${Buffer.byteLength(value, "utf8")}:"${value}";`;
 }
 
 function readPhpSerializedValue(payload: string, start: number) {
@@ -119,6 +124,27 @@ export async function resolvePhpSessionValues(cookieHeader: string | undefined) 
   } catch {
     return {};
   }
+}
+
+export async function rewritePhpSessionUser(cookieHeader: string | undefined, email: string) {
+  const sessionId = parseCookieValue(String(cookieHeader || ""), "PHPSESSID");
+  const normalizedEmail = normalizeEmail(email);
+  if (!/^[A-Za-z0-9,-]{8,128}$/u.test(sessionId) || normalizedEmail === "") {
+    throw new Error("UNAUTHENTICATED");
+  }
+
+  const csrfToken = randomBytes(32).toString("hex");
+  await mkdir(resolveStoragePath("sessions"), { recursive: true });
+  await writeFile(
+    resolveStoragePath("sessions", `sess_${sessionId}`),
+    `${phpSerializedString("user", normalizedEmail)}${phpSerializedString("csrf_token", csrfToken)}`,
+    "utf8"
+  );
+
+  return {
+    csrfToken,
+    email: normalizedEmail
+  };
 }
 
 export async function resolveAuthenticatedUserEmail(cookieHeader: string | undefined) {

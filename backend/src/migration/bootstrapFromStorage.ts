@@ -332,7 +332,7 @@ export async function buildRecentBootstrapResponse(
     pageTitle: "Afteru",
     pollIntervalMs: 12000,
     recentThreadsApiUrl: migrationApiRoutes.recentThreads,
-    settingsUrl: "settings",
+    settingsUrl: "/settings",
     showAppDownload: !isEmbeddedAppUserAgent(userAgent) && !isIosUserAgent(userAgent)
   };
 }

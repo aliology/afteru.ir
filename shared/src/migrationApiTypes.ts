@@ -8,6 +8,17 @@ export const migrationApiRoutes = {
   bootstrapChat: "/api/migration/bootstrap/chat",
   bootstrapRecent: "/api/migration/bootstrap/recent",
   accountAction: "/api/migration/account",
+  settingsBootstrap: "/api/migration/settings/bootstrap",
+  settingsProfile: "/api/migration/settings/profile",
+  settingsPassword: "/api/migration/settings/password",
+  settingsDeleteAccount: "/api/migration/settings/delete-account",
+  settingsSwitchAccount: "/api/migration/settings/switch-account",
+  settingsStorageMode: "/api/migration/settings/storage-mode",
+  settingsCleanupOldMessages: "/api/migration/settings/cleanup-old-messages",
+  settingsUserDirectory: "/api/migration/settings/user-directory",
+  settingsVideoUploadAllowlist: "/api/migration/settings/video-upload-allowlist",
+  settingsVideoUploadAllowlistAction: "/api/migration/settings/video-upload-allowlist/action",
+  settingsGlobalVideoUploads: "/api/migration/settings/global-video-uploads",
   authSession: "/api/migration/auth/session",
   authSubmit: "/api/migration/auth/submit",
   groupAvatar: "/api/migration/account/group-avatar",
@@ -178,6 +189,166 @@ export interface MigrationAuthSubmitResponse extends MigrationOkResponse {
   csrfToken: string;
   email: string;
   redirectUrl: string;
+}
+
+export interface MigrationSettingsBootstrapResponse extends MigrationOkResponse {
+  csrfToken: string;
+  email: string;
+  name: string;
+  displayName: string;
+  avatarUrl: string;
+  avatarInitial: string;
+  hasPrivateKeyBox: boolean;
+  hasAuthHash: boolean;
+  currentUserCrypto: CurrentUserCryptoState | null;
+  canManageVideoUploads: boolean;
+  canManageStorage: boolean;
+  canSwitchAccount: boolean;
+  canViewUserDirectory: boolean;
+  canViewWebsiteStats: boolean;
+  websiteUserCount: number;
+  displayWebsiteUserCount: number;
+  currentUserStorageMode: string;
+  currentUserStorageModeLabel: string;
+  chatCleanupStatus: MigrationSettingsChatCleanupStatus | null;
+  globalVideoUploadsEnabled: boolean;
+  recentUrl: string;
+  switchTargetEmail: string;
+}
+
+export interface MigrationSettingsProfileBody {
+  csrf_token: string;
+  name: string;
+}
+
+export interface MigrationSettingsProfileResponse extends MigrationOkResponse {
+  name: string;
+  displayName: string;
+  avatarUrl: string;
+  avatarInitial: string;
+}
+
+export interface MigrationSettingsPasswordBody {
+  csrf_token: string;
+  current_password?: string;
+  current_auth_hash?: string;
+  new_password: string;
+  confirm_password: string;
+  private_key_box?: unknown;
+}
+
+export interface MigrationSettingsDeleteAccountBody {
+  csrf_token: string;
+  password?: string;
+  auth_hash?: string;
+  confirm: "yes" | string;
+}
+
+export interface MigrationSettingsSwitchAccountBody {
+  csrf_token: string;
+}
+
+export interface MigrationSettingsSwitchAccountResponse extends MigrationOkResponse {
+  csrfToken: string;
+  email: string;
+  redirectUrl: string;
+}
+
+export interface MigrationSettingsVideoUploadAllowlistEntry {
+  email: string;
+  note: string;
+}
+
+export interface MigrationSettingsPagination {
+  page: number;
+  per_page: number;
+  total: number;
+  total_pages: number;
+  query: string;
+}
+
+export interface MigrationSettingsVideoUploadAllowlistResponse extends MigrationOkResponse {
+  entries: MigrationSettingsVideoUploadAllowlistEntry[];
+  pagination: MigrationSettingsPagination;
+}
+
+export interface MigrationSettingsUserDirectoryItem {
+  email: string;
+  name: string;
+  avatarUrl: string;
+  avatarInitial: string;
+}
+
+export interface MigrationSettingsUserDirectoryResponse extends MigrationOkResponse {
+  users: MigrationSettingsUserDirectoryItem[];
+  pagination: MigrationSettingsPagination;
+}
+
+export interface MigrationSettingsGlobalVideoUploadsBody {
+  csrf_token: string;
+  enabled: boolean;
+}
+
+export interface MigrationSettingsGlobalVideoUploadsResponse extends MigrationOkResponse {
+  enabled: boolean;
+}
+
+export interface MigrationSettingsStorageModeBody {
+  csrf_token: string;
+  user_storage_mode: "json" | "db" | "hybrid" | string;
+}
+
+export interface MigrationSettingsStorageModeResponse extends MigrationOkResponse {
+  mode: string;
+  label: string;
+}
+
+export interface MigrationSettingsChatCleanupSummary {
+  trigger?: string;
+  messages_removed: number;
+  threads_changed: number;
+  threads_deleted: number;
+  processed_files: number;
+  total_files: number;
+  remaining_files: number;
+  cutoff: number;
+  run_at?: number;
+}
+
+export interface MigrationSettingsChatCleanupStatus {
+  is_running: boolean;
+  completed: boolean;
+  trigger: string;
+  cutoff: number;
+  processed_files: number;
+  total_files: number;
+  remaining_files: number;
+  messages_removed: number;
+  threads_changed: number;
+  threads_deleted: number;
+  last_run: number;
+  last_summary: Partial<MigrationSettingsChatCleanupSummary>;
+}
+
+export interface MigrationSettingsCleanupOldMessagesBody {
+  csrf_token: string;
+}
+
+export interface MigrationSettingsCleanupOldMessagesResponse extends MigrationOkResponse {
+  result: MigrationSettingsChatCleanupSummary & {
+    ran: boolean;
+    completed: boolean;
+    skip_reason?: string;
+    processed_this_batch?: number;
+  };
+  status: MigrationSettingsChatCleanupStatus;
+}
+
+export interface MigrationSettingsVideoUploadAllowlistActionBody {
+  csrf_token: string;
+  action: "add" | "remove" | "update_note";
+  email: string;
+  note?: string;
 }
 
 export interface MigrationHomeChatLinkResponse extends MigrationOkResponse {

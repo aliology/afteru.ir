@@ -1,12 +1,12 @@
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
-import { extname, resolve } from "node:path";
+import { dirname, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
 import { registerMigrationRoutes } from "./migration/registerMigrationRoutes";
 
-const backendDir = resolve(fileURLToPath(import.meta.url), "../../");
-const repoRoot = resolve(backendDir, "../..");
+const moduleDir = dirname(fileURLToPath(import.meta.url));
+const repoRoot = resolve(moduleDir, "../..");
 const frontendDistRoot = resolve(repoRoot, "frontend/dist");
 
 function staticMimeType(path: string) {
@@ -74,6 +74,26 @@ export function createApp() {
 
   app.get("/", async (_request, reply) => {
     return sendStaticFile(reply, resolve(frontendDistRoot, "index.html"));
+  });
+
+  app.get("/react-recent-preview", async (_request, reply) => {
+    return sendStaticFile(reply, resolve(frontendDistRoot, "index.html"));
+  });
+
+  app.get("/react-chat-preview", async (_request, reply) => {
+    return sendStaticFile(reply, resolve(frontendDistRoot, "index.html"));
+  });
+
+  app.get("/settings", async (_request, reply) => {
+    return sendStaticFile(reply, resolve(frontendDistRoot, "index.html"));
+  });
+
+  app.get("/icon.png", async (_request, reply) => {
+    return sendStaticFile(reply, resolve(repoRoot, "icon.png"));
+  });
+
+  app.get("/legacy-assets/crypto.js", async (_request, reply) => {
+    return sendStaticFile(reply, resolve(repoRoot, "assets/crypto.js"));
   });
 
   app.get("/assets/*", async (request, reply) => {

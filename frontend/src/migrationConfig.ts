@@ -44,7 +44,29 @@ function buildMigrationApiUrl(baseUrl: string, path: string, searchParams?: URLS
 export function readMigrationPageConfig(): MigrationPageConfig | null {
   const runtimeConfig = window.AfteruMigrationConfig || {};
   if (!window.AfteruMigrationConfig) {
-    return null;
+    const currentPath = window.location.pathname.replace(/\/+$/u, "") || "/";
+    const isRecentPreviewPath = currentPath === "/react-recent-preview";
+    const isChatPreviewPath = currentPath === "/react-chat-preview";
+    if (!isRecentPreviewPath && !isChatPreviewPath) {
+      return null;
+    }
+
+    const searchParams = new URLSearchParams(window.location.search);
+    return {
+      backendKind: "api",
+      backendApiUrl: window.location.origin,
+      pageTitle: "Afteru",
+      pageKind: isChatPreviewPath ? "chatPreview" : "recentThreads",
+      bootstrapApiUrl: "api",
+      reactChatPreviewUrl: "/react-chat-preview",
+      reactRecentPreviewUrl: "/react-recent-preview",
+      legacyChatUrl: "",
+      legacyHomeUrl: "",
+      pollIntervalMs: 12000,
+      cid: normalizeString(searchParams.get("cid")),
+      gid: normalizeString(searchParams.get("gid")),
+      autoAnswerCallSessionId: normalizeString(searchParams.get("answer_call")).trim().toLowerCase()
+    };
   }
 
   return {

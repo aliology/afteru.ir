@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { AuthScreen } from "./AuthScreen";
 import { ChatPreviewSection } from "./ChatPreviewSection";
 import { RecentThreadsPreview } from "./RecentThreadsPreview";
+import { SettingsScreen } from "./SettingsScreen";
 import { MigrationBootstrapState } from "./preview/MigrationBootstrapState";
 import { bootstrapSiteNotifications } from "./preview/siteNotifications";
 import { useChatPreviewPageClass } from "./preview/useChatPreviewPageClass";
@@ -14,6 +15,10 @@ export function App() {
   useEffect(() => {
     bootstrapSiteNotifications(config);
   }, [config]);
+
+  if (window.location.pathname.replace(/\/+$/u, "") === "/settings") {
+    return <SettingsScreen />;
+  }
 
   if (!pageConfig) {
     return <AuthScreen />;

@@ -210,11 +210,14 @@ export type MigrationServiceWorkerMessage =
 export interface MigrationPreviewChatCryptoRuntime {
   cryptoUnavailableMessage: () => string;
   decryptMessage: (row: MigrationChatMessageRow) => Promise<string>;
+  deriveAccountAuthHash?: (password: string, email: string) => Promise<string>;
   ensureCurrentUserReady: () => Promise<void>;
   encryptMessageFor: (otherEmail: string, otherPublicJwk: ChatPublicKeyJwk, plaintext: string) => Promise<unknown>;
   encryptMessageForMany: (publicKeyMap: Record<string, ChatPublicKeyJwk>, plaintext: string) => Promise<unknown>;
   hasAllPeerPublicKeys: (publicKeyMap: Record<string, ChatPublicKeyJwk | null | undefined>) => boolean;
   hasPeerPublicKey: (publicKey: ChatPublicKeyJwk | null | undefined) => boolean;
+  preparePrivateKeyBoxForPassword?: (newPassword: string, currentPassword?: string) => Promise<unknown>;
+  savePrivateKeyBoxLocally?: (email: string, privateKeyBox: unknown) => void;
   setStatus: (message: string, isError?: boolean) => void;
   supportsRequiredCrypto: () => boolean;
 }
@@ -233,6 +236,7 @@ declare global {
     AfteruLegacyPreviewRuntime?: MigrationLegacyPreviewRuntime;
     AfteruMigrationRuntime?: MigrationBrowserRuntime;
     API_URL?: string;
+    CHAT_CRYPTO_AUTO_INIT?: boolean;
     CSRF_TOKEN?: string;
     ChatCrypto?: MigrationPreviewChatCryptoRuntime;
     CURRENT_USER_CRYPTO?: CurrentUserCryptoState | null;
