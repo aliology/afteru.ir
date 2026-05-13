@@ -18,6 +18,7 @@ import {
 } from "./callMediaFromStorage";
 import { clearChatForMeFromStorage, deleteMessageForMeFromStorage } from "./chatVisibilityMutationsFromStorage";
 import { editOwnMessageFromStorage } from "./editOwnMessageFromStorage";
+import { submitGroupActionFromStorage } from "./groupActionsFromStorage";
 import {
   buildChatBootstrapResponse,
   buildRecentBootstrapResponse
@@ -41,6 +42,7 @@ import {
 import { buildReadStateResponse } from "./readStateFromStorage";
 import { buildRecentThreadsResponse } from "./recentThreadsFromStorage";
 import { sendMessageFromStorage, sendMultipartMessageFromStorage } from "./sendMessageFromStorage";
+import { streamSiteNoticeAdminAvatar } from "./siteNoticeFromStorage";
 import {
   buildSettingsBootstrapFromStorage,
   buildSettingsUserDirectoryFromStorage,
@@ -158,7 +160,7 @@ export async function registerMigrationRoutes(app: FastifyInstance) {
   app.get(migrationApiRoutes.bootstrapChat, async (request, reply) => {
     try {
       const query = request.query as { cid?: string; gid?: string };
-      return await buildChatBootstrapResponse(request.headers.cookie, query);
+      return await buildChatBootstrapResponse(request.headers.cookie, query, request.headers["user-agent"]);
     } catch (error) {
       if (error instanceof Error && error.message === "UNAUTHENTICATED") {
         reply.code(403);
@@ -205,6 +207,15 @@ export async function registerMigrationRoutes(app: FastifyInstance) {
       service: "afteru-backend",
       phase: "migration-routes-scaffold"
     };
+  });
+
+  app.get(migrationApiRoutes.siteNoticeAdminAvatar, async (_request, reply) => {
+    try {
+      return await streamSiteNoticeAdminAvatar(reply);
+    } catch (error) {
+      reply.code(404);
+      return "IMAGE";
+    }
   });
 
   app.get(migrationApiRoutes.authSession, async (request) => {
@@ -278,7 +289,7 @@ export async function registerMigrationRoutes(app: FastifyInstance) {
 
   app.get(migrationApiRoutes.settingsBootstrap, async (request, reply) => {
     try {
-      return await buildSettingsBootstrapFromStorage(request.headers.cookie);
+      return await buildSettingsBootstrapFromStorage(request.headers.cookie, request.headers["user-agent"]);
     } catch (error) {
       const mappedError = mapStorageMutationErrorToResponse(error, reply);
       if (mappedError) {
@@ -500,6 +511,30 @@ export async function registerMigrationRoutes(app: FastifyInstance) {
       return {
         ok: false,
         error: "SETTINGS_VIDEO_ALLOWLIST_ACTION_FAILED"
+      };
+    }
+  });
+
+  app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.chatGroupAction, async (request, reply) => {
+    try {
+      return await submitGroupActionFromStorage(request.headers.cookie, (request.body || {}) as never);
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) {
+        return mappedError;
+      }
+      if (error instanceof Error && error.message === "GROUP") {
+        reply.code(404);
+        return {
+          ok: false,
+          error: "GROUP"
+        };
+      }
+      request.log.error({ error }, "Failed to submit group action from storage");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "GROUP_ACTION_FAILED"
       };
     }
   });

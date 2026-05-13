@@ -8,6 +8,7 @@ import type {
   MigrationRecentBootstrapResponse
 } from "@afteru/shared";
 import { resolveAuthenticatedUserEmail, resolvePhpSessionValues } from "./phpSession";
+import { buildSiteNoticePayload } from "./siteNoticeFromStorage";
 import { resolveStoragePath } from "./storagePaths";
 
 const IMAGE_UPLOAD_MAX_BYTES = 20 * 1024 * 1024;
@@ -43,6 +44,7 @@ interface StoredUser {
 
 interface StoredGroup {
   avatar?: StoredProfileImage | null;
+  admins?: string[];
   id?: string;
   members?: string[];
   name?: string;
@@ -131,6 +133,7 @@ async function readGroups() {
   return groups
     .map((group) => ({
       ...group,
+      admins: normalizeEmailList(group.admins),
       id: normalizeGroupId(group.id),
       members: normalizeEmailList(group.members),
       name: normalizeName(group.name)
@@ -333,13 +336,15 @@ export async function buildRecentBootstrapResponse(
     pollIntervalMs: 12000,
     recentThreadsApiUrl: migrationApiRoutes.recentThreads,
     settingsUrl: "/settings",
-    showAppDownload: !isEmbeddedAppUserAgent(userAgent) && !isIosUserAgent(userAgent)
+    showAppDownload: !isEmbeddedAppUserAgent(userAgent) && !isIosUserAgent(userAgent),
+    siteNotice: await buildSiteNoticePayload(myEmail, userAgent)
   };
 }
 
 export async function buildChatBootstrapResponse(
   cookieHeader: string | undefined,
-  query: { cid?: string; gid?: string }
+  query: { cid?: string; gid?: string },
+  userAgent: unknown = ""
 ): Promise<MigrationChatBootstrapResponse> {
   const myEmail = await resolveAuthenticatedUserEmail(cookieHeader);
   if (myEmail === "") {
@@ -368,9 +373,23 @@ export async function buildChatBootstrapResponse(
       email,
       validatePublicKeyJwk(usersByEmail.get(email)?.public_key)
     ]));
+    const groupMembers = await Promise.all(group.members.map(async (email) => {
+      const user = usersByEmail.get(email);
+      const label = displayNameForUser(user, email);
+      return {
+        avatarInitial: avatarInitial(label),
+        avatarUrl: await profileImageUrl(user),
+        chatUrl: email === myEmail ? "" : `react-chat-preview?cid=${encodeURIComponent(buildCid(myEmail, email))}&backend=api`,
+        email,
+        isAdmin: group.admins.includes(email),
+        isSelf: email === myEmail,
+        label
+      };
+    }));
 
     return {
       apiUrl: migrationApiRoutes.accountAction,
+      canManageGroup: group.admins.includes(myEmail),
       chatFetchApiUrl: migrationApiRoutes.chatFetch,
       cid: "",
       csrfToken,
@@ -379,6 +398,8 @@ export async function buildChatBootstrapResponse(
       emailNameMap,
       gid: groupId,
       groupMemberKeys,
+      groupMemberCount: group.members.length,
+      groupMembers,
       myEmail,
       ok: true,
       otherEmail: "",
@@ -390,7 +411,8 @@ export async function buildChatBootstrapResponse(
       threadSubtitle: "گفت‌وگوی گروهی",
       threadTitle: group.name,
       threadType: "group",
-      uploadLimits: await buildUploadLimits(myEmail)
+      uploadLimits: await buildUploadLimits(myEmail),
+      siteNotice: await buildSiteNoticePayload(myEmail, userAgent)
     };
   }
 
@@ -418,6 +440,9 @@ export async function buildChatBootstrapResponse(
     emailNameMap,
     gid: "",
     groupMemberKeys: {},
+    groupMemberCount: 0,
+    groupMembers: [],
+    canManageGroup: false,
     myEmail,
     ok: true,
     otherEmail,
@@ -429,6 +454,7 @@ export async function buildChatBootstrapResponse(
     threadSubtitle: "گفت‌وگوی خصوصی",
     threadTitle,
     threadType: "direct",
-    uploadLimits: await buildUploadLimits(myEmail)
+    uploadLimits: await buildUploadLimits(myEmail),
+    siteNotice: await buildSiteNoticePayload(myEmail, userAgent)
   };
 }

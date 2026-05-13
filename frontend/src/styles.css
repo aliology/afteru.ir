@@ -444,6 +444,324 @@ body {
   opacity: 0.65;
 }
 
+.migrationSiteNotice {
+  width: min(980px, calc(100% - 24px));
+  margin: 12px auto 18px;
+  color: #f8fafc;
+  direction: rtl;
+}
+
+.site-notice-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 13px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.72);
+  box-shadow: 0 18px 36px rgba(15, 23, 42, 0.22);
+  cursor: pointer;
+}
+
+.site-notice-summary::-webkit-details-marker {
+  display: none;
+}
+
+.site-notice-summary-main {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.site-notice-summary-title {
+  font-weight: 800;
+}
+
+.site-notice-summary-date,
+.site-notice-summary-hint {
+  color: rgba(248, 250, 252, 0.78);
+  font-size: 0.86rem;
+}
+
+.site-notice-summary-icon {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.13);
+  transition: transform 0.18s ease;
+  flex: 0 0 auto;
+}
+
+.site-notice-summary-icon svg,
+.site-notice-telegram-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.site-notice[open] .site-notice-summary-icon {
+  transform: rotate(180deg);
+}
+
+.site-notice-panel {
+  margin-top: 8px;
+  padding: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 16px;
+  background: rgba(15, 23, 42, 0.82);
+  box-shadow: 0 22px 44px rgba(15, 23, 42, 0.24);
+}
+
+.site-notice-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.site-notice-download-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #14b8a6, #2563eb);
+  color: #fff;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.site-notice-telegram-button {
+  background: linear-gradient(135deg, #38bdf8, #2563eb);
+}
+
+.site-notice-admin-avatar,
+.site-notice-telegram-icon {
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.site-notice-admin-avatar-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.site-notice-text {
+  margin: 0 0 10px;
+  color: rgba(248, 250, 252, 0.9);
+  line-height: 1.9;
+  white-space: pre-line;
+}
+
+.site-notice-inline-update {
+  display: inline-flex;
+  margin-right: 8px;
+  color: #bfdbfe;
+  font-weight: 800;
+}
+
+.site-notice-update {
+  margin: 12px 0;
+}
+
+.site-notice-list {
+  margin: 12px 0 0;
+  padding-right: 20px;
+  color: rgba(248, 250, 252, 0.88);
+  line-height: 1.85;
+}
+
+.site-notice-list li + li {
+  margin-top: 8px;
+}
+
+.groupInfoOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: stretch;
+  justify-content: flex-start;
+  direction: rtl;
+}
+
+.groupInfoBackdrop {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: rgba(15, 23, 42, 0.62);
+  cursor: pointer;
+}
+
+.groupInfoBody {
+  position: relative;
+  width: min(430px, calc(100vw - 28px));
+  height: 100%;
+  margin-right: auto;
+  padding: 20px;
+  overflow-y: auto;
+  background: rgba(15, 23, 42, 0.97);
+  color: #f8fafc;
+  box-shadow: -24px 0 60px rgba(15, 23, 42, 0.34);
+}
+
+.groupInfoClose {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-size: 1.5rem;
+  cursor: pointer;
+}
+
+.groupInfoHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 18px 0;
+}
+
+.groupInfoTitle {
+  font-size: 1.18rem;
+  font-weight: 900;
+}
+
+.groupInfoSubtitle {
+  color: rgba(226, 232, 240, 0.72);
+  margin-top: 4px;
+}
+
+.groupPanelSection {
+  margin-top: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 12px;
+  background: rgba(30, 41, 59, 0.5);
+}
+
+.groupPanelSection > summary {
+  padding: 12px 14px;
+  cursor: pointer;
+  font-weight: 800;
+}
+
+.groupMemberList,
+.groupPanelForm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 14px 14px;
+}
+
+.groupMemberItem {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.54);
+}
+
+.groupMemberMain {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.groupMemberMain a,
+.groupMemberMain strong {
+  color: #f8fafc;
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.groupMemberMain small {
+  color: rgba(203, 213, 225, 0.72);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.groupRoleBadge {
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(14, 165, 233, 0.18);
+  color: #bae6fd;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.groupPanelTextButton {
+  min-height: 30px;
+  border: 1px solid rgba(248, 113, 113, 0.34);
+  border-radius: 999px;
+  background: rgba(127, 29, 29, 0.4);
+  color: #fecaca;
+  cursor: pointer;
+}
+
+.groupPanelForm label {
+  color: rgba(226, 232, 240, 0.82);
+  font-size: 0.9rem;
+}
+
+.groupPanelForm input {
+  min-height: 42px;
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  border-radius: 10px;
+  padding: 0 12px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #f8fafc;
+  font: inherit;
+}
+
+.groupPanelForm button,
+.groupDangerButton {
+  min-height: 42px;
+  border: 0;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #14b8a6, #2563eb);
+  color: #fff;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.groupDangerButton {
+  width: calc(100% - 28px);
+  margin: 0 14px 14px;
+  background: linear-gradient(135deg, #dc2626, #7f1d1d);
+}
+
+.groupPanelForm button:disabled,
+.groupDangerButton:disabled,
+.groupPanelTextButton:disabled {
+  cursor: default;
+  opacity: 0.58;
+}
+
 .migrationCard {
   width: min(720px, 100%);
   padding: 32px;

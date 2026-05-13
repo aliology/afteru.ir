@@ -1,4 +1,5 @@
 import type { MigrationRuntimeConfig } from "../migrationTypes";
+import { SiteNotice } from "../preview/SiteNotice";
 import type { RecentHomeController } from "./recentHomeTypes";
 
 interface RecentHomeControlsProps {
@@ -44,6 +45,8 @@ export function RecentHomeControls({
           )}
         </div>
       </div>
+
+      <SiteNotice notice={config.siteNotice} />
 
       {config.showAppDownload && config.appDownloadUrl ? (
         <a href={config.appDownloadUrl} className="app-download-button home-download-button" download>
@@ -126,12 +129,6 @@ export function RecentHomeControls({
           </button>
         </form>
       </details>
-
-      {config.noticeAdminChatUrl ? (
-        <div className="tw-text-center tw-mt-4">
-          <a href={config.noticeAdminChatUrl} className="top-link">گفت‌وگو با ادمین</a>
-        </div>
-      ) : null}
     </>
   );
 }

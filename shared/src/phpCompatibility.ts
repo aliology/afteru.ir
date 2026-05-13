@@ -11,7 +11,8 @@ import type {
   MigrationCallMediaChunksResponse,
   MigrationChatBootstrapResponse,
   MigrationChatUploadLimits,
-  MigrationRecentBootstrapResponse
+  MigrationRecentBootstrapResponse,
+  MigrationSiteNotice
 } from "./migrationApiTypes";
 import type {
   NormalizedPhpChatFetchPayload,
@@ -36,6 +37,19 @@ import type { CurrentUserCryptoState, RecentThreadItem } from "./chatTypes";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function emptyMigrationSiteNotice(adminChatUrl = "", appDownloadUrl = "", showDownload = false): MigrationSiteNotice {
+  return {
+    adminAvatarUrl: "",
+    adminChatUrl,
+    appDownloadUrl,
+    latestAppUpdateAt: 0,
+    primaryText: "",
+    showDownload,
+    telegramUrl: "https://t.me/afteruapp",
+    updatedAt: 0
+  };
 }
 
 function normalizeString(value: unknown): string {
@@ -631,6 +645,7 @@ export function mapPhpRecentPreviewBootstrapToMigrationRecentBootstrapResponse(
     showAppDownload: payload.show_app_download,
     appDownloadUrl: payload.app_download_url,
     noticeAdminChatUrl: payload.notice_admin_chat_url,
+    siteNotice: emptyMigrationSiteNotice(payload.notice_admin_chat_url, payload.app_download_url, payload.show_app_download),
     pollIntervalMs: payload.poll_interval_ms
   };
 }
@@ -712,7 +727,11 @@ export function mapPhpChatPreviewBootstrapToMigrationChatBootstrapResponse(
     otherEmail: payload.other_email,
     otherPublicKey: payload.other_public_key,
     groupMemberKeys: payload.group_member_keys,
+    groupMembers: [],
+    groupMemberCount: 0,
+    canManageGroup: false,
     uploadLimits: mapPhpChatUploadLimitsToMigrationChatUploadLimits(payload.upload_limits),
+    siteNotice: emptyMigrationSiteNotice(),
     currentUserCrypto: payload.current_user_crypto
   };
 }

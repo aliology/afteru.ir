@@ -14,6 +14,7 @@ import type {
   MigrationSettingsVideoUploadAllowlistResponse
 } from "@afteru/shared";
 import { migrationApiRoutes } from "@afteru/shared";
+import { SiteNotice } from "./preview/SiteNotice";
 
 function settingsRoute(path: string) {
   return `${window.location.origin}${path}`;
@@ -676,6 +677,7 @@ export function SettingsScreen() {
         <a href={settings.recentUrl} className="top-link">← بازگشت</a>
         <span>تنظیمات حساب</span>
       </header>
+      <SiteNotice notice={settings.siteNotice} />
       <section className="migrationSettingsPanel">
         <div className="migrationSettingsIdentity">
           <span className={`app-avatar app-avatar-large${settings.avatarUrl ? "" : " app-avatar-placeholder"}`} aria-hidden="true">

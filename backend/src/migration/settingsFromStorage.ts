@@ -22,6 +22,7 @@ import { migrationApiRoutes } from "@afteru/shared";
 import type { FastifyRequest } from "fastify";
 import { parseMultipartFormDataRequest, type ParsedMultipartFile } from "./multipartFormData";
 import { resolveAuthenticatedUserEmail, resolvePhpSessionValues, rewritePhpSessionUser, verifyPhpCsrfToken } from "./phpSession";
+import { buildSiteNoticePayload } from "./siteNoticeFromStorage";
 import { resolveStoragePath } from "./storagePaths";
 
 const PASSWORD_MIN_LENGTH = 6;
@@ -747,7 +748,10 @@ async function storeProfileImage(file: ParsedMultipartFile | undefined): Promise
   };
 }
 
-export async function buildSettingsBootstrapFromStorage(cookieHeader: string | undefined): Promise<MigrationSettingsBootstrapResponse> {
+export async function buildSettingsBootstrapFromStorage(
+  cookieHeader: string | undefined,
+  userAgent: unknown = ""
+): Promise<MigrationSettingsBootstrapResponse> {
   const myEmail = await requireSettingsUser(cookieHeader);
   const users = await readUsers();
   const user = users.find((entry) => normalizeEmail(entry.email) === myEmail);
@@ -792,6 +796,7 @@ export async function buildSettingsBootstrapFromStorage(cookieHeader: string | u
     name: normalizeName(user.name),
     ok: true,
     recentUrl: "/react-recent-preview",
+    siteNotice: await buildSiteNoticePayload(myEmail, userAgent),
     switchTargetEmail,
     websiteUserCount
   };

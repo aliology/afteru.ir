@@ -8,6 +8,7 @@ export const migrationApiRoutes = {
   bootstrapChat: "/api/migration/bootstrap/chat",
   bootstrapRecent: "/api/migration/bootstrap/recent",
   accountAction: "/api/migration/account",
+  siteNoticeAdminAvatar: "/api/migration/site-notice/admin-avatar",
   settingsBootstrap: "/api/migration/settings/bootstrap",
   settingsProfile: "/api/migration/settings/profile",
   settingsPassword: "/api/migration/settings/password",
@@ -40,6 +41,7 @@ export const migrationApiRoutes = {
   chatDeleteMessageForMe: "/api/migration/chat/delete-for-me",
   chatEditOwnMessage: "/api/migration/chat/edit-own-message",
   chatFetch: "/api/migration/chat/fetch",
+  chatGroupAction: "/api/migration/chat/group-action",
   chatMarkVoicePlayed: "/api/migration/chat/mark-voice-played",
   chatMedia: "/api/migration/chat/media",
   chatReactMessage: "/api/migration/chat/react-message",
@@ -213,6 +215,7 @@ export interface MigrationSettingsBootstrapResponse extends MigrationOkResponse 
   chatCleanupStatus: MigrationSettingsChatCleanupStatus | null;
   globalVideoUploadsEnabled: boolean;
   recentUrl: string;
+  siteNotice: MigrationSiteNotice;
   switchTargetEmail: string;
 }
 
@@ -514,6 +517,27 @@ export interface MigrationPreviewAvatarEntry {
   initial: string;
 }
 
+export interface MigrationGroupMemberItem {
+  avatarInitial: string;
+  avatarUrl: string;
+  chatUrl: string;
+  email: string;
+  isAdmin: boolean;
+  isSelf: boolean;
+  label: string;
+}
+
+export interface MigrationSiteNotice {
+  adminAvatarUrl: string;
+  adminChatUrl: string;
+  appDownloadUrl: string;
+  latestAppUpdateAt: number;
+  primaryText: string;
+  showDownload: boolean;
+  telegramUrl: string;
+  updatedAt: number;
+}
+
 export interface MigrationChatUploadLimits {
   imageMaxBytes: number;
   imageMaxLabel: string;
@@ -550,6 +574,7 @@ export interface MigrationRecentBootstrapResponse {
   showAppDownload: boolean;
   appDownloadUrl: string;
   noticeAdminChatUrl: string;
+  siteNotice: MigrationSiteNotice;
   pollIntervalMs: number;
 }
 
@@ -573,8 +598,25 @@ export interface MigrationChatBootstrapResponse {
   otherEmail: string;
   otherPublicKey: ChatPublicKeyJwk | null;
   groupMemberKeys: Record<string, ChatPublicKeyJwk | null>;
+  groupMembers: MigrationGroupMemberItem[];
+  groupMemberCount: number;
+  canManageGroup: boolean;
   uploadLimits: MigrationChatUploadLimits;
+  siteNotice: MigrationSiteNotice;
   currentUserCrypto: CurrentUserCryptoState | null;
+}
+
+export interface MigrationChatGroupActionBody {
+  action: "rename_group" | "add_group_members" | "remove_group_member" | "leave_group" | "delete_group" | string;
+  csrf_token: string;
+  gid: string;
+  group_name?: string;
+  group_members?: string | string[];
+  member_email?: string;
+}
+
+export interface MigrationChatGroupActionResponse extends MigrationOkResponse {
+  redirectUrl: string;
 }
 
 export interface MigrationCallMediaChunk {

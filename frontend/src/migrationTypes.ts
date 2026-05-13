@@ -2,6 +2,8 @@ import type {
   MigrationChatMessageRow,
   ChatPublicKeyJwk,
   CurrentUserCryptoState,
+  MigrationGroupMemberItem,
+  MigrationSiteNotice,
   ThreadType
 } from "@afteru/shared";
 
@@ -66,6 +68,9 @@ export interface MigrationRuntimeConfig extends MigrationPageConfig {
   otherEmail: string;
   otherPublicKey: ChatPublicKeyJwk | null;
   groupMemberKeys: Record<string, ChatPublicKeyJwk | null>;
+  groupMembers: MigrationGroupMemberItem[];
+  groupMemberCount: number;
+  canManageGroup: boolean;
   settingsUrl: string;
   logoutApiUrl: string;
   showAppDownload: boolean;
@@ -74,6 +79,7 @@ export interface MigrationRuntimeConfig extends MigrationPageConfig {
   currentUserAvatarUrl: string;
   currentUserAvatarInitial: string;
   noticeAdminChatUrl: string;
+  siteNotice: MigrationSiteNotice | null;
   uploadLimits: MigrationUploadLimits;
   currentUserCrypto: CurrentUserCryptoState | null;
 }

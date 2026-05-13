@@ -1,14 +1,18 @@
+import { useState } from "react";
 import { ChatPreviewComposer } from "./chatPreview/ChatPreviewComposer";
 import { ChatPreviewCallBanner } from "./chatPreview/ChatPreviewCallBanner";
 import { ChatPreviewMessageFeed } from "./chatPreview/ChatPreviewMessageFeed";
 import { ChatPreviewTopBar } from "./chatPreview/ChatPreviewTopBar";
 import { ChatPreviewVideoStage } from "./chatPreview/ChatPreviewVideoStage";
+import { GroupInfoPanel } from "./chatPreview/GroupInfoPanel";
 import { MessageActionSheet } from "./chatPreview/MessageActionSheet";
 import { ConfirmDialog } from "./preview/ConfirmDialog";
+import { SiteNotice } from "./preview/SiteNotice";
 import { useChatPreviewScreen } from "./chatPreview/useChatPreviewScreen";
 import type { MigrationRuntimeConfig } from "./migrationTypes";
 
 export function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig }) {
+  const [isGroupInfoOpen, setIsGroupInfoOpen] = useState(false);
   const {
     call,
     composer,
@@ -47,8 +51,15 @@ export function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig 
             window.location.assign(config.legacyChatUrl);
           }
         }}
+        onOpenGroupInfo={() => setIsGroupInfoOpen(true)}
+      />
+      <GroupInfoPanel
+        config={config}
+        isOpen={isGroupInfoOpen}
+        onClose={() => setIsGroupInfoOpen(false)}
       />
       <div className="chat-page-toast">{backendNotice}</div>
+      <SiteNotice notice={config.siteNotice} />
       {config.threadType === "direct" ? (
         <ChatPreviewCallBanner
           call={call.currentCall}
