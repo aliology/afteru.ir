@@ -7474,6 +7474,320 @@ function app_delete_account_fully($email, $users = null) {
     app_delete_user_record($email);
 }
 
+function app_admin_account_delete_state_dir() {
+    return APP_STORAGE_DIR . '/admin-account-deletions';
+}
+
+function app_admin_account_delete_state_path($email) {
+    $email = normalize_email($email);
+    if ($email === '') {
+        return '';
+    }
+
+    ensure_directory(app_admin_account_delete_state_dir());
+    return app_admin_account_delete_state_dir() . '/' . md5($email) . '.json';
+}
+
+function app_admin_account_delete_initialize_state($email) {
+    $email = normalize_email($email);
+    $users = app_users();
+    $groupIds = [];
+    foreach (app_groups() as $groupRow) {
+        $group = app_normalize_group_record($groupRow);
+        if (is_array($group) && app_group_has_member($group, $email)) {
+            $groupIds[] = $group['id'];
+        }
+    }
+
+    return [
+        'email' => $email,
+        'direct_paths' => app_user_message_paths($email, $users),
+        'direct_index' => 0,
+        'group_ids' => array_values(array_unique($groupIds)),
+        'group_index' => 0,
+        'side_phase' => 'recent_self',
+        'side_index' => 0,
+        'started_at' => time(),
+        'updated_at' => time(),
+    ];
+}
+
+function app_admin_account_delete_rewrite_group($groupId, $email) {
+    $groupId = normalize_group_id($groupId);
+    $email = normalize_email($email);
+    if ($groupId === '' || $email === '') {
+        return;
+    }
+
+    $group = app_group_record($groupId);
+    if (!is_array($group) || !app_group_has_member($group, $email)) {
+        return;
+    }
+
+    $timestamp = time();
+    $groupPath = app_group_storage_path($groupId);
+    $messages = json_read_file($groupPath, []);
+    $keptMessages = [];
+
+    foreach ((is_array($messages) ? $messages : []) as $messageRow) {
+        if (normalize_email($messageRow['from'] ?? '') === $email) {
+            app_delete_message_image_file($messageRow['image'] ?? null);
+            app_delete_message_video_file($messageRow['video'] ?? null);
+            app_delete_message_voice_file($messageRow['voice'] ?? null);
+            app_delete_message_pdf_file($messageRow['pdf'] ?? null);
+            app_delete_message_audio_file($messageRow['audio'] ?? null);
+            continue;
+        }
+        $keptMessages[] = $messageRow;
+    }
+
+    $members = array_values(array_filter($group['members'], function ($memberEmail) use ($email) {
+        return $memberEmail !== $email;
+    }));
+    $admins = array_values(array_filter($group['admins'], function ($adminEmail) use ($email) {
+        return $adminEmail !== $email;
+    }));
+
+    if (count($members) < 2) {
+        app_delete_images_from_messages($keptMessages);
+        app_delete_videos_from_messages($keptMessages);
+        app_delete_voices_from_messages($keptMessages);
+        app_delete_pdfs_from_messages($keptMessages);
+        app_delete_audios_from_messages($keptMessages);
+        app_delete_group_avatar_file($group['avatar'] ?? null);
+        app_delete_file_if_exists($groupPath);
+        json_update_file(APP_GROUPS_FILE, [], function ($groups) use ($groupId) {
+            return array_values(array_filter(is_array($groups) ? $groups : [], function ($groupRow) use ($groupId) {
+                return normalize_group_id($groupRow['id'] ?? '') !== $groupId;
+            }));
+        });
+        return;
+    }
+
+    if (empty($admins)) {
+        $admins = [$members[0]];
+    }
+
+    $createdBy = $group['created_by'] === $email ? $admins[0] : $group['created_by'];
+    json_update_file(APP_GROUPS_FILE, [], function ($groups) use ($groupId, $members, $admins, $createdBy, $timestamp) {
+        $groups = is_array($groups) ? $groups : [];
+        foreach ($groups as &$storedGroup) {
+            if (normalize_group_id($storedGroup['id'] ?? '') !== $groupId) {
+                continue;
+            }
+            $storedGroup['members'] = $members;
+            $storedGroup['admins'] = $admins;
+            $storedGroup['created_by'] = $createdBy;
+            $storedGroup['updated_at'] = $timestamp;
+            break;
+        }
+        unset($storedGroup);
+        return array_values($groups);
+    });
+    json_write_file($groupPath, array_values($keptMessages));
+    app_invalidate_recent_thread_items_cache_for_group($group);
+}
+
+function app_admin_account_delete_side_file_batch(&$state, $email, $maxItems) {
+    $phase = trim((string) ($state['side_phase'] ?? 'recent_self'));
+    $index = max(0, (int) ($state['side_index'] ?? 0));
+    $processed = 0;
+
+    while ($processed < $maxItems) {
+        if ($phase === 'recent_self') {
+            app_delete_file_if_exists(APP_STORAGE_DIR . '/recent/' . md5($email) . '.json');
+            $phase = 'read_self';
+            $index = 0;
+        } elseif ($phase === 'read_self') {
+            app_delete_file_if_exists(APP_STORAGE_DIR . '/read/' . md5($email) . '.json');
+            $phase = 'visibility_self';
+            $index = 0;
+        } elseif ($phase === 'visibility_self') {
+            app_delete_file_if_exists(app_chat_visibility_path($email));
+            $phase = 'recent_maps';
+            $index = 0;
+        } elseif ($phase === 'recent_maps') {
+            $paths = glob(APP_STORAGE_DIR . '/recent/*.json') ?: [];
+            sort($paths, SORT_STRING);
+            if ($index >= count($paths)) {
+                $phase = 'read_maps';
+                $index = 0;
+                continue;
+            }
+            app_remove_email_from_json_list_file($paths[$index], $email);
+            $index += 1;
+        } elseif ($phase === 'read_maps') {
+            $paths = glob(APP_STORAGE_DIR . '/read/*.json') ?: [];
+            sort($paths, SORT_STRING);
+            if ($index >= count($paths)) {
+                $phase = 'visibility_maps';
+                $index = 0;
+                continue;
+            }
+            app_remove_thread_keys_for_email_from_map_file($paths[$index], $email);
+            $index += 1;
+        } elseif ($phase === 'visibility_maps') {
+            $paths = is_dir(APP_CHAT_VISIBILITY_DIR) ? (glob(APP_CHAT_VISIBILITY_DIR . '/*.json') ?: []) : [];
+            sort($paths, SORT_STRING);
+            if ($index >= count($paths)) {
+                $phase = 'done';
+                $index = 0;
+                continue;
+            }
+            app_remove_thread_keys_for_email_from_map_file($paths[$index], $email);
+            $index += 1;
+        } else {
+            $phase = 'done';
+            $index = 0;
+            break;
+        }
+
+        $processed += 1;
+    }
+
+    $state['side_phase'] = $phase;
+    $state['side_index'] = $index;
+    return $processed;
+}
+
+function app_admin_account_delete_side_file_remaining($state) {
+    $state = is_array($state) ? $state : [];
+    $phase = trim((string) ($state['side_phase'] ?? 'recent_self'));
+    $index = max(0, (int) ($state['side_index'] ?? 0));
+
+    if ($phase === 'done') {
+        return 0;
+    }
+
+    $phaseWeights = [
+        'recent_self' => 3,
+        'read_self' => 2,
+        'visibility_self' => 1,
+    ];
+
+    if (isset($phaseWeights[$phase])) {
+        $remaining = $phaseWeights[$phase];
+        $remaining += count(glob(APP_STORAGE_DIR . '/recent/*.json') ?: []);
+        $remaining += count(glob(APP_STORAGE_DIR . '/read/*.json') ?: []);
+        $remaining += is_dir(APP_CHAT_VISIBILITY_DIR) ? count(glob(APP_CHAT_VISIBILITY_DIR . '/*.json') ?: []) : 0;
+        return max(0, $remaining);
+    }
+
+    if ($phase === 'recent_maps') {
+        $remaining = max(0, count(glob(APP_STORAGE_DIR . '/recent/*.json') ?: []) - $index);
+        $remaining += count(glob(APP_STORAGE_DIR . '/read/*.json') ?: []);
+        $remaining += is_dir(APP_CHAT_VISIBILITY_DIR) ? count(glob(APP_CHAT_VISIBILITY_DIR . '/*.json') ?: []) : 0;
+        return max(0, $remaining);
+    }
+
+    if ($phase === 'read_maps') {
+        $remaining = max(0, count(glob(APP_STORAGE_DIR . '/read/*.json') ?: []) - $index);
+        $remaining += is_dir(APP_CHAT_VISIBILITY_DIR) ? count(glob(APP_CHAT_VISIBILITY_DIR . '/*.json') ?: []) : 0;
+        return max(0, $remaining);
+    }
+
+    if ($phase === 'visibility_maps') {
+        return max(0, (is_dir(APP_CHAT_VISIBILITY_DIR) ? count(glob(APP_CHAT_VISIBILITY_DIR . '/*.json') ?: []) : 0) - $index);
+    }
+
+    return 1;
+}
+
+function app_admin_account_delete_remaining_count($state) {
+    $state = is_array($state) ? $state : [];
+    $directRemaining = max(0, count((array) ($state['direct_paths'] ?? [])) - max(0, (int) ($state['direct_index'] ?? 0)));
+    $groupRemaining = max(0, count((array) ($state['group_ids'] ?? [])) - max(0, (int) ($state['group_index'] ?? 0)));
+    $sideRemaining = app_admin_account_delete_side_file_remaining($state);
+
+    return $directRemaining + $groupRemaining + $sideRemaining + 1;
+}
+
+function app_admin_delete_account_batch($email, $options = []) {
+    $email = normalize_email($email);
+    if ($email === '') {
+        return ['completed' => true, 'error' => 'invalid_email'];
+    }
+
+    $batchItems = max(1, (int) ($options['batch_items'] ?? 6));
+    $timeBudget = max(1, (int) ($options['time_budget_seconds'] ?? 6));
+    $statePath = app_admin_account_delete_state_path($email);
+    $lockHandle = app_acquire_maintenance_lock('admin-delete-' . md5($email), 1000);
+    if (!is_resource($lockHandle)) {
+        return ['completed' => false, 'busy' => true, 'email' => $email];
+    }
+
+    try {
+        $state = is_file($statePath) ? json_read_file($statePath, []) : [];
+        if (!is_array($state) || normalize_email($state['email'] ?? '') !== $email) {
+            $state = app_admin_account_delete_initialize_state($email);
+        }
+
+        $startedAt = microtime(true);
+        $processed = 0;
+
+        while ($processed < $batchItems && (microtime(true) - $startedAt) < $timeBudget) {
+            $directPaths = array_values(array_filter((array) ($state['direct_paths'] ?? []), 'is_string'));
+            $directIndex = max(0, (int) ($state['direct_index'] ?? 0));
+            if ($directIndex < count($directPaths)) {
+                $path = $directPaths[$directIndex];
+                if (is_file($path)) {
+                    $messages = json_read_file($path, []);
+                    app_delete_images_from_messages($messages);
+                    app_delete_videos_from_messages($messages);
+                    app_delete_voices_from_messages($messages);
+                    app_delete_pdfs_from_messages($messages);
+                    app_delete_audios_from_messages($messages);
+                    @unlink($path);
+                    app_message_storage_delete_meta(app_message_storage_descriptor_from_path($path));
+                }
+                $state['direct_index'] = $directIndex + 1;
+                $processed += 1;
+                continue;
+            }
+
+            $groupIds = array_values(array_filter((array) ($state['group_ids'] ?? []), 'is_string'));
+            $groupIndex = max(0, (int) ($state['group_index'] ?? 0));
+            if ($groupIndex < count($groupIds)) {
+                app_admin_account_delete_rewrite_group($groupIds[$groupIndex], $email);
+                $state['group_index'] = $groupIndex + 1;
+                $processed += 1;
+                continue;
+            }
+
+            if (($state['side_phase'] ?? '') !== 'done') {
+                $processed += max(1, app_admin_account_delete_side_file_batch($state, $email, max(1, $batchItems - $processed)));
+                continue;
+            }
+
+            app_delete_user_profile_image($email);
+            app_delete_user_record($email);
+            app_invalidate_recent_thread_items_cache_for_user_identity($email);
+            app_delete_file_if_exists($statePath);
+            return [
+                'completed' => true,
+                'email' => $email,
+                'processed_this_batch' => $processed,
+                'remaining' => 0,
+            ];
+        }
+
+        $state['updated_at'] = time();
+        json_write_file($statePath, $state);
+
+        $remaining = app_admin_account_delete_remaining_count($state);
+
+        return [
+            'completed' => false,
+            'email' => $email,
+            'processed_this_batch' => $processed,
+            'remaining' => $remaining,
+            'side_phase' => trim((string) ($state['side_phase'] ?? '')),
+        ];
+    } finally {
+        app_release_maintenance_lock($lockHandle);
+    }
+}
+
 function app_user_exists($email, $users = null) {
     $email = normalize_email($email);
     if ($email === '') {

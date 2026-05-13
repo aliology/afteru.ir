@@ -23,6 +23,7 @@ $userStorageError = '';
 $chatCleanupError = '';
 $adminDeleteUserError = '';
 $successMessage = app_flash_pull('settings_notice', '');
+$adminDeleteUserContinueEmail = app_flash_pull('admin_delete_user_continue', '');
 $noticeUpdatedText = app_format_persian_datetime(app_site_notice_updated_timestamp());
 $noticeUpdatedParts = $noticeUpdatedText !== '' ? preg_split('/\s+/', trim($noticeUpdatedText), 2) : [];
 $noticeUpdatedDate = $noticeUpdatedParts[0] ?? '';
@@ -214,8 +215,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } elseif (!app_user_exists($targetEmail)) {
                 $adminDeleteUserError = 'کاربر انتخاب‌شده پیدا نشد.';
             } else {
-                app_delete_account_fully($targetEmail);
-                app_flash_set('settings_notice', 'حساب کاربر و همه داده‌های مرتبط با آن حذف شد.');
+                app_close_session_readonly();
+                $deleteResult = app_admin_delete_account_batch($targetEmail, [
+                    'batch_items' => 250,
+                    'time_budget_seconds' => 6,
+                ]);
+                app_start_session();
+                if (!empty($deleteResult['busy'])) {
+                    app_flash_set('settings_notice', 'حذف این کاربر در حال اجراست. چند لحظه دیگر ادامه می‌دهیم.');
+                    app_flash_set('admin_delete_user_continue', $targetEmail);
+                } elseif (!empty($deleteResult['completed'])) {
+                    app_flash_set('settings_notice', 'حساب کاربر و همه داده‌های مرتبط با آن حذف شد.');
+                } else {
+                    $remaining = max(0, (int) ($deleteResult['remaining'] ?? 0));
+                    app_flash_set('settings_notice', 'بخشی از حذف حساب انجام شد. ادامه حذف تا کامل شدن خودکار اجرا می‌شود. موارد باقی‌مانده: ' . $remaining);
+                    app_flash_set('admin_delete_user_continue', $targetEmail);
+                }
                 app_redirect('settings');
             }
         }
@@ -652,6 +667,13 @@ if ($canViewWebsiteStats) {
                 <input type="hidden" name="action" value="admin_delete_user">
                 <input type="hidden" name="target_email" id="admin-delete-user-email" value="">
             </form>
+            <?php if ($adminDeleteUserContinueEmail !== ''): ?>
+                <form method="POST" id="admin-delete-user-continue-form" hidden>
+                    <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
+                    <input type="hidden" name="action" value="admin_delete_user">
+                    <input type="hidden" name="target_email" value="<?=htmlspecialchars($adminDeleteUserContinueEmail)?>">
+                </form>
+            <?php endif; ?>
             <div class="settings-admin-directory" id="admin-user-directory">
                 <input id="admin-user-search" type="search" autocomplete="off" spellcheck="false">
                 <div class="settings-admin-user-table-wrap">
@@ -1483,6 +1505,17 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 
     loadDirectory('', 1);
+});
+
+document.addEventListener('DOMContentLoaded', function() {
+    var continueForm = document.getElementById('admin-delete-user-continue-form');
+    if (!continueForm) {
+        return;
+    }
+
+    window.setTimeout(function() {
+        continueForm.submit();
+    }, 900);
 });
 </script>
 <script nonce="<?=app_csp_nonce()?>">
