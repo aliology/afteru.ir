@@ -3558,8 +3558,8 @@ function app_ffmpeg_binary() {
     return $binary !== '' ? $binary : 'ffmpeg';
 }
 
-function app_acquire_ffmpeg_transcode_lock() {
-    return app_acquire_maintenance_lock('ffmpeg-transcode');
+function app_acquire_ffmpeg_transcode_lock($waitTimeoutMs = 0) {
+    return app_acquire_maintenance_lock('ffmpeg-transcode', max(0, (int) $waitTimeoutMs));
 }
 
 function app_release_ffmpeg_transcode_lock($handle) {
@@ -5318,6 +5318,15 @@ function app_message_voice_path($voice) {
     return APP_VOICE_DIR . '/' . $voice['token'] . '.' . $voice['ext'];
 }
 
+function app_message_voice_stream_cache_path($voice) {
+    $voice = app_normalize_message_voice($voice);
+    if ($voice === null) {
+        return '';
+    }
+
+    return APP_VOICE_DIR . '/' . $voice['token'] . '.stream.m4a';
+}
+
 function app_message_voice_is_visible_to($voice, $readerEmail) {
     $voice = app_normalize_message_voice($voice);
     $readerEmail = normalize_email($readerEmail);
@@ -5346,6 +5355,15 @@ function app_delete_message_voice_file($voice) {
     if ($path !== '' && is_file($path)) {
         @unlink(app_media_expiry_sidecar_path($path));
         @unlink($path);
+    }
+
+    $cachePath = app_message_voice_stream_cache_path($voice);
+    if ($cachePath !== '' && $cachePath !== $path) {
+        app_unregister_media_expiration($cachePath);
+        @unlink(app_media_expiry_sidecar_path($cachePath));
+        if (is_file($cachePath)) {
+            @unlink($cachePath);
+        }
     }
 }
 
@@ -5457,7 +5475,7 @@ function app_store_uploaded_voice($file, $readers, $recipientEmail, $durationMs,
         $optimized = false;
         if (app_should_optimize_uploaded_voice($mime)) {
             $optimizedPath = APP_VOICE_DIR . '/' . $token . '.m4a';
-            $transcodeLock = app_acquire_ffmpeg_transcode_lock();
+            $transcodeLock = app_acquire_ffmpeg_transcode_lock(12000);
             if (is_resource($transcodeLock)) {
                 try {
                     if (app_optimize_uploaded_voice($tmpName, $optimizedPath)) {

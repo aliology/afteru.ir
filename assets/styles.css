@@ -4043,6 +4043,32 @@ body.chat-page::before {
     width: 100%;
 }
 
+.chat-page .group-member-remove-form {
+    flex: 0 0 auto;
+    margin: 0;
+}
+
+.chat-page .group-member-remove-button {
+    width: 32px;
+    height: 32px;
+    border: none;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(220, 38, 38, 0.94);
+    color: #fff;
+    cursor: pointer;
+    font-size: 1.1rem;
+    font-weight: 800;
+    line-height: 1;
+    padding: 0;
+}
+
+.chat-page .group-member-remove-button:hover {
+    filter: brightness(1.08);
+}
+
 .chat-page .group-member-heading {
     display: flex;
     align-items: center;
@@ -6339,6 +6365,11 @@ body.chat-page::before {
 
 .settings-admin-user-avatar-cell {
     width: 72px;
+}
+
+.settings-admin-user-action-cell {
+    width: 64px;
+    text-align: center !important;
 }
 
 .settings-admin-user-avatar {

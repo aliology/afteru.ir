@@ -1700,21 +1700,17 @@ if ($action === 'audio') {
         exit('AUDIO');
     }
 
-    app_send_security_headers();
-    app_send_no_cache_headers();
-    if (!headers_sent()) {
-        $downloadName = app_message_audio_download_name($audio);
-        $requestedName = trim((string) ($_GET['name'] ?? ''));
-        if ($requestedName !== '' && preg_match('/^[a-z0-9._\- ]+\.(mp3|m4a)$/i', $requestedName) === 1) {
-            $downloadName = $requestedName;
-        }
-        header('Content-Type: ' . $audio['mime']);
-        header('Content-Length: ' . filesize($path));
-        header('Cache-Control: private, max-age=43200');
-        header('Cross-Origin-Resource-Policy: same-origin');
-        header('Content-Disposition: ' . ($downloadRequested ? 'attachment' : 'inline') . '; filename="' . $downloadName . '"; filename*=UTF-8\'\'' . rawurlencode($downloadName));
+    $downloadName = app_message_audio_download_name($audio);
+    $requestedName = trim((string) ($_GET['name'] ?? ''));
+    if ($requestedName !== '' && preg_match('/^[a-z0-9._\- ]+\.(mp3|m4a)$/i', $requestedName) === 1) {
+        $downloadName = $requestedName;
     }
-    readfile($path);
+    app_stream_media_file(
+        $path,
+        (string) ($audio['mime'] ?? 'audio/mpeg'),
+        'private, max-age=43200',
+        ($downloadRequested ? 'attachment' : 'inline') . '; filename="' . $downloadName . '"; filename*=UTF-8\'\'' . rawurlencode($downloadName)
+    );
     exit;
 }
 
@@ -1772,45 +1768,34 @@ if ($action === 'voice') {
 
     $streamPath = $path;
     $streamMime = (string) ($voice['mime'] ?? 'audio/mp4');
-    $temporaryStreamPath = '';
 
     if ($streamMime !== 'audio/mp4') {
-        $tempBase = tempnam(sys_get_temp_dir(), 'afteru-voice-');
-        if ($tempBase !== false) {
-            $temporaryStreamPath = $tempBase . '.m4a';
-            @unlink($tempBase);
-
-            $transcodeLock = app_acquire_ffmpeg_transcode_lock();
+        $cachePath = app_message_voice_stream_cache_path($voice);
+        if ($cachePath !== '' && is_file($cachePath) && (int) @filesize($cachePath) > 0) {
+            $streamPath = $cachePath;
+            $streamMime = 'audio/mp4';
+        } elseif ($cachePath !== '') {
+            $transcodeLock = app_acquire_ffmpeg_transcode_lock(8000);
             if (is_resource($transcodeLock)) {
                 try {
-                    if (app_optimize_uploaded_voice($path, $temporaryStreamPath)) {
-                        $streamPath = $temporaryStreamPath;
+                    if (!is_file($cachePath) || (int) @filesize($cachePath) <= 0) {
+                        if (!app_optimize_uploaded_voice($path, $cachePath)) {
+                            @unlink($cachePath);
+                        }
+                    }
+                    if (is_file($cachePath) && (int) @filesize($cachePath) > 0) {
+                        app_mark_media_file_expiration($cachePath, max(time() + 3600, (int) ($voice['expires_at'] ?? 0)));
+                        $streamPath = $cachePath;
                         $streamMime = 'audio/mp4';
                     }
                 } finally {
                     app_release_ffmpeg_transcode_lock($transcodeLock);
                 }
             }
-
-            if ($streamPath !== $temporaryStreamPath && is_file($temporaryStreamPath)) {
-                @unlink($temporaryStreamPath);
-                $temporaryStreamPath = '';
-            }
         }
     }
 
-    if ($temporaryStreamPath !== '') {
-        register_shutdown_function(function () use ($temporaryStreamPath) {
-            if (is_file($temporaryStreamPath)) {
-                @unlink($temporaryStreamPath);
-            }
-        });
-    }
-
     app_stream_media_file($streamPath, $streamMime, 'private, max-age=21600', 'inline');
-    if ($temporaryStreamPath !== '' && is_file($temporaryStreamPath)) {
-        @unlink($temporaryStreamPath);
-    }
     exit;
 }
 

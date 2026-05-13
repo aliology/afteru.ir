@@ -499,6 +499,7 @@ app_close_session_readonly();
                                             $label = $emailMap[$memberEmail] ?? email_local_part($memberEmail);
                                             $isAdmin = app_group_is_admin($group, $memberEmail);
                                             $isSelf = $memberEmail === $myEmail;
+                                            $canRemoveMember = app_group_is_admin($group, $myEmail) && !$isSelf;
                                             ?>
                                             <div class="group-member-item">
                                                 <div class="group-member-item-main">
@@ -513,6 +514,14 @@ app_close_session_readonly();
                                                         <?php endif; ?>
                                                     </div>
                                                 </div>
+                                                <?php if ($canRemoveMember): ?>
+                                                    <form method="POST" class="group-member-remove-form">
+                                                        <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
+                                                        <input type="hidden" name="action" value="remove_group_member">
+                                                        <input type="hidden" name="member_email" value="<?=htmlspecialchars($memberEmail)?>">
+                                                        <button type="submit" class="group-member-remove-button" aria-label="حذف عضو" title="حذف عضو">-</button>
+                                                    </form>
+                                                <?php endif; ?>
                                             </div>
                                         <?php endforeach; ?>
                                     </div>
@@ -1151,6 +1160,14 @@ document.addEventListener('DOMContentLoaded', function() {
             groupInfoBody.classList.add('has-open-section');
         }
     }
+
+    document.querySelectorAll('.group-member-remove-form').forEach(function(form) {
+        form.addEventListener('submit', function(event) {
+            if (!window.confirm('آیا حذف این عضو از گروه را تأیید می‌کنید؟')) {
+                event.preventDefault();
+            }
+        });
+    });
 
     window.addEventListener('resize', syncOpenAccordionHeights);
     disclosure.addEventListener('toggle', function() {

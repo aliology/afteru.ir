@@ -21,6 +21,7 @@ $globalVideoUploadError = '';
 $videoUploadAllowlistError = '';
 $userStorageError = '';
 $chatCleanupError = '';
+$adminDeleteUserError = '';
 $successMessage = app_flash_pull('settings_notice', '');
 $noticeUpdatedText = app_format_persian_datetime(app_site_notice_updated_timestamp());
 $noticeUpdatedParts = $noticeUpdatedText !== '' ? preg_split('/\s+/', trim($noticeUpdatedText), 2) : [];
@@ -198,6 +199,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             app_start_session();
             app_flash_set('login_notice', 'حساب کاربری و همه داده‌های مرتبط با آن حذف شد.');
             app_redirect('index');
+        }
+    }
+
+    if ($action === 'admin_delete_user') {
+        if (!$canAccessAdminPanel) {
+            $adminDeleteUserError = 'حذف کاربران فقط برای ادمین فعال است.';
+        } else {
+            $targetEmail = normalize_email($_POST['target_email'] ?? '');
+            if ($targetEmail === '') {
+                $adminDeleteUserError = 'کاربر انتخاب‌شده معتبر نیست.';
+            } elseif ($targetEmail === $normalizedMyEmail) {
+                $adminDeleteUserError = 'برای حذف حساب فعلی از بخش حذف حساب همین صفحه استفاده کنید.';
+            } elseif (!app_user_exists($targetEmail)) {
+                $adminDeleteUserError = 'کاربر انتخاب‌شده پیدا نشد.';
+            } else {
+                app_delete_account_fully($targetEmail);
+                app_flash_set('settings_notice', 'حساب کاربر و همه داده‌های مرتبط با آن حذف شد.');
+                app_redirect('settings');
+            }
         }
     }
 
@@ -624,6 +644,14 @@ if ($canViewWebsiteStats) {
     <?php if ($canViewUserDirectory): ?>
         <div class="settings-card">
             <h2>فهرست کاربران</h2>
+            <?php if ($adminDeleteUserError !== ''): ?>
+                <div class="settings-message error-message"><?=htmlspecialchars($adminDeleteUserError)?></div>
+            <?php endif; ?>
+            <form method="POST" id="admin-delete-user-form" hidden>
+                <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
+                <input type="hidden" name="action" value="admin_delete_user">
+                <input type="hidden" name="target_email" id="admin-delete-user-email" value="">
+            </form>
             <div class="settings-admin-directory" id="admin-user-directory">
                 <input id="admin-user-search" type="search" autocomplete="off" spellcheck="false">
                 <div class="settings-admin-user-table-wrap">
@@ -633,11 +661,12 @@ if ($canViewWebsiteStats) {
                                 <th>پروفایل</th>
                                 <th>ایمیل</th>
                                 <th>نام</th>
+                                <th>حذف</th>
                             </tr>
                         </thead>
                         <tbody id="admin-user-directory-body">
                             <tr>
-                                <td colspan="3" class="settings-admin-user-empty">در حال بارگذاری...</td>
+                                <td colspan="4" class="settings-admin-user-empty">در حال بارگذاری...</td>
                             </tr>
                         </tbody>
                     </table>
@@ -1242,6 +1271,8 @@ document.addEventListener('DOMContentLoaded', function() {
     var searchInput = document.getElementById('admin-user-search');
     var bodyNode = document.getElementById('admin-user-directory-body');
     var paginationNode = document.getElementById('admin-user-directory-pagination');
+    var deleteForm = document.getElementById('admin-delete-user-form');
+    var deleteEmailInput = document.getElementById('admin-delete-user-email');
 
     if (!searchInput || !bodyNode || !paginationNode) {
         return;
@@ -1261,7 +1292,7 @@ document.addEventListener('DOMContentLoaded', function() {
         clearTable();
         var row = document.createElement('tr');
         var cell = document.createElement('td');
-        cell.colSpan = 3;
+        cell.colSpan = 4;
         cell.className = 'settings-admin-user-empty';
         cell.textContent = message;
         row.appendChild(cell);
@@ -1314,9 +1345,44 @@ document.addEventListener('DOMContentLoaded', function() {
             nameCell.textContent = user.name || '';
             row.appendChild(nameCell);
 
+            var actionCell = document.createElement('td');
+            actionCell.className = 'settings-admin-user-action-cell';
+            var userEmail = String(user.email || '').trim().toLowerCase();
+            if (userEmail !== '' && userEmail !== String(window.MY_EMAIL || '').trim().toLowerCase()) {
+                var deleteButton = document.createElement('button');
+                deleteButton.type = 'button';
+                deleteButton.className = 'settings-admin-icon-button settings-admin-remove-button settings-admin-user-delete-button';
+                deleteButton.setAttribute('aria-label', 'حذف کاربر');
+                deleteButton.setAttribute('title', 'حذف کاربر');
+                deleteButton.setAttribute('data-email', userEmail);
+                deleteButton.textContent = '-';
+                actionCell.appendChild(deleteButton);
+            }
+            row.appendChild(actionCell);
+
             bodyNode.appendChild(row);
         });
     }
+
+    bodyNode.addEventListener('click', function(event) {
+        var target = event.target;
+        var deleteButton = target && typeof target.closest === 'function' ? target.closest('.settings-admin-user-delete-button') : null;
+        if (!deleteButton || !deleteForm || !deleteEmailInput) {
+            return;
+        }
+
+        var email = String(deleteButton.getAttribute('data-email') || '').trim().toLowerCase();
+        if (email === '') {
+            return;
+        }
+
+        if (!window.confirm('آیا حذف کامل این حساب و همه داده‌های مرتبط با آن را تأیید می‌کنید؟')) {
+            return;
+        }
+
+        deleteEmailInput.value = email;
+        deleteForm.submit();
+    });
 
     function paginationPages(currentPage, totalPages) {
         var start = Math.max(1, currentPage - 2);

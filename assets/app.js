@@ -2563,6 +2563,13 @@ document.addEventListener('DOMContentLoaded', function() {
         throw lastError || new Error('MediaRecorder unavailable');
     }
 
+    function recorderMimeNeedsSingleBlob(mimeType) {
+        const normalized = String(mimeType || '').toLowerCase();
+        return normalized.indexOf('mp4') !== -1
+            || normalized.indexOf('m4a') !== -1
+            || normalized.indexOf('aac') !== -1;
+    }
+
     function resolveAbsoluteUrl(url) {
         const rawUrl = String(url || '').trim();
         if (rawUrl === '') {
@@ -3278,6 +3285,12 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         closeStickerPicker();
+        document.querySelectorAll('.chat-voice-audio-element, .chat-audio-element').forEach(function(audioNode) {
+            try {
+                audioNode.pause();
+            } catch (error) {
+            }
+        });
         if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function' || typeof MediaRecorder === 'undefined') {
             window.ChatCrypto.setStatus('مرورگر یا اپ شما از ضبط پیام صوتی پشتیبانی نمی‌کند.', true);
             return;
@@ -3314,7 +3327,11 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
             });
 
-            recorder.start(1000);
+            if (recorderMimeNeedsSingleBlob(activeRecordingMimeType)) {
+                recorder.start();
+            } else {
+                recorder.start(1000);
+            }
             isRecordingVoice = true;
             updateVoiceRecordingModal(0);
             recordingTicker = window.setInterval(function() {
@@ -3493,7 +3510,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }, { once: true });
 
         try {
-            if (typeof recorder.requestData === 'function' && recorder.state === 'recording') {
+            if (!recorderMimeNeedsSingleBlob(mimeType) && typeof recorder.requestData === 'function' && recorder.state === 'recording') {
                 try {
                     recorder.requestData();
                 } catch (ignored) {
@@ -4716,13 +4733,9 @@ document.addEventListener('DOMContentLoaded', function() {
     function createVoicePlayerNode(message) {
         const audioNode = document.createElement('audio');
         audioNode.className = 'chat-voice-audio-element';
-        audioNode.preload = isAndroidWrapperApp() ? 'auto' : 'metadata';
+        audioNode.preload = 'none';
         audioNode.playsInline = true;
         audioNode.setAttribute('playsinline', '');
-
-        if (message.voiceUrl) {
-            audioNode.src = String(message.voiceUrl);
-        }
 
         const controlsNode = document.createElement('div');
         controlsNode.className = 'chat-voice-controls';
@@ -4983,7 +4996,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 return;
             }
 
-            ensureVoiceLoaded().catch(function() {
+            ensureVoiceLoaded(false).catch(function() {
                 if (!browserLikelySupportsVoiceMime()) {
                     window.ChatCrypto.setStatus('فرمت این پیام صوتی در مرورگر یا اپ شما پشتیبانی نمی‌شود.', true);
                 } else {
@@ -5110,10 +5123,6 @@ document.addEventListener('DOMContentLoaded', function() {
         updatePlayButton();
         updateDurationLabel();
         setProgressRatio(0);
-        if (message.voiceUrl) {
-            audioNode.load();
-        }
-
         const wrapper = document.createElement('div');
         wrapper.className = 'chat-voice-player';
         wrapper.appendChild(audioNode);
@@ -5286,7 +5295,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         const audioNode = document.createElement('audio');
         audioNode.className = 'chat-audio-element';
-        audioNode.preload = 'metadata';
+        audioNode.preload = 'none';
         audioNode.controls = true;
         audioNode.playsInline = true;
         audioNode.src = message.audioUrl || '';
