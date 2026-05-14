@@ -325,6 +325,28 @@ body {
   min-width: 0;
 }
 
+.migrationSettingsUserItem > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+
+.migrationSettingsUserDeleteButton {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  border: 1px solid rgba(248, 113, 113, 0.42);
+  border-radius: 8px;
+  background: rgba(127, 29, 29, 0.82);
+  color: #fecaca;
+  font: 700 1.25rem/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.migrationSettingsUserDeleteButton:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
 .migrationSettingsUserItem strong,
 .migrationSettingsUserItem small {
   display: block;

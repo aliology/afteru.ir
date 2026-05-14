@@ -132,6 +132,7 @@ function MessageAttachments({
       if (!audioRef.current) {
         return;
       }
+      ensureVoiceLoaded(false);
 
       const nextDurationSeconds = Number(audioRef.current.duration || 0);
       if (Number.isFinite(nextDurationSeconds) && nextDurationSeconds > 0) {
@@ -149,6 +150,25 @@ function MessageAttachments({
       return `${currentMessage.voiceUrl}${separator}play_retry=${encodeURIComponent(`${Date.now()}_${voiceRetryCounterRef.current}`)}`;
     }
 
+    function ensureVoiceLoaded(forceFresh: boolean) {
+      const audioNode = audioRef.current;
+      if (!audioNode) {
+        return;
+      }
+
+      const nextUrl = voicePlaybackUrl(forceFresh);
+      if (forceFresh) {
+        audioNode.pause();
+        audioNode.removeAttribute("src");
+        audioNode.load();
+      }
+      if (audioNode.getAttribute("src") !== nextUrl) {
+        audioNode.src = nextUrl;
+        audioNode.preload = "auto";
+        audioNode.load();
+      }
+    }
+
     async function togglePlayback() {
       if (!audioRef.current) {
         return;
@@ -156,12 +176,11 @@ function MessageAttachments({
 
       if (audioRef.current.paused) {
         try {
+          ensureVoiceLoaded(false);
           await audioRef.current.play();
         } catch {
           try {
-            audioRef.current.pause();
-            audioRef.current.src = voicePlaybackUrl(true);
-            audioRef.current.load();
+            ensureVoiceLoaded(true);
             await audioRef.current.play();
           } catch {
             setPreviewCryptoStatus("پخش پیام صوتی انجام نشد.", true);
@@ -243,9 +262,8 @@ function MessageAttachments({
           <audio
             ref={audioRef}
             className="chat-voice-audio-element"
-            preload="metadata"
+            preload="none"
             playsInline
-            src={currentMessage.voiceUrl}
           />
           <div className="chat-voice-controls">
             <button

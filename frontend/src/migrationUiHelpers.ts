@@ -197,32 +197,31 @@ export function currentCallStatusText(call: MigrationCurrentCall | null, myEmail
   return `تماس ${mediaLabel} پایان یافت.`;
 }
 
-export function currentCallActionLabel(call: MigrationCurrentCall | null, myEmail: string, backendKind: MigrationBackendKind = "php") {
+export function currentCallActionLabel(call: MigrationCurrentCall | null, myEmail: string, _backendKind: MigrationBackendKind = "php") {
   if (!call) {
     return "";
   }
 
   const isIncoming = call.recipient.trim().toLowerCase() === myEmail.trim().toLowerCase();
-  const backendLabel = backendKind === "api" ? "Node" : "PHP";
   if (call.status === "ringing") {
     if (call.mediaMode !== "voice_relay") {
       if (call.mediaMode === "video_relay") {
         return isIncoming ? "با پاسخ دادن، دوربین و میکروفون در حالت رله فعال می‌شود." : "در انتظار پاسخ طرف مقابل برای تماس تصویری رله.";
       }
-      return `سیگنال تماس تصویری اینجا دیده می‌شود، اما تماس مستقیم WebRTC هنوز در مسیر ${backendLabel} کامل نشده است.`;
+      return "سیگنال تماس تصویری آماده است، اما تماس مستقیم WebRTC هنوز کامل نشده است.";
     }
-    return isIncoming ? `با پاسخ دادن به رله صوتی زنده ${backendLabel} متصل می‌شوید.` : "در انتظار پاسخ طرف مقابل.";
+    return isIncoming ? "با پاسخ دادن به رله صوتی زنده متصل می‌شوید." : "در انتظار پاسخ طرف مقابل.";
   }
 
   if (call.status === "active" && call.mediaMode === "voice_relay") {
-    return `حالت صحبت، صدا را در قطعه‌های کوتاه ضبط می‌کند و از مسیر تماس ${backendLabel} ارسال می‌کند.`;
+    return "حالت صحبت، صدا را در قطعه‌های کوتاه ضبط و ارسال می‌کند.";
   }
 
   if (call.status === "active" && call.mediaMode === "video_relay") {
-    return `دوربین و میکروفون به‌صورت قطعه‌های کوتاه از مسیر تماس تصویری ${backendLabel} ارسال می‌شوند.`;
+    return "دوربین و میکروفون به‌صورت قطعه‌های کوتاه ارسال می‌شوند.";
   }
 
-  return `وضعیت فعلی تماس از گفت‌وگوی زنده ${backendLabel} خوانده می‌شود.`;
+  return "وضعیت فعلی تماس از گفت‌وگو خوانده می‌شود.";
 }
 
 export function isEmojiOnlyMessage(text: string) {

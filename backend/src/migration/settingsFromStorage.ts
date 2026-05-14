@@ -7,6 +7,8 @@ import type {
   MigrationSettingsBootstrapResponse,
   MigrationSettingsChatCleanupStatus,
   MigrationSettingsCleanupOldMessagesBody,
+  MigrationSettingsAdminDeleteUserBody,
+  MigrationSettingsAdminDeleteUserResponse,
   MigrationSettingsDeleteAccountBody,
   MigrationSettingsGlobalVideoUploadsBody,
   MigrationSettingsPasswordBody,
@@ -32,6 +34,8 @@ const USER_STORAGE_MODES = ["json", "db", "hybrid"] as const;
 const CHAT_RETENTION_SECONDS = 604800;
 const CHAT_RETENTION_TIME_BUDGET_MS = 5500;
 const CHAT_RETENTION_STALE_SECONDS = 900;
+const ADMIN_DELETE_TIME_BUDGET_MS = 4500;
+const ADMIN_DELETE_DIRECT_CHAT_BATCH_SIZE = 20;
 
 interface StoredProfileImage {
   token?: string;
@@ -110,6 +114,19 @@ interface ChatCleanupState {
 interface ChatCleanupStamp {
   last_run?: number;
   summary?: Partial<MigrationSettingsChatCleanupStatus["last_summary"]>;
+}
+
+interface AdminAccountDeleteState {
+  direct_chat_emails?: string[];
+  groups_done?: boolean;
+  next_direct_index?: number;
+  profile_done?: boolean;
+  sessions_done?: boolean;
+  side_files_done?: boolean;
+  started_at?: number;
+  target_email?: string;
+  updated_at?: number;
+  users_done?: boolean;
 }
 
 function normalizeEmail(value: unknown) {
@@ -628,6 +645,11 @@ async function deleteMediaFile(directory: string, media: StoredMedia | null | un
   const path = resolveStoragePath(directory, `${token}.${extension}`);
   await rm(path, { force: true }).catch(() => undefined);
   await rm(`${path}.xpr`, { force: true }).catch(() => undefined);
+  if (directory === "voices") {
+    const streamCachePath = resolveStoragePath(directory, `${token}.stream.m4a`);
+    await rm(streamCachePath, { force: true }).catch(() => undefined);
+    await rm(`${streamCachePath}.xpr`, { force: true }).catch(() => undefined);
+  }
 }
 
 async function deleteMessageAttachments(messages: StoredMessageRow[]) {
@@ -647,18 +669,20 @@ function conversationStorageKey(userOne: string, userTwo: string) {
     .replace(/[^a-z0-9]/giu, "");
 }
 
+async function deleteDirectChatForPair(email: string, otherEmail: string) {
+  const messagePath = resolveStoragePath("messages", `${conversationStorageKey(email, otherEmail)}.json`);
+  const messages = await readJsonFile<StoredMessageRow[]>(messagePath, []);
+  await deleteMessageAttachments(Array.isArray(messages) ? messages : []);
+  await rm(messagePath, { force: true }).catch(() => undefined);
+  await rm(resolveStoragePath("calls", `${conversationStorageKey(email, otherEmail)}.json`), { force: true }).catch(() => undefined);
+}
+
 async function deleteDirectChatsForUser(email: string, users: StoredUser[]) {
   const otherEmails = users
     .map((user) => normalizeEmail(user.email))
     .filter((otherEmail) => otherEmail !== "" && otherEmail !== email);
 
-  await Promise.all(otherEmails.map(async (otherEmail) => {
-    const messagePath = resolveStoragePath("messages", `${conversationStorageKey(email, otherEmail)}.json`);
-    const messages = await readJsonFile<StoredMessageRow[]>(messagePath, []);
-    await deleteMessageAttachments(Array.isArray(messages) ? messages : []);
-    await rm(messagePath, { force: true }).catch(() => undefined);
-    await rm(resolveStoragePath("calls", `${conversationStorageKey(email, otherEmail)}.json`), { force: true }).catch(() => undefined);
-  }));
+  await Promise.all(otherEmails.map((otherEmail) => deleteDirectChatForPair(email, otherEmail)));
 }
 
 async function deleteOrRewriteGroupsForUser(email: string) {
@@ -718,6 +742,58 @@ async function deleteAccountSideFiles(email: string) {
 
 async function deleteProfileImage(user: StoredUser | undefined) {
   await deleteMediaFile("profiles", user?.profile_image);
+}
+
+function adminDeleteStatePath(email: string) {
+  return resolveStoragePath(".admin-account-delete", `${createHash("md5").update(email).digest("hex")}.json`);
+}
+
+function adminDeleteRemainingCount(state: AdminAccountDeleteState) {
+  const directEmails = Array.isArray(state.direct_chat_emails) ? state.direct_chat_emails : [];
+  const directRemaining = Math.max(0, directEmails.length - Math.max(0, Number(state.next_direct_index || 0)));
+  return directRemaining
+    + (state.groups_done ? 0 : 1)
+    + (state.side_files_done ? 0 : 1)
+    + (state.profile_done ? 0 : 1)
+    + (state.sessions_done ? 0 : 1)
+    + (state.users_done ? 0 : 1);
+}
+
+async function deleteSessionsForUser(email: string) {
+  const sessionEntries = await readdir(resolveStoragePath("sessions")).catch(() => []);
+  await Promise.all(sessionEntries.map(async (entry) => {
+    const sessionPath = resolveStoragePath("sessions", basename(entry));
+    const sessionPayload = await readFile(sessionPath, "utf8").catch(() => "");
+    if (sessionPayload.includes(`"${email}"`)) {
+      await rm(sessionPath, { force: true }).catch(() => undefined);
+    }
+  }));
+}
+
+async function readOrInitializeAdminDeleteState(targetEmail: string, users: StoredUser[]) {
+  const statePath = adminDeleteStatePath(targetEmail);
+  const existingState = await readJsonFile<AdminAccountDeleteState>(statePath, {});
+  if (normalizeEmail(existingState.target_email) === targetEmail && Array.isArray(existingState.direct_chat_emails)) {
+    return existingState;
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  const state: AdminAccountDeleteState = {
+    direct_chat_emails: users
+      .map((user) => normalizeEmail(user.email))
+      .filter((email) => email !== "" && email !== targetEmail),
+    groups_done: false,
+    next_direct_index: 0,
+    profile_done: false,
+    sessions_done: false,
+    side_files_done: false,
+    started_at: now,
+    target_email: targetEmail,
+    updated_at: now,
+    users_done: false
+  };
+  await writeJsonFile(statePath, state);
+  return state;
 }
 
 async function storeProfileImage(file: ParsedMultipartFile | undefined): Promise<StoredProfileImage | null> {
@@ -795,7 +871,7 @@ export async function buildSettingsBootstrapFromStorage(
     hasPrivateKeyBox: validatePrivateKeyBox(user.private_key_box) !== null,
     name: normalizeName(user.name),
     ok: true,
-    recentUrl: "/react-recent-preview",
+    recentUrl: "/home",
     siteNotice: await buildSiteNoticePayload(myEmail, userAgent),
     switchTargetEmail,
     websiteUserCount
@@ -1126,17 +1202,100 @@ export async function deleteSettingsAccountFromStorage(
   await deleteProfileImage(user);
   await writeUsers(users.filter((entry) => normalizeEmail(entry.email) !== myEmail));
 
-  const sessionEntries = await readdir(resolveStoragePath("sessions")).catch(() => []);
-  await Promise.all(sessionEntries.map(async (entry) => {
-    const sessionPath = resolveStoragePath("sessions", basename(entry));
-    const sessionPayload = await readFile(sessionPath, "utf8").catch(() => "");
-    if (sessionPayload.includes(`"${myEmail}"`)) {
-      await rm(sessionPath, { force: true }).catch(() => undefined);
-    }
-  }));
+  await deleteSessionsForUser(myEmail);
 
   return {
     ok: true,
     redirectUrl: "/"
+  };
+}
+
+export async function adminDeleteSettingsUserFromStorage(
+  cookieHeader: string | undefined,
+  body: MigrationSettingsAdminDeleteUserBody
+): Promise<MigrationSettingsAdminDeleteUserResponse> {
+  const myEmail = await requireSettingsAdmin(cookieHeader, body.csrf_token);
+  const targetEmail = normalizeEmail(body.target_email);
+  if (targetEmail === "") {
+    throw new Error("کاربر انتخاب‌شده معتبر نیست.");
+  }
+  if (targetEmail === myEmail) {
+    throw new Error("برای حذف حساب فعلی از بخش حذف حساب همین صفحه استفاده کنید.");
+  }
+
+  const users = await readUsers();
+  const targetUser = users.find((entry) => normalizeEmail(entry.email) === targetEmail);
+  if (!targetUser) {
+    throw new Error("کاربر انتخاب‌شده پیدا نشد.");
+  }
+
+  const statePath = adminDeleteStatePath(targetEmail);
+  const state = await readOrInitializeAdminDeleteState(targetEmail, users);
+  const directEmails = Array.isArray(state.direct_chat_emails) ? state.direct_chat_emails : [];
+  const startedAt = Date.now();
+  let processedDirectChats = 0;
+
+  while (Math.max(0, Number(state.next_direct_index || 0)) < directEmails.length) {
+    if (processedDirectChats >= ADMIN_DELETE_DIRECT_CHAT_BATCH_SIZE || Date.now() - startedAt >= ADMIN_DELETE_TIME_BUDGET_MS) {
+      break;
+    }
+    const otherEmail = normalizeEmail(directEmails[Math.max(0, Number(state.next_direct_index || 0))]);
+    if (otherEmail !== "") {
+      await deleteDirectChatForPair(targetEmail, otherEmail);
+    }
+    state.next_direct_index = Math.max(0, Number(state.next_direct_index || 0)) + 1;
+    processedDirectChats += 1;
+    state.updated_at = Math.floor(Date.now() / 1000);
+  }
+
+  if (Math.max(0, Number(state.next_direct_index || 0)) < directEmails.length) {
+    await writeJsonFile(statePath, state);
+    return {
+      completed: false,
+      ok: true,
+      remaining: adminDeleteRemainingCount(state)
+    };
+  }
+
+  if (!state.groups_done) {
+    if (Date.now() - startedAt >= ADMIN_DELETE_TIME_BUDGET_MS) {
+      await writeJsonFile(statePath, state);
+      return {
+        completed: false,
+        ok: true,
+        remaining: adminDeleteRemainingCount(state)
+      };
+    }
+    await deleteOrRewriteGroupsForUser(targetEmail);
+    state.groups_done = true;
+    state.updated_at = Math.floor(Date.now() / 1000);
+  }
+
+  if (!state.side_files_done) {
+    await deleteAccountSideFiles(targetEmail);
+    state.side_files_done = true;
+  }
+
+  if (!state.profile_done) {
+    await deleteProfileImage(targetUser);
+    state.profile_done = true;
+  }
+
+  if (!state.sessions_done) {
+    await deleteSessionsForUser(targetEmail);
+    state.sessions_done = true;
+  }
+
+  if (!state.users_done) {
+    await writeUsers(users.filter((entry) => normalizeEmail(entry.email) !== targetEmail));
+    state.users_done = true;
+  }
+
+  await rm(statePath, { force: true }).catch(() => undefined);
+
+  return {
+    completed: true,
+    ok: true,
+    remaining: 0
   };
 }

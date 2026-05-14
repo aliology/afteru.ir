@@ -18,7 +18,7 @@ export function RecentHomeControls({
           <span id="crypto-status" className="home-top-bar-status">رمزنگاری گفتگوها آماده است.</span>
           <div className="top-bar-group home-top-bar-actions">
             {config.settingsUrl ? <a href={config.settingsUrl} className="top-link">تنظیمات</a> : null}
-            {config.legacyHomeUrl ? <a href={config.legacyHomeUrl} className="top-link">نسخه فعلی</a> : null}
+            {config.legacyHomeUrl ? <a href={config.legacyHomeUrl} className="top-link">نسخه قدیمی</a> : null}
             <button
               type="button"
               className="top-link top-link-button"

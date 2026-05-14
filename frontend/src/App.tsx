@@ -16,7 +16,8 @@ export function App() {
     bootstrapSiteNotifications(config);
   }, [config]);
 
-  if (window.location.pathname.replace(/\/+$/u, "") === "/settings") {
+  const currentPath = window.location.pathname.replace(/\/+$/u, "") || "/";
+  if (currentPath === "/settings" || currentPath === "/settings.php") {
     return <SettingsScreen />;
   }
 

@@ -67,7 +67,7 @@ export async function buildSiteNoticePayload(
   const normalizedUserAgent = String(userAgent || "");
   const latestAppUpdateAt = await latestAppUpdateTimestamp();
   const avatarUpdatedAt = await adminAvatarTimestamp();
-  const adminChatUrl = `react-chat-preview?cid=${encodeURIComponent(Buffer.from(`${myEmail < "admin@afteru.ir" ? myEmail : "admin@afteru.ir"}|${myEmail < "admin@afteru.ir" ? "admin@afteru.ir" : myEmail}`, "utf8").toString("base64"))}`;
+  const adminChatUrl = `chat?cid=${encodeURIComponent(Buffer.from(`${myEmail < "admin@afteru.ir" ? myEmail : "admin@afteru.ir"}|${myEmail < "admin@afteru.ir" ? "admin@afteru.ir" : myEmail}`, "utf8").toString("base64"))}`;
   const defaultShowDownload = !isIosUserAgent(normalizedUserAgent) && !isEmbeddedAppUserAgent(normalizedUserAgent);
 
   return {

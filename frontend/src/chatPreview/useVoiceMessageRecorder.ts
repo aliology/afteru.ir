@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import {
   createVoiceMediaRecorder,
+  recorderMimeNeedsSingleBlob,
   selectSupportedVoiceMimeType,
   uploadLimitLabel,
   voiceFileExtension,
@@ -129,6 +130,9 @@ export function useVoiceMessageRecorder({
     closeStickerPicker();
     closeActionSheet();
     setComposerError("");
+    document.querySelectorAll<HTMLAudioElement>(".chat-voice-audio-element, .chat-audio-element").forEach((audioNode) => {
+      audioNode.pause();
+    });
 
     if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function" || typeof MediaRecorder === "undefined") {
       const nextMessage = "این مرورگر از ضبط پیام صوتی پشتیبانی نمی‌کند.";
@@ -169,7 +173,11 @@ export function useVoiceMessageRecorder({
         }
       });
 
-      recorder.start(1000);
+      if (recorderMimeNeedsSingleBlob(voiceRecordingMimeTypeRef.current)) {
+        recorder.start();
+      } else {
+        recorder.start(1000);
+      }
       setIsRecordingVoice(true);
       setRecordingDurationMs(0);
 
@@ -300,7 +308,7 @@ export function useVoiceMessageRecorder({
         clearReplyState();
         closeActionSheet();
         closeStickerPicker();
-        setPreviewCryptoStatus(`پیام صوتی با مسیر ${config.backendKind === "api" ? "Node" : "فعلی PHP"} ارسال شد.`, false);
+        setPreviewCryptoStatus("پیام صوتی ارسال شد.", false);
       } catch (error) {
         const nextMessage = error instanceof Error ? error.message : "ارسال پیام صوتی انجام نشد.";
         setComposerError(nextMessage);
@@ -315,7 +323,8 @@ export function useVoiceMessageRecorder({
     }, { once: true });
 
     try {
-      if (typeof recorder.requestData === "function" && recorder.state === "recording") {
+      const recordedMimeType = voiceRecordingMimeTypeRef.current || recorder.mimeType || "";
+      if (!recorderMimeNeedsSingleBlob(recordedMimeType) && typeof recorder.requestData === "function" && recorder.state === "recording") {
         try {
           recorder.requestData();
         } catch {

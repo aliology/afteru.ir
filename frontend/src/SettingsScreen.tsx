@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from "react";
 import type {
   MigrationOkResponse,
   MigrationSettingsBootstrapResponse,
+  MigrationSettingsAdminDeleteUserResponse,
   MigrationSettingsChatCleanupStatus,
   MigrationSettingsCleanupOldMessagesResponse,
   MigrationSettingsGlobalVideoUploadsResponse,
@@ -127,6 +128,7 @@ export function SettingsScreen() {
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [deletingUserEmail, setDeletingUserEmail] = useState("");
 
   useEffect(() => {
     let isDisposed = false;
@@ -189,6 +191,48 @@ export function SettingsScreen() {
   function submitUserDirectorySearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void loadUserDirectory(directoryQuery, 1);
+  }
+
+  async function deleteDirectoryUser(email: string) {
+    if (!settings) {
+      return;
+    }
+    const targetEmail = email.trim().toLowerCase();
+    if (targetEmail === "" || targetEmail === settings.email.toLowerCase()) {
+      return;
+    }
+    if (!window.confirm("آیا حذف کامل این حساب و همه داده‌های مرتبط با آن را تأیید می‌کنید؟")) {
+      return;
+    }
+
+    setNotice("");
+    setError("");
+    setDeletingUserEmail(targetEmail);
+    try {
+      let payload: MigrationSettingsAdminDeleteUserResponse | null = null;
+      do {
+        payload = await fetchSettingsJson<MigrationSettingsAdminDeleteUserResponse>(
+          settingsRoute(migrationApiRoutes.settingsAdminDeleteUser),
+          {
+            body: JSON.stringify({
+              csrf_token: settings.csrfToken,
+              target_email: targetEmail
+            }),
+            method: "POST"
+          }
+        );
+        if (!payload.completed) {
+          setNotice(`بخشی از حذف حساب انجام شد. موارد باقی‌مانده: ${payload.remaining}`);
+        }
+      } while (payload && !payload.completed && payload.remaining > 0);
+
+      setNotice("حساب کاربر و همه داده‌های مرتبط با آن حذف شد.");
+      await loadUserDirectory(activeDirectoryQuery, directoryPage);
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : "حذف کاربر انجام نشد.");
+    } finally {
+      setDeletingUserEmail("");
+    }
   }
 
   function notificationTransport(currentSettings = settings) {
@@ -896,6 +940,18 @@ export function SettingsScreen() {
                         <strong>{user.email}</strong>
                         <small>{user.name || "بدون نام"}</small>
                       </span>
+                      {user.email.toLowerCase() !== settings.email.toLowerCase() ? (
+                        <button
+                          type="button"
+                          className="migrationSettingsUserDeleteButton"
+                          aria-label="حذف کاربر"
+                          title="حذف کاربر"
+                          disabled={deletingUserEmail === user.email.toLowerCase()}
+                          onClick={() => void deleteDirectoryUser(user.email)}
+                        >
+                          -
+                        </button>
+                      ) : null}
                     </div>
                   ))}
                 </div>

@@ -109,6 +109,11 @@ async function deleteMediaFile(directory: string, media: StoredMedia | null | un
   const path = resolveStoragePath(directory, `${token}.${extension}`);
   await rm(path, { force: true }).catch(() => undefined);
   await rm(`${path}.xpr`, { force: true }).catch(() => undefined);
+  if (directory === "voices") {
+    const streamCachePath = resolveStoragePath(directory, `${token}.stream.m4a`);
+    await rm(streamCachePath, { force: true }).catch(() => undefined);
+    await rm(`${streamCachePath}.xpr`, { force: true }).catch(() => undefined);
+  }
 }
 
 async function deleteGroupMessagesAndMedia(groupId: string, group: StoredGroup) {
@@ -172,7 +177,7 @@ export async function submitGroupActionFromStorage(
   const isAdmin = normalizeEmailList(group.admins).includes(myEmail);
   const now = Math.floor(Date.now() / 1000);
   let nextGroups = rawGroups.slice();
-  let redirectUrl = `react-chat-preview?gid=${encodeURIComponent(groupId)}&backend=api`;
+  let redirectUrl = `chat?gid=${encodeURIComponent(groupId)}`;
   let touchedEmails = originalMembers;
 
   if (action === "rename_group") {
@@ -237,13 +242,13 @@ export async function submitGroupActionFromStorage(
         updated_at: now
       };
     }
-    redirectUrl = "react-recent-preview";
+    redirectUrl = "/home";
   } else if (action === "delete_group") {
     if (!isAdmin) {
       throw new Error("فقط مدیر گروه می‌تواند گروه را حذف کند.");
     }
     nextGroups.splice(groupIndex, 1);
-    redirectUrl = "react-recent-preview";
+    redirectUrl = "/home";
     await deleteGroupMessagesAndMedia(groupId, group);
   } else {
     throw new Error("REQUEST");

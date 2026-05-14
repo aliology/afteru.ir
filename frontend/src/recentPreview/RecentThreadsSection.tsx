@@ -107,7 +107,7 @@ export function RecentThreadsSection({
       <section className="migrationThreadsSection">
         <div className="migrationStateCard">
           <h2 className="migrationStateTitle">هنوز گفت‌وگوی اخیری وجود ندارد</h2>
-          <p className="migrationStateCopy">به محض اینکه فهرست زنده گفتگوها داده برگرداند، گفتگوهای اخیر اینجا نمایش داده می‌شوند.</p>
+          <p className="migrationStateCopy">پس از شروع گفتگو، مکالمه‌های اخیر شما اینجا نمایش داده می‌شوند.</p>
         </div>
       </section>
     );
@@ -117,11 +117,6 @@ export function RecentThreadsSection({
     <section className="migrationThreadsSection">
       <div className="migrationThreadsHeader">
         <b className="recent-chats">گفتگوهای اخیر شما:</b>
-        <p className="migrationThreadsHint">
-          {config.backendKind === "api"
-            ? "این فهرست مستقیماً از مسیر Node نسخه مهاجرت خوانده می‌شود."
-            : "این فهرست مستقیماً از مسیر فعلی PHP خوانده می‌شود."}
-        </p>
       </div>
       <ul className="user-list migrationRecentThreadsList">
         {threads.map((thread) => (

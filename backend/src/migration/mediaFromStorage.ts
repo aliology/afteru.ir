@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
+import { spawn } from "node:child_process";
 import { createReadStream } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat } from "node:fs/promises";
+import { dirname } from "node:path";
 import type { FastifyReply } from "fastify";
 import { resolveAuthenticatedUserEmail } from "./phpSession";
 import { resolveStoragePath } from "./storagePaths";
@@ -246,6 +248,77 @@ async function sendMediaFile(reply: FastifyReply, path: string, mime: string, do
   return reply.send(createReadStream(path, { start, end }));
 }
 
+async function fileExistsWithContent(path: string) {
+  const fileStat = await stat(path).catch(() => null);
+  return !!fileStat && fileStat.isFile() && fileStat.size > 0;
+}
+
+function ffmpegBinary() {
+  return String(process.env.CHAT_FFMPEG_BIN || "ffmpeg").trim() || "ffmpeg";
+}
+
+async function buildVoiceStreamCache(sourcePath: string, cachePath: string) {
+  await mkdir(dirname(cachePath), { recursive: true });
+  const tempPath = `${cachePath}.${process.pid}.${Date.now()}.tmp`;
+  await rm(tempPath, { force: true }).catch(() => undefined);
+
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn(ffmpegBinary(), [
+      "-y",
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-nostats",
+      "-threads",
+      "1",
+      "-i",
+      sourcePath,
+      "-map",
+      "0:a:0",
+      "-vn",
+      "-c:a",
+      "aac",
+      "-b:a",
+      "64k",
+      "-movflags",
+      "+faststart",
+      "-f",
+      "mp4",
+      tempPath
+    ], {
+      stdio: "ignore"
+    });
+
+    const timeout = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(new Error("VOICE_TRANSCODE_TIMEOUT"));
+    }, 12000);
+
+    child.once("error", (error) => {
+      clearTimeout(timeout);
+      reject(error);
+    });
+    child.once("close", (code) => {
+      clearTimeout(timeout);
+      if (code === 0) {
+        resolve();
+        return;
+      }
+      reject(new Error("VOICE_TRANSCODE_FAILED"));
+    });
+  });
+
+  if (!await fileExistsWithContent(tempPath)) {
+    await rm(tempPath, { force: true }).catch(() => undefined);
+    throw new Error("VOICE_TRANSCODE_EMPTY");
+  }
+
+  await rename(tempPath, cachePath).catch(async () => {
+    await rm(cachePath, { force: true }).catch(() => undefined);
+    await rename(tempPath, cachePath);
+  });
+}
+
 export async function streamChatMediaFromStorage(
   cookieHeader: string | undefined,
   query: Record<string, unknown>,
@@ -276,11 +349,22 @@ export async function streamChatMediaFromStorage(
     throw new Error(mediaKind.toUpperCase());
   }
 
-  const mediaPath = resolveStoragePath(
+  let mediaPath = resolveStoragePath(
     mediaDirectories[mediaKind],
     `${attachment.token}.${mediaKind === "pdf" ? "pdf" : attachment.ext}`
   );
+  let mediaMime = attachment.mime;
+  if (mediaKind === "voice" && attachment.mime !== "audio/mp4") {
+    const streamCachePath = resolveStoragePath("voices", `${attachment.token}.stream.m4a`);
+    if (!await fileExistsWithContent(streamCachePath)) {
+      await buildVoiceStreamCache(mediaPath, streamCachePath).catch(() => undefined);
+    }
+    if (await fileExistsWithContent(streamCachePath)) {
+      mediaPath = streamCachePath;
+      mediaMime = "audio/mp4";
+    }
+  }
   const downloadName = safeDownloadName(mediaKind, attachment, query.name);
   const contentDisposition = mediaKind === "pdf" || String(query.download || "") === "1" ? "attachment" : "inline";
-  return sendMediaFile(reply, mediaPath, attachment.mime, downloadName, contentDisposition, rangeHeader);
+  return sendMediaFile(reply, mediaPath, mediaMime, downloadName, contentDisposition, rangeHeader);
 }

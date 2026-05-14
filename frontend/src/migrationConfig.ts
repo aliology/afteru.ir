@@ -45,8 +45,8 @@ export function readMigrationPageConfig(): MigrationPageConfig | null {
   const runtimeConfig = window.AfteruMigrationConfig || {};
   if (!window.AfteruMigrationConfig) {
     const currentPath = window.location.pathname.replace(/\/+$/u, "") || "/";
-    const isRecentPreviewPath = currentPath === "/react-recent-preview";
-    const isChatPreviewPath = currentPath === "/react-chat-preview";
+    const isRecentPreviewPath = currentPath === "/react-recent-preview" || currentPath === "/home" || currentPath === "/home.php";
+    const isChatPreviewPath = currentPath === "/react-chat-preview" || currentPath === "/chat" || currentPath === "/chat.php";
     if (!isRecentPreviewPath && !isChatPreviewPath) {
       return null;
     }
@@ -58,8 +58,8 @@ export function readMigrationPageConfig(): MigrationPageConfig | null {
       pageTitle: "Afteru",
       pageKind: isChatPreviewPath ? "chatPreview" : "recentThreads",
       bootstrapApiUrl: "api",
-      reactChatPreviewUrl: "/react-chat-preview",
-      reactRecentPreviewUrl: "/react-recent-preview",
+      reactChatPreviewUrl: "/chat",
+      reactRecentPreviewUrl: "/home",
       legacyChatUrl: "",
       legacyHomeUrl: "",
       pollIntervalMs: 12000,
@@ -75,8 +75,8 @@ export function readMigrationPageConfig(): MigrationPageConfig | null {
     pageTitle: normalizeString(runtimeConfig.pageTitle) || "Afteru",
     pageKind: runtimeConfig.pageKind === "chatPreview" ? "chatPreview" : "recentThreads",
     bootstrapApiUrl: normalizeString(runtimeConfig.bootstrapApiUrl) || "api",
-    reactChatPreviewUrl: normalizeString(runtimeConfig.reactChatPreviewUrl) || "react-chat-preview",
-    reactRecentPreviewUrl: normalizeString(runtimeConfig.reactRecentPreviewUrl) || "react-recent-preview",
+    reactChatPreviewUrl: normalizeString(runtimeConfig.reactChatPreviewUrl) || "/chat",
+    reactRecentPreviewUrl: normalizeString(runtimeConfig.reactRecentPreviewUrl) || "/home",
     legacyChatUrl: normalizeString(runtimeConfig.legacyChatUrl),
     legacyHomeUrl: normalizeString(runtimeConfig.legacyHomeUrl),
     pollIntervalMs: Math.max(3000, normalizeNumber(runtimeConfig.pollIntervalMs, 12000)),

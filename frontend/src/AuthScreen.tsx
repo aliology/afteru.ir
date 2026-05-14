@@ -73,7 +73,7 @@ export function AuthScreen() {
         }),
         method: "POST"
       });
-      window.location.assign(payload.redirectUrl || "/react-recent-preview");
+      window.location.assign(payload.redirectUrl || "/home");
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "ورود یا ثبت‌نام انجام نشد.");
     } finally {

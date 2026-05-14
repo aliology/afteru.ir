@@ -16,6 +16,7 @@ export const migrationApiRoutes = {
   settingsSwitchAccount: "/api/migration/settings/switch-account",
   settingsStorageMode: "/api/migration/settings/storage-mode",
   settingsCleanupOldMessages: "/api/migration/settings/cleanup-old-messages",
+  settingsAdminDeleteUser: "/api/migration/settings/admin-delete-user",
   settingsUserDirectory: "/api/migration/settings/user-directory",
   settingsVideoUploadAllowlist: "/api/migration/settings/video-upload-allowlist",
   settingsVideoUploadAllowlistAction: "/api/migration/settings/video-upload-allowlist/action",
@@ -285,6 +286,16 @@ export interface MigrationSettingsUserDirectoryItem {
 export interface MigrationSettingsUserDirectoryResponse extends MigrationOkResponse {
   users: MigrationSettingsUserDirectoryItem[];
   pagination: MigrationSettingsPagination;
+}
+
+export interface MigrationSettingsAdminDeleteUserBody {
+  csrf_token: string;
+  target_email: string;
+}
+
+export interface MigrationSettingsAdminDeleteUserResponse extends MigrationOkResponse {
+  completed: boolean;
+  remaining: number;
 }
 
 export interface MigrationSettingsGlobalVideoUploadsBody {

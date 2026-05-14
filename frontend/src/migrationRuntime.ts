@@ -205,16 +205,37 @@ export function selectSupportedVoiceMimeType() {
 
 export function createVoiceMediaRecorder(stream: MediaStream, audioBitsPerSecond: number) {
   const mimeType = selectSupportedVoiceMimeType();
-  const options: MediaRecorderOptions = {};
+  const optionCandidates: MediaRecorderOptions[] = [];
 
+  const preferredOptions: MediaRecorderOptions = {};
   if (audioBitsPerSecond > 0) {
-    options.audioBitsPerSecond = audioBitsPerSecond;
+    preferredOptions.audioBitsPerSecond = audioBitsPerSecond;
   }
   if (mimeType) {
-    options.mimeType = mimeType;
+    preferredOptions.mimeType = mimeType;
   }
 
-  return new MediaRecorder(stream, options);
+  optionCandidates.push(preferredOptions);
+  if (audioBitsPerSecond > 0) {
+    optionCandidates.push({ audioBitsPerSecond });
+  }
+  optionCandidates.push({});
+
+  let lastError: unknown = null;
+  for (const options of optionCandidates) {
+    try {
+      return new MediaRecorder(stream, options);
+    } catch (error) {
+      lastError = error;
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new Error("شروع ضبط پیام صوتی انجام نشد.");
+}
+
+export function recorderMimeNeedsSingleBlob(mimeType: string) {
+  const normalizedMimeType = mimeType.toLowerCase();
+  return normalizedMimeType.includes("mp4") || normalizedMimeType.includes("m4a") || normalizedMimeType.includes("aac");
 }
 
 export function voiceFileExtension(mimeType: string) {

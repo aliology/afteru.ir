@@ -3,7 +3,9 @@ import { stat } from "node:fs/promises";
 import { dirname, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import { registerMigrationRoutes } from "./migration/registerMigrationRoutes";
+import { buildProductionReadinessReport } from "./productionReadiness";
 
 const moduleDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(moduleDir, "../..");
@@ -23,6 +25,9 @@ function staticMimeType(path: string) {
   if (extension === ".json") {
     return "application/json; charset=utf-8";
   }
+  if (extension === ".webmanifest") {
+    return "application/manifest+json; charset=utf-8";
+  }
   if (extension === ".png") {
     return "image/png";
   }
@@ -35,18 +40,41 @@ function staticMimeType(path: string) {
   if (extension === ".ico") {
     return "image/x-icon";
   }
+  if (extension === ".apk") {
+    return "application/vnd.android.package-archive";
+  }
+  if (extension === ".woff2") {
+    return "font/woff2";
+  }
+  if (extension === ".woff") {
+    return "font/woff";
+  }
+  if (extension === ".ttf") {
+    return "font/ttf";
+  }
   return "application/octet-stream";
 }
 
-async function sendStaticFile(reply: { header: (name: string, value: string) => unknown; send: (payload: unknown) => unknown }, path: string) {
+async function sendStaticFile(
+  reply: { header: (name: string, value: string) => unknown; send: (payload: unknown) => unknown },
+  path: string,
+  options: { cacheControl?: string } = {}
+) {
   const fileStat = await stat(path);
   if (!fileStat.isFile()) {
     throw new Error("STATIC");
   }
   reply.header("content-type", staticMimeType(path));
   reply.header("content-length", String(fileStat.size));
-  reply.header("cache-control", path.endsWith("index.html") ? "no-store" : "public, max-age=31536000, immutable");
+  reply.header("cache-control", options.cacheControl || (path.endsWith("index.html") ? "no-store" : "public, max-age=31536000, immutable"));
   return reply.send(createReadStream(path));
+}
+
+function redirectPreservingQuery(request: FastifyRequest, reply: FastifyReply, targetPath: string) {
+  const rawUrl = request.raw.url || "";
+  const queryIndex = rawUrl.indexOf("?");
+  const query = queryIndex >= 0 ? rawUrl.slice(queryIndex) : "";
+  return reply.redirect(`${targetPath}${query}`, 302);
 }
 
 export function createApp() {
@@ -63,11 +91,22 @@ export function createApp() {
   });
 
   app.get("/health", async () => {
+    const readiness = await buildProductionReadinessReport();
     return {
-      ok: true,
+      ok: readiness.ok,
       service: "afteru-backend",
-      phase: "parallel-scaffold"
+      phase: "production-react-cutover",
+      readiness
     };
+  });
+
+  app.get("/ready", async (_request, reply) => {
+    const readiness = await buildProductionReadinessReport();
+    if (!readiness.ok) {
+      reply.code(503);
+    }
+
+    return readiness;
   });
 
   app.register(registerMigrationRoutes);
@@ -76,20 +115,86 @@ export function createApp() {
     return sendStaticFile(reply, resolve(frontendDistRoot, "index.html"));
   });
 
+  app.get("/index.php", async (request, reply) => {
+    return redirectPreservingQuery(request, reply, "/");
+  });
+
   app.get("/react-recent-preview", async (_request, reply) => {
     return sendStaticFile(reply, resolve(frontendDistRoot, "index.html"));
+  });
+
+  app.get("/home", async (_request, reply) => {
+    return sendStaticFile(reply, resolve(frontendDistRoot, "index.html"));
+  });
+
+  app.get("/home.php", async (request, reply) => {
+    return redirectPreservingQuery(request, reply, "/home");
   });
 
   app.get("/react-chat-preview", async (_request, reply) => {
     return sendStaticFile(reply, resolve(frontendDistRoot, "index.html"));
   });
 
+  app.get("/chat", async (_request, reply) => {
+    return sendStaticFile(reply, resolve(frontendDistRoot, "index.html"));
+  });
+
+  app.get("/chat.php", async (request, reply) => {
+    return redirectPreservingQuery(request, reply, "/chat");
+  });
+
   app.get("/settings", async (_request, reply) => {
     return sendStaticFile(reply, resolve(frontendDistRoot, "index.html"));
   });
 
+  app.get("/settings.php", async (request, reply) => {
+    return redirectPreservingQuery(request, reply, "/settings");
+  });
+
   app.get("/icon.png", async (_request, reply) => {
     return sendStaticFile(reply, resolve(repoRoot, "icon.png"));
+  });
+
+  app.get("/icon-192.png", async (_request, reply) => {
+    return sendStaticFile(reply, resolve(repoRoot, "icon-192.png"));
+  });
+
+  app.get("/icon-512.png", async (_request, reply) => {
+    return sendStaticFile(reply, resolve(repoRoot, "icon-512.png"));
+  });
+
+  app.get("/apple-touch-icon.png", async (_request, reply) => {
+    return sendStaticFile(reply, resolve(repoRoot, "apple-touch-icon.png"));
+  });
+
+  app.get("/manifest.webmanifest", async (_request, reply) => {
+    return sendStaticFile(reply, resolve(repoRoot, "manifest.webmanifest"), {
+      cacheControl: "no-cache"
+    });
+  });
+
+  app.get("/sw.js", async (_request, reply) => {
+    return sendStaticFile(reply, resolve(repoRoot, "sw.js"), {
+      cacheControl: "no-store"
+    });
+  });
+
+  app.get("/app.apk", async (_request, reply) => {
+    reply.header("content-disposition", "attachment; filename=\"afteru.apk\"");
+    return sendStaticFile(reply, resolve(repoRoot, "app.apk"), {
+      cacheControl: "no-cache"
+    });
+  });
+
+  app.get("/font_file.php", async (request, reply) => {
+    const fontName = String((request.query as { name?: string }).name || "");
+    const allowedFonts = new Set(["Parastoo.woff2", "Parastoo.woff", "Parastoo.ttf"]);
+    if (!allowedFonts.has(fontName)) {
+      reply.code(404);
+      return "NOT_FOUND";
+    }
+
+    return sendStaticFile(reply, resolve(repoRoot, "assets/font", fontName));
   });
 
   app.get("/legacy-assets/crypto.js", async (_request, reply) => {

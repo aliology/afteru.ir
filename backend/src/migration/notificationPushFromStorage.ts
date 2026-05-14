@@ -215,7 +215,7 @@ export async function queueDirectMessageNotificationFromStorage(
   return enqueuePushEventForUser(recipient, notificationEvent(
     `پیام جدید از ${emailLocalPart(sender)}`,
     previewText.trim() || "پیام جدید",
-    `react-chat-preview?cid=${encodeURIComponent(cid)}&backend=api`,
+    `chat?cid=${encodeURIComponent(cid)}`,
     `direct:${sender}`,
     "message" as MigrationNotificationPushEvent["type"]
   ));
@@ -236,7 +236,7 @@ export async function queueGroupMessageNotificationsFromStorage(
 
   const title = `پیام جدید در ${groupName.trim() || "گروه"}`;
   const body = `${emailLocalPart(sender)}: ${previewText.trim() || "پیام جدید"}`;
-  const url = `react-chat-preview?gid=${encodeURIComponent(groupId)}&backend=api`;
+  const url = `chat?gid=${encodeURIComponent(groupId)}`;
   const tag = `group:${groupId}`;
   const results = await Promise.all(recipients.map((recipient) => enqueuePushEventForUser(
     recipient,
@@ -263,7 +263,7 @@ export async function queueCallNotificationFromStorage(
   return enqueuePushEventForUser(recipient, notificationEvent(
     isVideo ? "تماس تصویری ورودی" : "تماس صوتی ورودی",
     `${emailLocalPart(caller)} در حال تماس با شماست.`,
-    `react-chat-preview?cid=${encodeURIComponent(cid)}&answer_call=${encodeURIComponent(normalizedSessionId)}&backend=api`,
+    `chat?cid=${encodeURIComponent(cid)}&answer_call=${encodeURIComponent(normalizedSessionId)}`,
     `call:${normalizedSessionId}`,
     "call" as MigrationNotificationPushEvent["type"]
   ));

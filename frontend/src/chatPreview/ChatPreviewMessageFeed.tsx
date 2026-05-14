@@ -66,7 +66,7 @@ export function ChatPreviewMessageFeed({
       {!isLoading && !errorMessage && messages.length === 0 ? (
         <div className="migrationChatEmptyCard">
           <h2 className="migrationStateTitle">هنوز پیامی وجود ندارد</h2>
-          <p className="migrationStateCopy">به محض اینکه مسیر زنده گفتگو پیام برگرداند، پیام‌ها اینجا نمایش داده می‌شوند.</p>
+          <p className="migrationStateCopy">پیام‌های این گفتگو پس از ارسال اینجا نمایش داده می‌شوند.</p>
         </div>
       ) : null}
       {!errorMessage ? messages.map((message) => (

@@ -49,11 +49,8 @@ function buildCid(userOne: string, userTwo: string) {
 }
 
 function buildPreviewChatUrl(params: Record<string, string>) {
-  const searchParams = new URLSearchParams({
-    ...params,
-    backend: "api"
-  });
-  return `react-chat-preview?${searchParams.toString()}`;
+  const searchParams = new URLSearchParams(params);
+  return `chat?${searchParams.toString()}`;
 }
 
 function parseCookieValue(cookieHeader: string | undefined, name: string) {
@@ -200,6 +197,6 @@ export async function logoutRecentHomeFromStorage(
 
   return {
     ok: true,
-    redirectUrl: "index"
+    redirectUrl: "/"
   };
 }

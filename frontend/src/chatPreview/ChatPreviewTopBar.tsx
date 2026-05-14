@@ -36,7 +36,7 @@ export function ChatPreviewTopBar({
 
   return (
     <div className="top-bar chat-top-bar">
-      <a href={config.reactRecentPreviewUrl || "home"} className="chat-top-link">
+      <a href={config.reactRecentPreviewUrl || "/home"} className="chat-top-link">
         &#8592; بازگشت به لیست گفتگوها
       </a>
       {config.threadType === "direct" ? (
@@ -99,7 +99,7 @@ export function ChatPreviewTopBar({
             </button>
             {config.legacyChatUrl ? (
               <button type="button" className="chat-header-menu-item" onClick={onOpenLegacyChat}>
-                باز کردن نسخه فعلی
+                باز کردن نسخه قدیمی
               </button>
             ) : null}
           </div>

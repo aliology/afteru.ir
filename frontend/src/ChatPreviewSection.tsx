@@ -19,9 +19,6 @@ export function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig 
     isCallActionBusy,
     thread
   } = useChatPreviewScreen(config);
-  const backendNotice = config.backendKind === "api"
-    ? "این نسخه آزمایشی ری‌اکت اکنون پیام‌ها، فایل‌ها، پاسخ، واکنش، ویرایش، حذف، وضعیت خوانده‌شدن، خواندن رسانه و تماس‌های رله صوتی/تصویری را از مسیر Node بررسی می‌کند."
-    : "این نسخه آزمایشی ری‌اکت فعلاً برای پیام‌ها، فایل‌ها، پاسخ، واکنش، ویرایش، حذف، وضعیت خوانده‌شدن و کنترل تماس‌ها از همان مسیر زنده PHP استفاده می‌کند.";
 
   return (
     <main className="chat-container migrationChatPreviewRoot">
@@ -58,7 +55,6 @@ export function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig 
         isOpen={isGroupInfoOpen}
         onClose={() => setIsGroupInfoOpen(false)}
       />
-      <div className="chat-page-toast">{backendNotice}</div>
       <SiteNotice notice={config.siteNotice} />
       {config.threadType === "direct" ? (
         <ChatPreviewCallBanner
