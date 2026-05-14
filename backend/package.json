@@ -4,9 +4,12 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node scripts/fix-esm-imports.mjs",
+    "audit:storage": "node dist/storageAudit.js",
     "dev": "node --import tsx src/server.ts",
     "dev:watch": "node --watch --import tsx src/server.ts",
+    "preflight": "node dist/preflight.js",
+    "start": "node dist/server.js",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

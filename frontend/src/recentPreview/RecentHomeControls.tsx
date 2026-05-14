@@ -1,4 +1,8 @@
 import type { MigrationRuntimeConfig } from "../migrationTypes";
+import {
+  HelpGuide,
+  openHelpGuide
+} from "../preview/HelpGuide";
 import { SiteNotice } from "../preview/SiteNotice";
 import type { RecentHomeController } from "./recentHomeTypes";
 
@@ -17,6 +21,13 @@ export function RecentHomeControls({
         <div className="home-top-bar-meta">
           <span id="crypto-status" className="home-top-bar-status">رمزنگاری گفتگوها آماده است.</span>
           <div className="top-bar-group home-top-bar-actions">
+            <button
+              type="button"
+              className="top-link top-link-button"
+              onClick={() => openHelpGuide("app-guide-home")}
+            >
+              راهنما
+            </button>
             {config.settingsUrl ? <a href={config.settingsUrl} className="top-link">تنظیمات</a> : null}
             {config.legacyHomeUrl ? <a href={config.legacyHomeUrl} className="top-link">نسخه قدیمی</a> : null}
             <button
@@ -44,9 +55,8 @@ export function RecentHomeControls({
             </span>
           )}
         </div>
+        <SiteNotice notice={config.siteNotice} />
       </div>
-
-      <SiteNotice notice={config.siteNotice} />
 
       {config.showAppDownload && config.appDownloadUrl ? (
         <a href={config.appDownloadUrl} className="app-download-button home-download-button" download>
@@ -69,6 +79,8 @@ export function RecentHomeControls({
 
       {controller.searchError ? <div className="error home-search-error">{controller.searchError}</div> : null}
       {controller.logoutError ? <div className="error home-search-error">{controller.logoutError}</div> : null}
+
+      <HelpGuide context="home" id="app-guide-home" />
 
       <details
         className="group-create-panel"

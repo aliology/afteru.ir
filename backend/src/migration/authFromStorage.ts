@@ -6,6 +6,7 @@ import type {
   MigrationAuthSessionResponse,
   MigrationAuthSubmitResponse
 } from "@afteru/shared";
+import { shouldUseSecureCookies } from "../runtimeConfig";
 import { resolveAuthenticatedUserEmail, resolvePhpSessionValues } from "./phpSession";
 import { resolveStoragePath } from "./storagePaths";
 
@@ -82,10 +83,6 @@ function clearSessionCookie(secure: boolean) {
     "SameSite=Lax",
     ...(secure ? ["Secure"] : [])
   ].join("; ");
-}
-
-function requestIsSecure(headers: Record<string, unknown>) {
-  return String(headers["x-forwarded-proto"] || "").split(",")[0]?.trim().toLowerCase() === "https";
 }
 
 function passwordValidationError(password: string) {
@@ -174,7 +171,7 @@ async function establishSession(email: string, headers: Record<string, unknown>,
   );
 
   return {
-    cookie: sessionCookie(sessionId, stayLoggedIn ? REMEMBER_LOGIN_LIFETIME_SECONDS : SESSION_LIFETIME_SECONDS, requestIsSecure(headers)),
+    cookie: sessionCookie(sessionId, stayLoggedIn ? REMEMBER_LOGIN_LIFETIME_SECONDS : SESSION_LIFETIME_SECONDS, shouldUseSecureCookies(headers)),
     csrfToken
   };
 }
@@ -307,7 +304,7 @@ export async function destroyAuthSessionFromStorage(cookieHeader: string | undef
   }
 
   return {
-    cookie: clearSessionCookie(requestIsSecure(headers)),
+    cookie: clearSessionCookie(shouldUseSecureCookies(headers)),
     ok: true,
     redirectUrl: "/"
   };

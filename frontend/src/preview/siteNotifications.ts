@@ -136,8 +136,30 @@ async function ensureServiceWorkerRegistration() {
   }
 
   if (!serviceWorkerRegistrationPromise) {
-    serviceWorkerRegistrationPromise = navigator.serviceWorker.register("/sw.js")
-      .then(() => navigator.serviceWorker.ready)
+    serviceWorkerRegistrationPromise = navigator.serviceWorker.register("/sw.js", {
+      updateViaCache: "none"
+    })
+      .then(async (registration) => {
+        if (registration.waiting) {
+          registration.waiting.postMessage({ type: "afteru-skip-waiting" });
+        }
+
+        registration.addEventListener("updatefound", () => {
+          const installingWorker = registration.installing;
+          if (!installingWorker) {
+            return;
+          }
+
+          installingWorker.addEventListener("statechange", () => {
+            if (installingWorker.state === "installed" && navigator.serviceWorker.controller) {
+              installingWorker.postMessage({ type: "afteru-skip-waiting" });
+            }
+          });
+        });
+
+        registration.update().catch(() => undefined);
+        return navigator.serviceWorker.ready;
+      })
       .catch(() => null);
   }
 

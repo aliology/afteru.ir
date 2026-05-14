@@ -1,5 +1,6 @@
 import type { MigrationCurrentCall } from "@afteru/shared";
 import type { MigrationRuntimeConfig } from "../migrationTypes";
+import { SiteNotice } from "../preview/SiteNotice";
 
 export function ChatPreviewTopBar({
   config,
@@ -137,6 +138,7 @@ export function ChatPreviewTopBar({
       <span className="chat-top-status" id="crypto-status">
         {topBarStatus}
       </span>
+      <SiteNotice notice={config.siteNotice} />
     </div>
   );
 }

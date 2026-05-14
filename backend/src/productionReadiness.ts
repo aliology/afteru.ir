@@ -4,6 +4,8 @@ import { access, mkdir, stat, writeFile, rm } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveStoragePath, resolveStorageRoot } from "./migration/storagePaths";
+import { runtimeConfig } from "./runtimeConfig";
+import { buildStorageIntegrityReport } from "./storageIntegrity";
 
 export interface ProductionReadinessCheck {
   detail?: string;
@@ -94,6 +96,7 @@ async function encryptionKeyConfigured() {
 }
 
 export async function buildProductionReadinessReport() {
+  const config = runtimeConfig();
   const storageRoot = resolveStorageRoot();
   const requiredStaticFiles = [
     resolve(frontendDistRoot, "index.html"),
@@ -116,12 +119,13 @@ export async function buildProductionReadinessReport() {
     resolveStoragePath("push-queue")
   ];
 
-  const [staticResults, storageDirectoryResults, writableResults, hasEncryptionKey, hasFfmpeg] = await Promise.all([
+  const [staticResults, storageDirectoryResults, writableResults, hasEncryptionKey, hasFfmpeg, storageIntegrity] = await Promise.all([
     Promise.all(requiredStaticFiles.map(async (path) => check(`static:${path.replace(`${repoRoot}/`, "")}`, await pathIsFile(path), "error", path))),
     Promise.all(requiredStorageDirectories.map(async (path) => check(`storage:${path.replace(`${storageRoot}/`, "")}`, await pathIsDirectory(path), "error", path))),
     Promise.all(writableStorageDirectories.map(async (path) => check(`writable:${path.replace(`${storageRoot}/`, "")}`, await pathIsWritableDirectory(path), "error", path))),
     encryptionKeyConfigured(),
-    commandRuns(ffmpegBinary(), ["-version"])
+    commandRuns(ffmpegBinary(), ["-version"]),
+    buildStorageIntegrityReport()
   ]);
 
   const checks: ProductionReadinessCheck[] = [
@@ -132,6 +136,10 @@ export async function buildProductionReadinessReport() {
     check("usersFileReadable", await pathIsFile(resolveStoragePath("users.json")), "error", resolveStoragePath("users.json")),
     check("groupsFileReadable", await pathIsFile(resolveStoragePath("groups.json")), "warning", resolveStoragePath("groups.json")),
     check("serverEncryptionKeyAvailable", hasEncryptionKey, "error", "CHAT_ENCRYPTION_KEY, CHAT_ENCRYPTION_KEY_FILE, or storage/server_fallback.key"),
+    check("storageIntegrityHasNoBlockingErrors", storageIntegrity.errorCount === 0, "error", `${storageIntegrity.errorCount} errors, ${storageIntegrity.warningCount} warnings`),
+    check("bodyLimitAllowsVoiceAndMediaUploads", config.bodyLimitBytes >= 32 * 1024 * 1024, "error", `${config.bodyLimitBytes} bytes`),
+    check("publicOriginConfigured", config.publicOrigin !== "", "warning", "AFTERU_PUBLIC_ORIGIN"),
+    check("proxyTrustConfiguredForHttpsCookies", config.trustProxy || config.secureCookieMode === "always", "warning", "AFTERU_TRUST_PROXY=1 or AFTERU_SECURE_COOKIES=always behind HTTPS"),
     check("ffmpegAvailableForVoiceStreaming", hasFfmpeg, "warning", ffmpegBinary())
   ];
 
@@ -143,8 +151,16 @@ export async function buildProductionReadinessReport() {
     config: {
       ffmpegBinary: ffmpegBinary(),
       frontendDistRoot,
+      publicOrigin: config.publicOrigin,
+      secureCookieMode: config.secureCookieMode,
       storageRoot,
-      storageRootSource: String(process.env.CHAT_STORAGE_DIR || "").trim() !== "" ? "CHAT_STORAGE_DIR" : "default"
+      storageRootSource: String(process.env.CHAT_STORAGE_DIR || "").trim() !== "" ? "CHAT_STORAGE_DIR" : "default",
+      storageIntegrity: {
+        errorCount: storageIntegrity.errorCount,
+        warningCount: storageIntegrity.warningCount,
+        summary: storageIntegrity.summary
+      },
+      trustProxy: config.trustProxy
     }
   };
 }

@@ -10,6 +10,7 @@ import type {
   MigrationSettingsAdminDeleteUserBody,
   MigrationSettingsAdminDeleteUserResponse,
   MigrationSettingsDeleteAccountBody,
+  MigrationSettingsDeleteAccountResponse,
   MigrationSettingsGlobalVideoUploadsBody,
   MigrationSettingsPasswordBody,
   MigrationSettingsProfileBody,
@@ -452,7 +453,7 @@ async function finishChatCleanupState(state: ChatCleanupState, completedAt: numb
   };
 }
 
-async function cleanupExpiredChatMessages(force: boolean) {
+export async function cleanupExpiredChatMessages(force: boolean) {
   const now = Math.floor(Date.now() / 1000);
   const cutoff = Math.max(0, now - CHAT_RETENTION_SECONDS);
   const statePath = resolveStoragePath(".chat-retention-cleanup-state.json");
@@ -677,14 +678,6 @@ async function deleteDirectChatForPair(email: string, otherEmail: string) {
   await rm(resolveStoragePath("calls", `${conversationStorageKey(email, otherEmail)}.json`), { force: true }).catch(() => undefined);
 }
 
-async function deleteDirectChatsForUser(email: string, users: StoredUser[]) {
-  const otherEmails = users
-    .map((user) => normalizeEmail(user.email))
-    .filter((otherEmail) => otherEmail !== "" && otherEmail !== email);
-
-  await Promise.all(otherEmails.map((otherEmail) => deleteDirectChatForPair(email, otherEmail)));
-}
-
 async function deleteOrRewriteGroupsForUser(email: string) {
   const groups = await readGroups();
   const nextGroups: StoredGroup[] = [];
@@ -748,15 +741,30 @@ function adminDeleteStatePath(email: string) {
   return resolveStoragePath(".admin-account-delete", `${createHash("md5").update(email).digest("hex")}.json`);
 }
 
-function adminDeleteRemainingCount(state: AdminAccountDeleteState) {
+function adminDeleteRemainingBreakdown(state: AdminAccountDeleteState) {
   const directEmails = Array.isArray(state.direct_chat_emails) ? state.direct_chat_emails : [];
   const directRemaining = Math.max(0, directEmails.length - Math.max(0, Number(state.next_direct_index || 0)));
-  return directRemaining
-    + (state.groups_done ? 0 : 1)
-    + (state.side_files_done ? 0 : 1)
-    + (state.profile_done ? 0 : 1)
-    + (state.sessions_done ? 0 : 1)
-    + (state.users_done ? 0 : 1);
+  return {
+    directChats: directRemaining,
+    groups: state.groups_done ? 0 : 1,
+    profile: state.profile_done ? 0 : 1,
+    sessions: state.sessions_done ? 0 : 1,
+    sideFiles: state.side_files_done ? 0 : 1,
+    userRecord: state.users_done ? 0 : 1
+  };
+}
+
+function accountDeleteProgressResponse(state: AdminAccountDeleteState, completed: boolean) {
+  const remainingBreakdown = completed
+    ? { directChats: 0, groups: 0, profile: 0, sessions: 0, sideFiles: 0, userRecord: 0 }
+    : adminDeleteRemainingBreakdown(state);
+  const remaining = Object.values(remainingBreakdown).reduce((total, value) => total + Math.max(0, Number(value || 0)), 0);
+  return {
+    completed,
+    ok: true as const,
+    remaining,
+    remainingBreakdown
+  };
 }
 
 async function deleteSessionsForUser(email: string) {
@@ -794,6 +802,65 @@ async function readOrInitializeAdminDeleteState(targetEmail: string, users: Stor
   };
   await writeJsonFile(statePath, state);
   return state;
+}
+
+async function processAccountDeleteBatch(targetEmail: string, targetUser: StoredUser, users: StoredUser[]) {
+  const statePath = adminDeleteStatePath(targetEmail);
+  const state = await readOrInitializeAdminDeleteState(targetEmail, users);
+  const directEmails = Array.isArray(state.direct_chat_emails) ? state.direct_chat_emails : [];
+  const startedAt = Date.now();
+  let processedDirectChats = 0;
+
+  while (Math.max(0, Number(state.next_direct_index || 0)) < directEmails.length) {
+    if (processedDirectChats >= ADMIN_DELETE_DIRECT_CHAT_BATCH_SIZE || Date.now() - startedAt >= ADMIN_DELETE_TIME_BUDGET_MS) {
+      break;
+    }
+    const otherEmail = normalizeEmail(directEmails[Math.max(0, Number(state.next_direct_index || 0))]);
+    if (otherEmail !== "") {
+      await deleteDirectChatForPair(targetEmail, otherEmail);
+    }
+    state.next_direct_index = Math.max(0, Number(state.next_direct_index || 0)) + 1;
+    processedDirectChats += 1;
+    state.updated_at = Math.floor(Date.now() / 1000);
+  }
+
+  if (Math.max(0, Number(state.next_direct_index || 0)) < directEmails.length) {
+    await writeJsonFile(statePath, state);
+    return accountDeleteProgressResponse(state, false);
+  }
+
+  if (!state.groups_done) {
+    if (Date.now() - startedAt >= ADMIN_DELETE_TIME_BUDGET_MS) {
+      await writeJsonFile(statePath, state);
+      return accountDeleteProgressResponse(state, false);
+    }
+    await deleteOrRewriteGroupsForUser(targetEmail);
+    state.groups_done = true;
+    state.updated_at = Math.floor(Date.now() / 1000);
+  }
+
+  if (!state.side_files_done) {
+    await deleteAccountSideFiles(targetEmail);
+    state.side_files_done = true;
+  }
+
+  if (!state.profile_done) {
+    await deleteProfileImage(targetUser);
+    state.profile_done = true;
+  }
+
+  if (!state.sessions_done) {
+    await deleteSessionsForUser(targetEmail);
+    state.sessions_done = true;
+  }
+
+  if (!state.users_done) {
+    await writeUsers(users.filter((entry) => normalizeEmail(entry.email) !== targetEmail));
+    state.users_done = true;
+  }
+
+  await rm(statePath, { force: true }).catch(() => undefined);
+  return accountDeleteProgressResponse(state, true);
 }
 
 async function storeProfileImage(file: ParsedMultipartFile | undefined): Promise<StoredProfileImage | null> {
@@ -1176,7 +1243,7 @@ export async function updateSettingsPasswordFromStorage(
 export async function deleteSettingsAccountFromStorage(
   cookieHeader: string | undefined,
   body: MigrationSettingsDeleteAccountBody
-) {
+): Promise<MigrationSettingsDeleteAccountResponse> {
   const myEmail = await requireSettingsUser(cookieHeader, body.csrf_token);
   if (String(body.confirm || "") !== "yes") {
     throw new Error("برای حذف حساب باید تأیید نهایی انجام شود.");
@@ -1196,16 +1263,9 @@ export async function deleteSettingsAccountFromStorage(
     throw new Error("رمز عبور واردشده اشتباه است.");
   }
 
-  await deleteDirectChatsForUser(myEmail, users);
-  await deleteOrRewriteGroupsForUser(myEmail);
-  await deleteAccountSideFiles(myEmail);
-  await deleteProfileImage(user);
-  await writeUsers(users.filter((entry) => normalizeEmail(entry.email) !== myEmail));
-
-  await deleteSessionsForUser(myEmail);
-
+  const result = await processAccountDeleteBatch(myEmail, user, users);
   return {
-    ok: true,
+    ...result,
     redirectUrl: "/"
   };
 }
@@ -1229,73 +1289,5 @@ export async function adminDeleteSettingsUserFromStorage(
     throw new Error("کاربر انتخاب‌شده پیدا نشد.");
   }
 
-  const statePath = adminDeleteStatePath(targetEmail);
-  const state = await readOrInitializeAdminDeleteState(targetEmail, users);
-  const directEmails = Array.isArray(state.direct_chat_emails) ? state.direct_chat_emails : [];
-  const startedAt = Date.now();
-  let processedDirectChats = 0;
-
-  while (Math.max(0, Number(state.next_direct_index || 0)) < directEmails.length) {
-    if (processedDirectChats >= ADMIN_DELETE_DIRECT_CHAT_BATCH_SIZE || Date.now() - startedAt >= ADMIN_DELETE_TIME_BUDGET_MS) {
-      break;
-    }
-    const otherEmail = normalizeEmail(directEmails[Math.max(0, Number(state.next_direct_index || 0))]);
-    if (otherEmail !== "") {
-      await deleteDirectChatForPair(targetEmail, otherEmail);
-    }
-    state.next_direct_index = Math.max(0, Number(state.next_direct_index || 0)) + 1;
-    processedDirectChats += 1;
-    state.updated_at = Math.floor(Date.now() / 1000);
-  }
-
-  if (Math.max(0, Number(state.next_direct_index || 0)) < directEmails.length) {
-    await writeJsonFile(statePath, state);
-    return {
-      completed: false,
-      ok: true,
-      remaining: adminDeleteRemainingCount(state)
-    };
-  }
-
-  if (!state.groups_done) {
-    if (Date.now() - startedAt >= ADMIN_DELETE_TIME_BUDGET_MS) {
-      await writeJsonFile(statePath, state);
-      return {
-        completed: false,
-        ok: true,
-        remaining: adminDeleteRemainingCount(state)
-      };
-    }
-    await deleteOrRewriteGroupsForUser(targetEmail);
-    state.groups_done = true;
-    state.updated_at = Math.floor(Date.now() / 1000);
-  }
-
-  if (!state.side_files_done) {
-    await deleteAccountSideFiles(targetEmail);
-    state.side_files_done = true;
-  }
-
-  if (!state.profile_done) {
-    await deleteProfileImage(targetUser);
-    state.profile_done = true;
-  }
-
-  if (!state.sessions_done) {
-    await deleteSessionsForUser(targetEmail);
-    state.sessions_done = true;
-  }
-
-  if (!state.users_done) {
-    await writeUsers(users.filter((entry) => normalizeEmail(entry.email) !== targetEmail));
-    state.users_done = true;
-  }
-
-  await rm(statePath, { force: true }).catch(() => undefined);
-
-  return {
-    completed: true,
-    ok: true,
-    remaining: 0
-  };
+  return processAccountDeleteBatch(targetEmail, targetUser, users);
 }

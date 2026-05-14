@@ -115,10 +115,11 @@ export function formatMessageTime(timestamp: number) {
     return "";
   }
 
-  return new Date(timestamp * 1000).toLocaleTimeString([], {
+  return new Intl.DateTimeFormat("fa-IR", {
+    hour12: false,
     hour: "2-digit",
     minute: "2-digit"
-  });
+  }).format(new Date(timestamp * 1000));
 }
 
 export function formatAttachmentSize(sizeBytes: number) {

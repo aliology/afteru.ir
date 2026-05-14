@@ -1,5 +1,9 @@
 import type { ChatMessage } from "@afteru/shared";
 import {
+  useEffect,
+  useState
+} from "react";
+import {
   quickReactionEmojis,
   stickerPack
 } from "../migrationUiHelpers";
@@ -31,13 +35,38 @@ export function MessageActionSheet({
   onReply: (message: ChatMessage) => void;
   onToggleExpanded: () => void;
 }) {
+  const [shouldRender, setShouldRender] = useState(isOpen);
+  const [isClosing, setIsClosing] = useState(false);
   const shownEmojiSet = new Set<string>();
   const reactionDetails = message?.reactions.filter((reaction) => reaction.users.length > 0) || [];
 
+  useEffect(() => {
+    let timeoutId: number | undefined;
+    if (isOpen) {
+      setShouldRender(true);
+      setIsClosing(false);
+    } else if (shouldRender) {
+      setIsClosing(true);
+      timeoutId = window.setTimeout(() => {
+        setShouldRender(false);
+        setIsClosing(false);
+      }, 220);
+    }
+
+    return () => {
+      if (timeoutId !== undefined) {
+        window.clearTimeout(timeoutId);
+      }
+    };
+  }, [isOpen, shouldRender]);
+
+  if (!shouldRender) {
+    return null;
+  }
+
   return (
     <div
-      className={`chat-action-sheet-overlay${isOpen ? " is-open" : ""}`}
-      hidden={!isOpen}
+      className={`chat-action-sheet-overlay${isOpen && !isClosing ? " is-open" : ""}${isClosing ? " is-closing" : ""}`}
       onClick={(event) => {
         if (event.target === event.currentTarget) {
           onClose();

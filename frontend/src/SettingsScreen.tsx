@@ -5,6 +5,7 @@ import type {
   MigrationSettingsAdminDeleteUserResponse,
   MigrationSettingsChatCleanupStatus,
   MigrationSettingsCleanupOldMessagesResponse,
+  MigrationSettingsDeleteAccountResponse,
   MigrationSettingsGlobalVideoUploadsResponse,
   MigrationSettingsProfileResponse,
   MigrationSettingsSwitchAccountResponse,
@@ -77,6 +78,26 @@ function formatUnixDateTime(timestamp: number) {
     dateStyle: "medium",
     timeStyle: "short"
   }).format(new Date(timestamp * 1000));
+}
+
+function formatAccountDeleteRemaining(remainingBreakdown: {
+  directChats: number;
+  groups: number;
+  profile: number;
+  sessions: number;
+  sideFiles: number;
+  userRecord: number;
+}) {
+  const parts = [
+    remainingBreakdown.directChats > 0 ? `${remainingBreakdown.directChats} گفتگوی مستقیم` : "",
+    remainingBreakdown.groups > 0 ? "گروه‌ها" : "",
+    remainingBreakdown.sideFiles > 0 ? "فایل‌های جانبی" : "",
+    remainingBreakdown.profile > 0 ? "عکس پروفایل" : "",
+    remainingBreakdown.sessions > 0 ? "نشست‌ها" : "",
+    remainingBreakdown.userRecord > 0 ? "رکورد کاربر" : ""
+  ].filter(Boolean);
+
+  return parts.length > 0 ? parts.join("، ") : "موردی باقی نمانده است";
 }
 
 async function fetchSettingsJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -222,7 +243,7 @@ export function SettingsScreen() {
           }
         );
         if (!payload.completed) {
-          setNotice(`بخشی از حذف حساب انجام شد. موارد باقی‌مانده: ${payload.remaining}`);
+          setNotice(`بخشی از حذف حساب انجام شد. موارد باقی‌مانده: ${formatAccountDeleteRemaining(payload.remainingBreakdown)}`);
         }
       } while (payload && !payload.completed && payload.remaining > 0);
 
@@ -512,17 +533,24 @@ export function SettingsScreen() {
     setNotice("");
     setError("");
     try {
-      const payload = await fetchSettingsJson<MigrationOkResponse & { redirectUrl?: string }>(
-        settingsRoute(migrationApiRoutes.settingsDeleteAccount),
-        {
-          body: JSON.stringify({
-            confirm: "yes",
-            csrf_token: settings.csrfToken,
-            password: deletePassword
-          }),
-          method: "POST"
+      let payload: MigrationSettingsDeleteAccountResponse | null = null;
+      do {
+        payload = await fetchSettingsJson<MigrationSettingsDeleteAccountResponse>(
+          settingsRoute(migrationApiRoutes.settingsDeleteAccount),
+          {
+            body: JSON.stringify({
+              confirm: "yes",
+              csrf_token: settings.csrfToken,
+              password: deletePassword
+            }),
+            method: "POST"
+          }
+        );
+        if (!payload.completed) {
+          setNotice(`بخشی از حذف حساب انجام شد. موارد باقی‌مانده: ${formatAccountDeleteRemaining(payload.remainingBreakdown)}`);
         }
-      );
+      } while (payload && !payload.completed && payload.remaining > 0);
+
       window.location.assign(payload.redirectUrl || "/");
     } catch (deleteError) {
       setError(deleteError instanceof Error ? deleteError.message : "حذف حساب انجام نشد.");
@@ -720,8 +748,8 @@ export function SettingsScreen() {
       <header className="migrationSettingsTopBar">
         <a href={settings.recentUrl} className="top-link">← بازگشت</a>
         <span>تنظیمات حساب</span>
+        <SiteNotice notice={settings.siteNotice} />
       </header>
-      <SiteNotice notice={settings.siteNotice} />
       <section className="migrationSettingsPanel">
         <div className="migrationSettingsIdentity">
           <span className={`app-avatar app-avatar-large${settings.avatarUrl ? "" : " app-avatar-placeholder"}`} aria-hidden="true">

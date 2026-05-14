@@ -1,96 +1,136 @@
-# Simple PHP Chat
+# Afteru
 
-A lightweight, self-hosted one-on-one chat application written in plain PHP with browser-side message encryption. The server stores ciphertext, encrypted private keys, and public keys, and it can fall back to server-side encrypted storage until a recipient has created their browser key.
+Afteru is a self-hosted chat platform. The production target is now the TypeScript backend with the React frontend; the PHP files remain in the repository as the legacy implementation during migration.
 
-## Features
+## Production Cutover
 
-- One-on-one private messaging between registered users
-- Browser-side encryption for message bodies using Web Crypto
-- Per-user public/private key pairs with password-encrypted private keys
-- Automatic fallback to server-side encrypted storage until the recipient activates browser keys
-- In-app settings page for updating display name and password
-- CSRF protection on all state-changing requests
-- Rate-limited login to prevent brute-force attacks
-- Session-secured with HttpOnly, SameSite=Strict cookies
-- No database required — file-based storage
-- RTL (Persian/Farsi) UI out of the box
+The Node server serves the React app, migration-compatible API routes, PWA files, legacy static assets, and compatibility endpoints for old clients/service workers.
+
+Routes served by the new version:
+
+| Route | Purpose |
+|---|---|
+| `/` | Login/auth app |
+| `/home` | Recent chats |
+| `/chat` | Chat screen |
+| `/settings` | Settings/admin screen |
+| `/api` and `/api.php` | Legacy-compatible API bridge |
+| `/api/migration/*` | New migration API |
+| `/health` | Liveness and readiness details |
+| `/ready` | Production readiness gate; returns `503` when blocking checks fail |
+
+Build and preflight before switching traffic:
+
+```bash
+npm install
+npm run build
+npm run audit:storage
+npm run smoke:production
+npm run preflight
+npm run release:gate
+```
+
+Start the production server:
+
+```bash
+HOST=127.0.0.1 \
+PORT=3000 \
+CHAT_STORAGE_DIR=/absolute/path/to/storage \
+AFTERU_PUBLIC_ORIGIN=https://afteru.ir \
+AFTERU_TRUST_PROXY=1 \
+AFTERU_SECURE_COOKIES=auto \
+npm start
+```
+
+For stricter deployment, make the server refuse to boot unless blocking readiness checks pass:
+
+```bash
+AFTERU_REQUIRE_READY_ON_START=1 \
+HOST=127.0.0.1 \
+PORT=3000 \
+CHAT_STORAGE_DIR=/absolute/path/to/storage \
+AFTERU_PUBLIC_ORIGIN=https://afteru.ir \
+AFTERU_TRUST_PROXY=1 \
+npm start
+```
+
+Deployment templates are included under `deploy/`:
+
+| File | Purpose |
+|---|---|
+| `deploy/CUTOVER.md` | Step-by-step PHP to Node cutover runbook |
+| `deploy/PRODUCTION_ACCEPTANCE.md` | Final automated and manual parity signoff matrix |
+| `deploy/ROLLBACK.md` | Emergency rollback runbook |
+| `deploy/afteru.env.example` | Production environment template for `/etc/afteru/afteru.env` |
+| `deploy/afteru.service` | systemd service template for the Node server |
+| `deploy/nginx-afteru.conf` | Nginx HTTPS reverse-proxy template |
 
 ## Requirements
 
-- PHP 7.4 or higher
-- A modern browser with Web Crypto support
-- Apache web server with `.htaccess` support enabled (`AllowOverride All`)  
-  *(or configure equivalent deny rules in Nginx — see below)*
-
-## Installation
-
-1. **Upload** all files to your web server's document root (or a subdirectory).
-
-2. **Verify permissions** on the `storage/` directory. It must be writable by the web server process:
-   ```
-   chmod 700 storage/
-   ```
-
-3. Open the app in a browser. The first time you enter an email and password, an account is created automatically.
-
-4. On first successful login, the browser generates the user's encryption key pair. The private key is encrypted locally with the account password before it is uploaded to the server.
-
-## Third-party assets
-
-The current UI loads these assets from third-party CDNs at runtime:
-
-- Google Fonts (`Vazirmatn`)
-- jsDelivr (`particles.js`)
-
-If you do not want browsers to contact third-party services, self-host these assets locally before deployment.
+- Node.js 20 or newer
+- npm workspaces
+- Existing `storage/` data from the current platform
+- HTTPS in front of the Node server for production
+- `ffmpeg` recommended for reliable voice streaming/transcoding
 
 ## Storage
 
-All data is stored under `storage/`:
+All runtime data remains under `CHAT_STORAGE_DIR`, or `storage/` in the repository root when the variable is not set.
+
+Important paths:
 
 | Path | Contents |
 |---|---|
-| `storage/users.json` | Registered users, bcrypt-hashed passwords, public keys, and password-encrypted private keys |
-| `storage/messages/` | Message files containing either browser-encrypted envelopes or server-encrypted fallback messages |
-| `storage/recent/` | Recent conversation lists per user |
-| `storage/read/` | Last-read timestamps for unread badges |
-| `storage/ratelimits/` | Login rate-limit counters |
-| `storage/server_fallback.key` | Auto-generated server key for fallback message encryption (ignored by Git) |
+| `users.json` | Users, password hashes, public keys, encrypted private keys |
+| `groups.json` | Group metadata and memberships |
+| `messages/` | Chat thread files |
+| `recent/` | Recent conversation lists |
+| `read/` | Last-read markers |
+| `voices/` | Voice message files and streamable voice assets |
+| `uploads/` | User-uploaded media |
+| `sessions/` | Node session files |
+| `server_fallback.key` | Server fallback encryption key when env key is not configured |
 
-The `storage/.htaccess` file blocks direct HTTP access to this directory on Apache. **Back up and never expose the storage directory publicly.**
+Back up this directory before cutover. Do not expose it directly through the web server.
 
-## Nginx configuration
+## Environment
 
-If you use Nginx, add this block to your server config to deny access to the storage directory (`.htaccess` is Apache-only):
-
-```nginx
-location ^~ /storage/ {
-    deny all;
-    return 403;
-}
-```
-
-## Configuration reference
-
-| Environment variable | Description |
+| Variable | Description |
 |---|---|
-| `CHAT_STORAGE_DIR` | Absolute path to the storage directory (default: `<app-root>/storage`) |
+| `HOST` | Bind host for the Node server. Default: `127.0.0.1` |
+| `PORT` | Bind port for the Node server. Default: `3000` |
+| `AFTERU_PUBLIC_ORIGIN` | Public HTTPS origin, for example `https://afteru.ir` |
+| `AFTERU_TRUST_PROXY` | Set to `1` when Node runs behind Nginx/Apache/Cloudflare and receives forwarded HTTPS headers |
+| `AFTERU_SECURE_COOKIES` | `auto`, `always`, or `never`. Use `auto` behind a trusted HTTPS proxy, `always` for strict production |
+| `AFTERU_BODY_LIMIT_BYTES` | Maximum request body size. Default: 256 MiB, needed for voice/media uploads |
+| `CHAT_STORAGE_DIR` | Absolute path to the storage directory |
+| `CHAT_ENCRYPTION_KEY` | Production server fallback encryption key |
+| `CHAT_ENCRYPTION_KEY_FILE` | File containing the fallback encryption key |
+| `CHAT_FFMPEG_BIN` | ffmpeg binary path. Default: `ffmpeg` |
+| `LEGACY_WEB_BASE_URL` | Optional legacy/PHP base URL for fallback links during migration |
+| `AFTERU_REQUIRE_READY_ON_START` | Set to `1` to fail startup when `/ready` would fail |
+| `AFTERU_MAINTENANCE_DISABLED` | Set to `1` to disable background cleanup loops |
+| `AFTERU_MAINTENANCE_INTERVAL_MS` | Default maintenance loop interval |
+| `AFTERU_UPLOAD_CLEANUP_INTERVAL_SECONDS` | Expired upload cleanup interval |
+| `AFTERU_CHAT_CLEANUP_INTERVAL_SECONDS` | Old chat retention cleanup interval |
+| `AFTERU_CALL_MEDIA_CLEANUP_INTERVAL_SECONDS` | Stale call media cleanup interval |
 
-## Users File Safety
+## Deployment Checklist
 
-The app does not create automatic backups. `users.json` is written through an atomic temp-file-and-rename path, and guarded-file checks can still refuse suspicious writes if backup files already exist from older manual workflows.
+1. Back up the current production storage directory.
+2. Install dependencies with `npm install`.
+3. Build everything with `npm run build`.
+4. Run `CHAT_STORAGE_DIR=/absolute/path/to/storage npm run audit:storage` to scan users, groups, thread files, and media references.
+5. Run `npm run smoke:production` to boot the built server and check production routes.
+6. Run `CHAT_STORAGE_DIR=/absolute/path/to/storage npm run preflight`.
+7. Run `CHAT_STORAGE_DIR=/absolute/path/to/storage npm run release:gate`.
+8. Fix every `BLOCKER` printed by preflight, storage audit, or release gate.
+9. Install and edit `deploy/afteru.env.example`, `deploy/afteru.service`, and `deploy/nginx-afteru.conf` for the server paths/domain.
+10. Start Node with `AFTERU_REQUIRE_READY_ON_START=1`.
+11. Point the reverse proxy to the Node server.
+12. Run `AFTERU_PRODUCTION_URL=https://afteru.ir npm run check:production-url`.
+13. Complete `deploy/PRODUCTION_ACCEPTANCE.md` before disabling PHP.
 
-## Security notes
+## Legacy PHP
 
-- There is no email verification. Anyone who knows a user's email can register before them and claim the account. Only deploy this for a closed group of known users.
-- There is no password recovery. Users must remember their password.
-- Emails are still stored in plaintext in `storage/users.json`.
-- Message bodies are encrypted in the browser whenever the recipient already has a public key.
-- If the recipient has not created a browser key yet, messages are temporarily stored with server-side encryption so users can still chat immediately.
-- User private keys are encrypted locally with the user's password before they are stored on the server.
-- This design protects stored chat files from simple server-side file inspection, but it does **not** protect against a malicious server administrator who can change the JavaScript delivered to users or capture credentials during login.
-- Always run this application over HTTPS. The `Strict-Transport-Security` header is set automatically when HTTPS is detected.
-
-## License
-
-MIT
+The old PHP app is still present for reference and emergency rollback while migration is ongoing. Once the TypeScript/React version is fully accepted in production, keep a storage backup, remove public PHP routing, and let the Node server own the production routes.

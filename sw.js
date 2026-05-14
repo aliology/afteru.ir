@@ -1,13 +1,45 @@
+// Bump version when caching strategy changes so stale entries are evicted.
+const STATIC_CACHE = 'afteru-static-v6';
+const STATIC_CACHE_PREFIX = 'afteru-static-';
+const PRECACHE_URLS = [
+    '/',
+    '/home',
+    '/settings',
+    '/manifest.webmanifest',
+    '/icon.png',
+    '/icon-192.png',
+    '/icon-512.png',
+    '/apple-touch-icon.png',
+    '/legacy-assets/crypto.js',
+];
+
 self.addEventListener('install', function(event) {
-    event.waitUntil(self.skipWaiting());
+    event.waitUntil((async function() {
+        const cache = await caches.open(STATIC_CACHE);
+        await cache.addAll(PRECACHE_URLS.map(function(path) {
+            return new Request(path, {
+                cache: 'reload',
+                credentials: 'same-origin',
+            });
+        }));
+        await self.skipWaiting();
+    })().catch(function() {
+        return self.skipWaiting();
+    }));
 });
 
 self.addEventListener('activate', function(event) {
-    event.waitUntil(self.clients.claim());
+    event.waitUntil((async function() {
+        const keys = await caches.keys();
+        await Promise.all(keys.map(function(key) {
+            if (key.indexOf(STATIC_CACHE_PREFIX) === 0 && key !== STATIC_CACHE) {
+                return caches.delete(key);
+            }
+            return Promise.resolve(false);
+        }));
+        await self.clients.claim();
+    })());
 });
-
-// Bump version when caching strategy changes so stale entries are evicted.
-const STATIC_CACHE = 'afteru-static-v5';
 
 function isCacheableStaticRequest(url) {
     if (url.origin === self.location.origin) {
@@ -52,6 +84,18 @@ self.addEventListener('fetch', function(event) {
     }
 
     const url = new URL(request.url);
+    if (request.mode === 'navigate' && url.origin === self.location.origin) {
+        event.respondWith((async function() {
+            try {
+                return await fetch(request);
+            } catch (error) {
+                const cache = await caches.open(STATIC_CACHE);
+                return await cache.match('/') || Response.error();
+            }
+        })());
+        return;
+    }
+
     if (!isCacheableStaticRequest(url)) {
         return;
     }
@@ -353,7 +397,9 @@ self.addEventListener('push', function(event) {
 self.addEventListener('message', function(event) {
     const d = event && event.data;
     if (!d) return;
-    if (d.type === 'notification-poll-start') {
+    if (d.type === 'afteru-skip-waiting') {
+        event.waitUntil(self.skipWaiting());
+    } else if (d.type === 'notification-poll-start') {
         const pollConfig = d.pollConfig && typeof d.pollConfig === 'object'
             ? d.pollConfig
             : _legacyServiceWorkerPollConfig(d.apiUrl);

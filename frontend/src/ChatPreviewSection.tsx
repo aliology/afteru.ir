@@ -7,7 +7,6 @@ import { ChatPreviewVideoStage } from "./chatPreview/ChatPreviewVideoStage";
 import { GroupInfoPanel } from "./chatPreview/GroupInfoPanel";
 import { MessageActionSheet } from "./chatPreview/MessageActionSheet";
 import { ConfirmDialog } from "./preview/ConfirmDialog";
-import { SiteNotice } from "./preview/SiteNotice";
 import { useChatPreviewScreen } from "./chatPreview/useChatPreviewScreen";
 import type { MigrationRuntimeConfig } from "./migrationTypes";
 
@@ -55,7 +54,6 @@ export function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig 
         isOpen={isGroupInfoOpen}
         onClose={() => setIsGroupInfoOpen(false)}
       />
-      <SiteNotice notice={config.siteNotice} />
       {config.threadType === "direct" ? (
         <ChatPreviewCallBanner
           call={call.currentCall}

@@ -8,9 +8,15 @@
     "shared"
   ],
   "scripts": {
+    "audit:storage": "npm run build --workspace shared && npm run build --workspace backend && npm run audit:storage --workspace backend",
     "build": "npm run build --workspace shared && npm run build --workspace backend && npm run build --workspace frontend",
     "check": "npm run typecheck --workspace shared && npm run typecheck --workspace backend && npm run typecheck --workspace frontend",
+    "check:production-url": "node scripts/check-production-url.mjs",
     "dev:frontend": "npm run dev --workspace frontend",
-    "dev:backend": "npm run dev --workspace backend"
+    "dev:backend": "npm run dev --workspace backend",
+    "preflight": "npm run build && npm run preflight --workspace backend",
+    "release:gate": "node scripts/release-gate.mjs",
+    "smoke:production": "node scripts/production-smoke.mjs",
+    "start": "npm run start --workspace backend"
   }
 }

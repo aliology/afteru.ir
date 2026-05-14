@@ -1,4 +1,5 @@
 import type { MigrationSiteNotice } from "@afteru/shared";
+import { SmoothDetails } from "./SmoothDetails";
 
 function formatNoticeDate(timestamp: number) {
   if (!Number.isFinite(timestamp) || timestamp <= 0) {
@@ -26,8 +27,12 @@ export function SiteNotice({ notice }: { notice: MigrationSiteNotice | null | un
   const latestAppUpdateDate = formatNoticeDate(notice.latestAppUpdateAt);
 
   return (
-    <details className="site-notice migrationSiteNotice">
-      <summary className="site-notice-summary">
+    <SmoothDetails
+      className="site-notice migrationSiteNotice"
+      summaryClassName="site-notice-summary"
+      panelClassName="site-notice-panel"
+      summary={(
+        <>
         <span className="site-notice-summary-main">
           <span className="site-notice-summary-title">اطلاعیه</span>
           {updatedDate ? <span className="site-notice-summary-date">آخرین آپدیت: {updatedDate}</span> : null}
@@ -38,8 +43,9 @@ export function SiteNotice({ notice }: { notice: MigrationSiteNotice | null | un
             <path d="M5.3 7.8a1 1 0 0 1 1.4 0L10 11l3.3-3.2a1 1 0 1 1 1.4 1.4l-4 3.9a1 1 0 0 1-1.4 0l-4-3.9a1 1 0 0 1 0-1.4z" />
           </svg>
         </span>
-      </summary>
-      <div className="site-notice-panel">
+        </>
+      )}
+    >
         <div className="site-notice-action-row">
           {notice.adminChatUrl ? (
             <a href={notice.adminChatUrl} className="site-notice-download-button site-notice-admin-button">
@@ -83,7 +89,6 @@ export function SiteNotice({ notice }: { notice: MigrationSiteNotice | null | un
           <li>تصاویر، PDF، فایل‌های صوتی و پیام‌های صوتی پس از ۲۴ ساعت به‌صورت خودکار حذف می‌شوند.</li>
           <li>تاریخچه چت‌های خصوصی و گروهی فقط تا ۷ روز نگهداری می‌شود و پیام‌های قدیمی‌تر روزانه پاک خواهند شد.</li>
         </ul>
-      </div>
-    </details>
+    </SmoothDetails>
   );
 }

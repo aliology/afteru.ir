@@ -4,8 +4,10 @@ import { dirname, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
 import type { FastifyReply, FastifyRequest } from "fastify";
+import { startProductionMaintenance } from "./maintenance";
 import { registerMigrationRoutes } from "./migration/registerMigrationRoutes";
 import { buildProductionReadinessReport } from "./productionReadiness";
+import { runtimeConfig } from "./runtimeConfig";
 
 const moduleDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(moduleDir, "../..");
@@ -78,8 +80,21 @@ function redirectPreservingQuery(request: FastifyRequest, reply: FastifyReply, t
 }
 
 export function createApp() {
+  const config = runtimeConfig();
   const app = Fastify({
-    logger: true
+    bodyLimit: config.bodyLimitBytes,
+    logger: true,
+    trustProxy: config.trustProxy
+  });
+
+  startProductionMaintenance(app.log);
+
+  app.addHook("onRequest", async (_request, reply) => {
+    reply.header("x-content-type-options", "nosniff");
+    reply.header("referrer-policy", "strict-origin-when-cross-origin");
+    reply.header("x-frame-options", "SAMEORIGIN");
+    reply.header("cross-origin-opener-policy", "same-origin");
+    reply.header("permissions-policy", "camera=(self), microphone=(self), geolocation=()");
   });
 
   app.addContentTypeParser(/^multipart\/form-data(?:;.*)?$/iu, (_request, payload, done) => {
@@ -96,7 +111,13 @@ export function createApp() {
       ok: readiness.ok,
       service: "afteru-backend",
       phase: "production-react-cutover",
-      readiness
+      readiness,
+      runtime: {
+        bodyLimitBytes: config.bodyLimitBytes,
+        publicOriginConfigured: config.publicOrigin !== "",
+        secureCookieMode: config.secureCookieMode,
+        trustProxy: config.trustProxy
+      }
     };
   });
 

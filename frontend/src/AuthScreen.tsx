@@ -4,6 +4,7 @@ import type {
   MigrationAuthSubmitResponse
 } from "@afteru/shared";
 import { migrationApiRoutes } from "@afteru/shared";
+import { HelpGuide } from "./preview/HelpGuide";
 
 type AuthMode = "login" | "register";
 
@@ -94,31 +95,34 @@ export function AuthScreen() {
 
   return (
     <main className="migrationAuthShell">
-      <section className="migrationAuthPanel">
-        <div className="migrationAuthBrand">
-          <img src="/icon.png" alt="Afteru" className="migrationAuthLogo" />
-          <h1>Afteru</h1>
-        </div>
-        <div className="migrationAuthTabs" role="tablist" aria-label="انتخاب فرم احراز هویت">
-          <button type="button" className={authMode === "login" ? "is-active" : ""} onClick={() => setAuthMode("login")}>ورود</button>
-          <button type="button" className={authMode === "register" ? "is-active" : ""} onClick={() => setAuthMode("register")}>ثبت‌نام</button>
-        </div>
-        <form className="migrationAuthForm" onSubmit={submitAuth}>
-          <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="ایمیل" autoComplete="email" required />
-          <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="رمز عبور" autoComplete={authMode === "login" ? "current-password" : "new-password"} required />
-          {authMode === "register" ? (
-            <input type="text" value={name} onChange={(event) => setName(event.target.value)} placeholder="نام (اختیاری)" autoComplete="name" />
-          ) : null}
-          <label className="migrationAuthStayLoggedIn">
-            <input type="checkbox" checked={stayLoggedIn} onChange={(event) => setStayLoggedIn(event.target.checked)} />
-            <span>مرا وارد نگه دار</span>
-          </label>
-          {error ? <div className="migrationAuthError">{error}</div> : null}
-          <button type="submit" className="migrationHomePrimaryButton" disabled={isSubmitting}>
-            {isSubmitting ? "در حال انجام..." : authMode === "login" ? "ورود" : "ثبت‌نام"}
-          </button>
-        </form>
-      </section>
+      <div className="migrationLoginPageShell">
+        <section className="migrationAuthPanel">
+          <div className="migrationAuthBrand">
+            <img src="/icon.png" alt="Afteru" className="migrationAuthLogo" />
+            <h1>Afteru</h1>
+          </div>
+          <div className="migrationAuthTabs" role="tablist" aria-label="انتخاب فرم احراز هویت">
+            <button type="button" className={authMode === "login" ? "is-active" : ""} onClick={() => setAuthMode("login")}>ورود</button>
+            <button type="button" className={authMode === "register" ? "is-active" : ""} onClick={() => setAuthMode("register")}>ثبت‌نام</button>
+          </div>
+          <form className="migrationAuthForm" onSubmit={submitAuth}>
+            <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="ایمیل" autoComplete="email" required />
+            <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="رمز عبور" autoComplete={authMode === "login" ? "current-password" : "new-password"} required />
+            {authMode === "register" ? (
+              <input type="text" value={name} onChange={(event) => setName(event.target.value)} placeholder="نام (اختیاری)" autoComplete="name" />
+            ) : null}
+            <label className="migrationAuthStayLoggedIn">
+              <input type="checkbox" checked={stayLoggedIn} onChange={(event) => setStayLoggedIn(event.target.checked)} />
+              <span>مرا وارد نگه دار</span>
+            </label>
+            {error ? <div className="migrationAuthError">{error}</div> : null}
+            <button type="submit" className="migrationHomePrimaryButton" disabled={isSubmitting}>
+              {isSubmitting ? "در حال انجام..." : authMode === "login" ? "ورود" : "ثبت‌نام"}
+            </button>
+          </form>
+        </section>
+        <HelpGuide context="login" id="app-guide-login" />
+      </div>
     </main>
   );
 }

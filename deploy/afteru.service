@@ -1,0 +1,23 @@
+[Unit]
+Description=Afteru TypeScript production server
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/afteru
+EnvironmentFile=/etc/afteru/afteru.env
+ExecStart=/usr/bin/npm start
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+KillSignal=SIGTERM
+User=afteru
+Group=afteru
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/var/lib/afteru /opt/afteru
+
+[Install]
+WantedBy=multi-user.target

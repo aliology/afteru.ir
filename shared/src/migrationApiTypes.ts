@@ -248,6 +248,13 @@ export interface MigrationSettingsDeleteAccountBody {
   confirm: "yes" | string;
 }
 
+export interface MigrationSettingsDeleteAccountResponse extends MigrationOkResponse {
+  completed: boolean;
+  redirectUrl: string;
+  remaining: number;
+  remainingBreakdown: MigrationSettingsAccountDeleteRemaining;
+}
+
 export interface MigrationSettingsSwitchAccountBody {
   csrf_token: string;
 }
@@ -293,9 +300,19 @@ export interface MigrationSettingsAdminDeleteUserBody {
   target_email: string;
 }
 
+export interface MigrationSettingsAccountDeleteRemaining {
+  directChats: number;
+  groups: number;
+  profile: number;
+  sessions: number;
+  sideFiles: number;
+  userRecord: number;
+}
+
 export interface MigrationSettingsAdminDeleteUserResponse extends MigrationOkResponse {
   completed: boolean;
   remaining: number;
+  remainingBreakdown: MigrationSettingsAccountDeleteRemaining;
 }
 
 export interface MigrationSettingsGlobalVideoUploadsBody {
