@@ -817,6 +817,8 @@ window.CHAT_CALL_VIDEO_MAX_DURATION_SECONDS = <?=json_encode(APP_CALL_VIDEO_MAX_
 window.CHAT_MEDIA_RETENTION_HOURS = <?=json_encode(app_effective_media_retention_hours($myEmail))?>;
 window.THREAD_LAST_READ_BEFORE_OPEN = <?=json_encode($threadLastReadBeforeOpen)?>;
 window.CHAT_AUTO_ANSWER_SESSION_ID = <?=json_encode($autoAnswerCallSessionId, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
+window.CHAT_CRYPTO_AUTO_INIT = false;
+window.CHAT_CRYPTO_ALLOW_PASSWORD_PROMPT = false;
 window.CURRENT_USER_CRYPTO = <?=json_encode([
     'email' => $myEmail,
     'cryptoVersion' => is_array($myUser) ? ($myUser['crypto_version'] ?? null) : null,

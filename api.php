@@ -1294,6 +1294,24 @@ if ($action === 'push_subscribe') {
     exit;
 }
 
+if ($action === 'push_unsubscribe') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        echo json_encode(['ok' => false], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    verify_csrf_or_abort($_POST['csrf_token'] ?? '');
+    $subscription = app_json_decode_object($_POST['subscription'] ?? '');
+    if (is_array($subscription)) {
+        app_push_unsubscribe_user($myEmail, $subscription);
+    }
+
+    echo json_encode(['ok' => true], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
 if ($action === 'push_test_notification') {
     app_send_json_headers();
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {

@@ -1087,34 +1087,47 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         var currentPermission = window.SiteNotifications.permission();
+        var appNotificationsEnabled = typeof window.SiteNotifications.notificationsEnabled === 'function'
+            ? window.SiteNotifications.notificationsEnabled()
+            : true;
         if (window.AfteruAndroid && typeof window.AfteruAndroid.configureBackgroundNotifications === 'function') {
             try {
-                window.AfteruAndroid.configureBackgroundNotifications(window.API_URL || 'api', currentPermission === 'granted');
+                window.AfteruAndroid.configureBackgroundNotifications(window.API_URL || 'api', currentPermission === 'granted' && appNotificationsEnabled);
             } catch (error) {
             }
         }
         var prefsDiv = document.getElementById('notification-prefs');
-        if (prefsDiv) prefsDiv.hidden = currentPermission !== 'granted';
+        if (prefsDiv) prefsDiv.hidden = currentPermission !== 'granted' || !appNotificationsEnabled;
 
         if (currentPermission === 'granted') {
+            if (!appNotificationsEnabled) {
+                setStatus('اعلان مرورگر از داخل سایت غیرفعال است. هر زمان خواستید می‌توانید دوباره فعالش کنید.', false);
+                enableButton.textContent = 'فعال‌سازی اعلان مرورگر';
+                enableButton.disabled = false;
+                testButton.disabled = true;
+                return;
+            }
             if (window.API_URL && window.SiteNotifications && typeof window.SiteNotifications.ensurePushSubscription === 'function') {
                 window.SiteNotifications.ensurePushSubscription(window.API_URL).catch(function() {
                 });
             }
             setStatus('اعلان مرورگر فعال است.', true);
-            enableButton.disabled = true;
+            enableButton.textContent = 'غیرفعال‌سازی اعلان مرورگر';
+            enableButton.disabled = false;
             testButton.disabled = false;
             return;
         }
 
         if (currentPermission === 'denied') {
             setStatus('اعلان هنوز فعال نیست. روی دکمه فعال‌سازی بزنید تا دوباره درخواست شود یا تنظیمات اعلان باز شود.', false);
+            enableButton.textContent = 'فعال‌سازی اعلان مرورگر';
             enableButton.disabled = false;
             testButton.disabled = true;
             return;
         }
 
         setStatus('اعلان هنوز فعال نشده است. روی دکمه فعال‌سازی بزنید تا مرورگر یا برنامه از شما اجازه بگیرد.', false);
+        enableButton.textContent = 'فعال‌سازی اعلان مرورگر';
         enableButton.disabled = false;
         testButton.disabled = true;
     }
@@ -1133,6 +1146,21 @@ document.addEventListener('DOMContentLoaded', function() {
             var beforePermission = window.SiteNotifications.permission();
 
             if (beforePermission === 'granted') {
+                var isEnabled = typeof window.SiteNotifications.notificationsEnabled === 'function'
+                    ? window.SiteNotifications.notificationsEnabled()
+                    : true;
+                if (isEnabled && typeof window.SiteNotifications.disableNotifications === 'function') {
+                    setStatus('در حال غیرفعال‌سازی اعلان...', false);
+                    await window.SiteNotifications.disableNotifications(window.API_URL || 'api');
+                    refreshNotificationUi();
+                    return;
+                }
+                if (!isEnabled && typeof window.SiteNotifications.enableNotifications === 'function') {
+                    setStatus('در حال فعال‌سازی دوباره اعلان...', false);
+                    await window.SiteNotifications.enableNotifications(window.API_URL || 'api');
+                    refreshNotificationUi();
+                    return;
+                }
                 await window.SiteNotifications.ensureServiceWorkerRegistration();
                 refreshNotificationUi();
                 return;

@@ -528,6 +528,9 @@ self.addEventListener('notificationclick', function(event) {
                 if (clientUrl.origin !== targetOrigin) {
                     continue;
                 }
+                if (typeof client.navigate === 'function' && client.url !== targetUrl) {
+                    await client.navigate(targetUrl);
+                }
                 await client.focus();
                 if (typeof client.postMessage === 'function') {
                     client.postMessage({

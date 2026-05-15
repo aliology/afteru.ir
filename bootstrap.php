@@ -2040,7 +2040,7 @@ function app_download_meta_cache_path() {
 }
 
 function app_site_notice_updated_timestamp() {
-    return (new DateTimeImmutable('2026-04-14 20:59:01', new DateTimeZone('Europe/Berlin')))->getTimestamp();
+    return (new DateTimeImmutable('2026-05-15 23:11:56', new DateTimeZone('Europe/Berlin')))->getTimestamp();
 }
 
 function app_site_notice_primary_text() {
@@ -3214,6 +3214,69 @@ function app_push_remove_subscription_by_hash($endpointHash) {
     }
 
     return $changed;
+}
+
+function app_push_unsubscribe_user($email, $subscription) {
+    $email = normalize_email($email);
+    $subscription = app_push_normalize_subscription($subscription);
+    if ($email === '' || $subscription === null) {
+        return false;
+    }
+
+    $endpointHash = (string) ($subscription['endpoint_hash'] ?? '');
+    if ($endpointHash === '') {
+        return false;
+    }
+
+    $changed = false;
+    json_update_file(APP_PUSH_SUBSCRIPTIONS_FILE, [], function ($subscriptions) use ($email, $endpointHash, &$changed) {
+        $subscriptions = is_array($subscriptions) ? $subscriptions : [];
+        if (isset($subscriptions[$endpointHash]) && normalize_email($subscriptions[$endpointHash]['email'] ?? '') === $email) {
+            unset($subscriptions[$endpointHash]);
+            $changed = true;
+        }
+        return $subscriptions;
+    });
+
+    $queuePath = app_push_queue_path($endpointHash);
+    if ($queuePath !== '' && is_file($queuePath)) {
+        @unlink($queuePath);
+    }
+
+    return $changed;
+}
+
+function app_push_unsubscribe_all_for_user($email) {
+    $email = normalize_email($email);
+    if ($email === '') {
+        return 0;
+    }
+
+    $removed = [];
+    json_update_file(APP_PUSH_SUBSCRIPTIONS_FILE, [], function ($subscriptions) use ($email, &$removed) {
+        $subscriptions = is_array($subscriptions) ? $subscriptions : [];
+        foreach ($subscriptions as $endpointHash => $row) {
+            if (normalize_email($row['email'] ?? '') !== $email) {
+                continue;
+            }
+
+            $hash = strtolower(trim((string) $endpointHash));
+            if (preg_match('/^[a-f0-9]{64}$/', $hash)) {
+                $removed[] = $hash;
+            }
+            unset($subscriptions[$endpointHash]);
+        }
+        return $subscriptions;
+    });
+
+    foreach ($removed as $endpointHash) {
+        $queuePath = app_push_queue_path($endpointHash);
+        if ($queuePath !== '' && is_file($queuePath)) {
+            @unlink($queuePath);
+        }
+    }
+
+    return count($removed);
 }
 
 function app_push_subscribe_user($email, $subscription, $userAgent = '') {

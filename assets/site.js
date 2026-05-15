@@ -255,6 +255,7 @@ window.SiteNotifications = (function() {
     let pushPublicKeyPromise = null;
     const NATIVE_PERMISSION_WAIT_MS = 3200;
     const NATIVE_PERMISSION_POLL_MS = 160;
+    const NOTIFICATIONS_ENABLED_KEY = 'site_notifications_enabled';
 
     function nativeBridge() {
         if (typeof window === 'undefined') {
@@ -289,6 +290,21 @@ window.SiteNotifications = (function() {
         }
 
         return isSupported() && typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
+    }
+
+    function notificationsEnabled() {
+        try {
+            return window.localStorage.getItem(NOTIFICATIONS_ENABLED_KEY) !== '0';
+        } catch (error) {
+            return true;
+        }
+    }
+
+    function setNotificationsEnabled(enabled) {
+        try {
+            window.localStorage.setItem(NOTIFICATIONS_ENABLED_KEY, enabled ? '1' : '0');
+        } catch (error) {
+        }
     }
 
     function canUseServiceWorkerNotifications() {
@@ -364,7 +380,7 @@ window.SiteNotifications = (function() {
 
     async function ensurePushSubscription(apiUrl) {
         const pushSubscribeUrl = legacyPreviewPushSubscribeUrl(apiUrl);
-        if (!supportsRemotePush() || !pushSubscribeUrl || permission() !== 'granted') {
+        if (!notificationsEnabled() || !supportsRemotePush() || !pushSubscribeUrl || permission() !== 'granted') {
             return false;
         }
 
@@ -402,7 +418,7 @@ window.SiteNotifications = (function() {
 
     async function sendTestPush(apiUrl) {
         const pushTestUrl = legacyPreviewPushTestUrl(apiUrl);
-        if (!supportsRemotePush() || !pushTestUrl || permission() !== 'granted') {
+        if (!notificationsEnabled() || !supportsRemotePush() || !pushTestUrl || permission() !== 'granted') {
             return false;
         }
 
@@ -431,6 +447,7 @@ window.SiteNotifications = (function() {
 
         const bridge = nativeBridge();
         if (bridge && typeof bridge.requestNotificationPermission === 'function') {
+            setNotificationsEnabled(true);
             const initialPermission = permission();
 
             if (initialPermission === 'granted' || initialPermission === 'denied') {
@@ -462,6 +479,7 @@ window.SiteNotifications = (function() {
         }
 
         try {
+            setNotificationsEnabled(true);
             if (Notification.requestPermission.length > 0) {
                 return await new Promise(function(resolve) {
                     try {
@@ -495,7 +513,7 @@ window.SiteNotifications = (function() {
     }
 
     async function showNotification(title, options) {
-        if (!isSupported() || permission() !== 'granted') {
+        if (!notificationsEnabled() || !isSupported() || permission() !== 'granted') {
             return false;
         }
 
@@ -549,16 +567,80 @@ window.SiteNotifications = (function() {
         }
     }
 
+    async function disableNotifications(apiUrl) {
+        setNotificationsEnabled(false);
+
+        const bridge = nativeBridge();
+        if (bridge && typeof bridge.configureBackgroundNotifications === 'function') {
+            try {
+                bridge.configureBackgroundNotifications(apiUrl || legacyPreviewApiUrl() || 'api', false);
+            } catch (error) {
+            }
+        }
+
+        let subscriptionPayload = '';
+        if (canUseServiceWorkerNotifications()) {
+            try {
+                const registration = await ensureServiceWorkerRegistration();
+                const subscription = registration && registration.pushManager ? await registration.pushManager.getSubscription() : null;
+                if (subscription) {
+                    subscriptionPayload = JSON.stringify(subscription);
+                    await subscription.unsubscribe();
+                }
+            } catch (error) {
+            }
+        }
+
+        const unsubscribeUrl = legacyPreviewPushSubscribeUrl(apiUrl || legacyPreviewApiUrl());
+        if (unsubscribeUrl) {
+            try {
+                const body = new URLSearchParams();
+                body.set('action', 'push_unsubscribe');
+                body.set('csrf_token', legacyPreviewCsrfToken());
+                if (subscriptionPayload !== '') {
+                    body.set('subscription', subscriptionPayload);
+                }
+                await window.fetch(unsubscribeUrl, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    body: body
+                });
+            } catch (error) {
+            }
+        }
+
+        if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+            try {
+                navigator.serviceWorker.controller.postMessage({ type: 'notification-poll-stop' });
+            } catch (error) {
+            }
+        }
+
+        return true;
+    }
+
+    async function enableNotifications(apiUrl) {
+        setNotificationsEnabled(true);
+        if (permission() === 'granted') {
+            await ensureServiceWorkerRegistration();
+            await ensurePushSubscription(apiUrl || legacyPreviewApiUrl());
+        }
+        return true;
+    }
+
     return {
         isSupported: isSupported,
         supportsRemotePush: supportsRemotePush,
         permission: permission,
+        notificationsEnabled: notificationsEnabled,
         requestPermission: requestPermission,
         openPermissionSettings: openPermissionSettings,
         ensureServiceWorkerRegistration: ensureServiceWorkerRegistration,
         ensurePushSubscription: ensurePushSubscription,
         sendTestPush: sendTestPush,
         showNotification: showNotification,
+        enableNotifications: enableNotifications,
+        disableNotifications: disableNotifications,
     };
 })();
 
@@ -1116,7 +1198,9 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
 
-        const enabled = notificationsSupported && window.SiteNotifications.permission() === 'granted';
+        const enabled = notificationsSupported
+            && window.SiteNotifications.permission() === 'granted'
+            && (typeof window.SiteNotifications.notificationsEnabled !== 'function' || window.SiteNotifications.notificationsEnabled());
 
         if (typeof bridge.configureBackgroundNotifications === 'function') {
             try {
@@ -1250,6 +1334,10 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function shouldShowBrowserNotification() {
         if (!notificationsSupported || window.SiteNotifications.permission() !== 'granted') {
+            return false;
+        }
+
+        if (typeof window.SiteNotifications.notificationsEnabled === 'function' && !window.SiteNotifications.notificationsEnabled()) {
             return false;
         }
 

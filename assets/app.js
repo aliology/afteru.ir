@@ -3636,7 +3636,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (isGroupChat) {
             body.set('gid', window.GROUP_ID || '');
             const peerKeys = groupPeerKeys();
-            if (window.ChatCrypto.hasAllPeerPublicKeys(peerKeys)) {
+            if (window.ChatCrypto.isCurrentUserUnlocked && window.ChatCrypto.isCurrentUserUnlocked() && window.ChatCrypto.hasAllPeerPublicKeys(peerKeys)) {
                 const payload = await window.ChatCrypto.encryptMessageForMany(peerKeys, text);
                 body.set('payload', JSON.stringify(payload));
             } else {
@@ -3644,7 +3644,7 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         } else {
             body.set('cid', window.CHAT_CID || '');
-            if (window.ChatCrypto.hasPeerPublicKey(window.OTHER_PUBLIC_KEY)) {
+            if (window.ChatCrypto.isCurrentUserUnlocked && window.ChatCrypto.isCurrentUserUnlocked() && window.ChatCrypto.hasPeerPublicKey(window.OTHER_PUBLIC_KEY)) {
                 const payload = await window.ChatCrypto.encryptMessageFor(window.OTHER_EMAIL, window.OTHER_PUBLIC_KEY, text);
                 body.set('payload', JSON.stringify(payload));
             } else {
@@ -5675,7 +5675,11 @@ document.addEventListener('DOMContentLoaded', function() {
             if (typeof row.text === 'string') {
                 text = row.text;
             } else if (row && row.version && row.ciphertext && row.iv) {
-                text = await window.ChatCrypto.decryptMessage(row);
+                try {
+                    text = await window.ChatCrypto.decryptMessage(row);
+                } catch (error) {
+                    text = 'این پیام رمزنگاری‌شده است و کلید خصوصی این دستگاه هنوز آماده نیست.';
+                }
             }
             return {
                 id: row.id || '',
@@ -7254,7 +7258,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 body.set('gid', window.GROUP_ID || '');
                 const peerKeys = groupPeerKeys();
                 if (messageText !== '') {
-                    if (window.ChatCrypto.hasAllPeerPublicKeys(peerKeys)) {
+                    if (window.ChatCrypto.isCurrentUserUnlocked && window.ChatCrypto.isCurrentUserUnlocked() && window.ChatCrypto.hasAllPeerPublicKeys(peerKeys)) {
                         const payload = await window.ChatCrypto.encryptMessageForMany(peerKeys, messageText);
                         body.set('payload', JSON.stringify(payload));
                     } else {
@@ -7263,7 +7267,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
             } else {
                 body.set('cid', window.CHAT_CID || '');
-                if (window.ChatCrypto.hasPeerPublicKey(window.OTHER_PUBLIC_KEY)) {
+                if (window.ChatCrypto.isCurrentUserUnlocked && window.ChatCrypto.isCurrentUserUnlocked() && window.ChatCrypto.hasPeerPublicKey(window.OTHER_PUBLIC_KEY)) {
                     if (messageText !== '') {
                         const payload = await window.ChatCrypto.encryptMessageFor(window.OTHER_EMAIL, window.OTHER_PUBLIC_KEY, messageText);
                         body.set('payload', JSON.stringify(payload));
@@ -7347,14 +7351,18 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
 
-        setComposerEnabled(false, 'در حال آماده‌سازی رمزنگاری...');
+        setComposerEnabled(false, 'در حال آماده‌سازی گفتگو...');
 
-        try {
-            await window.ChatCrypto.ensureCurrentUserReady();
-        } catch (error) {
-            setComposerEnabled(false, 'برای باز کردن چت باید رمز عبور را وارد کنید.');
-            appendSystemMessage(error.message || 'راه‌اندازی رمزنگاری انجام نشد.');
-            return;
+        if (window.CHAT_CRYPTO_ALLOW_PASSWORD_PROMPT !== false || (window.ChatCrypto.isCurrentUserUnlocked && window.ChatCrypto.isCurrentUserUnlocked())) {
+            try {
+                await window.ChatCrypto.ensureCurrentUserReady();
+            } catch (error) {
+                if (window.CHAT_CRYPTO_ALLOW_PASSWORD_PROMPT !== false) {
+                    setComposerEnabled(false, 'برای باز کردن چت باید رمز عبور را وارد کنید.');
+                    appendSystemMessage(error.message || 'راه‌اندازی رمزنگاری انجام نشد.');
+                    return;
+                }
+            }
         }
 
         chatReady = true;

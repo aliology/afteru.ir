@@ -540,6 +540,16 @@
         }
     }
 
+    function passwordPromptAllowed() {
+        return window.CHAT_CRYPTO_ALLOW_PASSWORD_PROMPT !== false;
+    }
+
+    function isCurrentUserUnlocked() {
+        const currentUser = legacyPreviewCurrentUserCrypto();
+        const email = normalizeEmail(currentUser && currentUser.email);
+        return !!(email && loadUnlockedPrivateJwk(email));
+    }
+
     function privateKeyBoxStorageKey(email) {
         const normalizedEmail = normalizeEmail(email);
         return normalizedEmail ? (PRIVATE_BOX_LOCAL_PREFIX + normalizedEmail) : '';
@@ -974,6 +984,9 @@
 
         while (true) {
             if (!password) {
+                if (!passwordPromptAllowed()) {
+                    throw new Error('کلید خصوصی این دستگاه آماده نیست؛ گفتگو بدون درخواست رمز عبور باز شد.');
+                }
                 password = await showPasswordPrompt(message, errorMessage);
                 if (!password) {
                     throw new Error('برای ادامه باید رمز عبور حساب را وارد کنید.');
@@ -1426,6 +1439,7 @@
             const peerEmails = Object.keys(publicKeyMap || {}).filter((email) => normalizeEmail(email) !== normalizeEmail(legacyPreviewMyEmail()));
             return peerEmails.length > 0 && peerEmails.every((email) => !!validatePublicJwkShape(publicKeyMap[email]));
         },
+        isCurrentUserUnlocked: isCurrentUserUnlocked,
         preparePrivateKeyBoxForPassword: preparePrivateKeyBoxForPassword,
         savePrivateKeyBoxLocally: savePrivateKeyBoxLocally,
         cryptoUnavailableMessage: cryptoUnavailableMessage,

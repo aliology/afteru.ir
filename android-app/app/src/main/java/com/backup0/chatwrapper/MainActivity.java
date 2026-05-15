@@ -61,7 +61,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 public class MainActivity extends AppCompatActivity {
-    private static final String WEBVIEW_APP_VERSION = "1.2.0";
+    private static final String WEBVIEW_APP_VERSION = "1.2.1";
     private static final String NOTIFICATION_CHANNEL_ID = "messages";
     private static final String EXTRA_NOTIFICATION_URL = "notification_url";
     private static final String APP_PREFS = "afteru_prefs";
@@ -493,6 +493,9 @@ public class MainActivity extends AppCompatActivity {
         }
 
         String trimmedUrl = url.trim();
+        if (trimmedUrl.startsWith("/")) {
+            trimmedUrl = getString(R.string.app_url).replaceAll("/+$", "") + trimmedUrl;
+        }
         if (webView == null) {
             pendingNavigationUrl = trimmedUrl;
             return;
