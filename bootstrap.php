@@ -7062,6 +7062,181 @@ function app_build_recent_thread_items_for_user($myEmail, $users = null, $groups
     return $threadItems;
 }
 
+function app_recent_thread_candidates_for_user($myEmail, $users = null, $groups = null) {
+    $myEmail = normalize_email($myEmail);
+    if ($myEmail === '') {
+        return [];
+    }
+
+    $users = is_array($users) ? $users : null;
+    $groups = is_array($groups) ? $groups : app_groups();
+    $recentDirectEmails = app_recent_direct_emails_for_user($myEmail, $users);
+    $candidates = [];
+
+    foreach ($recentDirectEmails as $recent) {
+        $descriptor = app_message_storage_direct_descriptor([$myEmail, $recent]);
+        $candidates[] = [
+            'type' => 'direct',
+            'email' => $recent,
+            'label_sort' => $recent,
+            'updated_at' => app_message_storage_thread_latest_cursor_time($descriptor),
+        ];
+    }
+
+    foreach ($groups as $group) {
+        $group = app_normalize_group_record($group);
+        if (!is_array($group) || !app_group_has_member($group, $myEmail)) {
+            continue;
+        }
+
+        $descriptor = app_message_storage_group_descriptor($group['id']);
+        $candidates[] = [
+            'type' => 'group',
+            'group' => $group,
+            'label_sort' => (string) ($group['name'] ?? ''),
+            'updated_at' => max(
+                app_message_storage_thread_latest_cursor_time($descriptor),
+                max(0, (int) ($group['updated_at'] ?? 0))
+            ),
+        ];
+    }
+
+    usort($candidates, function ($left, $right) {
+        $leftTime = (int) ($left['updated_at'] ?? 0);
+        $rightTime = (int) ($right['updated_at'] ?? 0);
+        if ($leftTime === $rightTime) {
+            return strcmp((string) ($left['label_sort'] ?? ''), (string) ($right['label_sort'] ?? ''));
+        }
+        return $rightTime <=> $leftTime;
+    });
+
+    return $candidates;
+}
+
+function app_recent_thread_items_for_user_page($myEmail, $limit = 10, $offset = 0, $users = null, $groups = null) {
+    $myEmail = normalize_email($myEmail);
+    $limit = max(1, min(50, (int) $limit));
+    $offset = max(0, (int) $offset);
+    if ($myEmail === '') {
+        return [
+            'items' => [],
+            'total' => 0,
+        ];
+    }
+
+    $users = is_array($users) ? $users : null;
+    $groups = is_array($groups) ? $groups : app_groups();
+    $candidates = app_recent_thread_candidates_for_user($myEmail, $users, $groups);
+    $pageCandidates = array_slice($candidates, $offset, $limit);
+    $directEmails = [];
+    foreach ($pageCandidates as $candidate) {
+        if (($candidate['type'] ?? '') === 'direct') {
+            $directEmails[] = normalize_email($candidate['email'] ?? '');
+        }
+    }
+    $directEmails = normalize_email_list($directEmails);
+    $directEmailMap = app_email_name_map_for_emails($directEmails, $users);
+    $directUserSummaries = app_user_summary_records_by_emails($directEmails, $users);
+
+    $readDir = APP_STORAGE_DIR . '/read/';
+    $readFile = $readDir . md5($myEmail) . '.json';
+    $readMap = file_exists($readFile) ? json_read_file($readFile, []) : [];
+    $threadItems = [];
+
+    foreach ($pageCandidates as $candidate) {
+        if (($candidate['type'] ?? '') === 'direct') {
+            $recent = normalize_email($candidate['email'] ?? '');
+            if ($recent === '') {
+                continue;
+            }
+
+            $label = $directEmailMap[$recent] ?? email_local_part($recent);
+            $userRecord = $directUserSummaries[$recent] ?? null;
+            $readKey = direct_thread_read_key($myEmail, $recent);
+            $visibility = app_chat_visibility_for_thread($myEmail, $readKey);
+            $lastRead = (int) ($readMap[$readKey] ?? 0);
+            $stats = app_recent_thread_message_stats(
+                app_message_storage_direct_descriptor([$myEmail, $recent]),
+                $myEmail,
+                $lastRead,
+                $visibility,
+                function ($message) use ($recent) {
+                    return normalize_email($message['from'] ?? '') === $recent;
+                }
+            );
+            $latestUnreadPreview = is_array($stats['latest_unread_message'])
+                ? app_message_notification_preview($stats['latest_unread_message'], $myEmail)
+                : '';
+
+            $threadItems[] = [
+                'thread_id' => 'direct:' . $recent,
+                'type' => 'direct',
+                'label' => 'چت با ' . $label,
+                'url' => app_react_chat_url(['cid' => build_cid($myEmail, $recent)]),
+                'avatar_url' => app_user_profile_image_url($userRecord),
+                'avatar_initial' => app_avatar_initial($label),
+                'unread' => (int) $stats['unread_count'],
+                'updated_at' => (int) $stats['last_activity_time'],
+                'latest_unread_at' => (int) $stats['latest_unread_time'],
+                'latest_reaction_at' => (int) $stats['latest_reaction_time'],
+                'has_unseen_reaction' => ((int) $stats['latest_reaction_time']) > 0,
+                'notification_sender_label' => $label,
+                'notification_preview' => $latestUnreadPreview !== '' ? $latestUnreadPreview : (((int) $stats['latest_reaction_time']) > 0 ? 'واکنش جدید' : 'پیام جدید'),
+            ];
+            continue;
+        }
+
+        if (($candidate['type'] ?? '') === 'group') {
+            $group = app_normalize_group_record($candidate['group'] ?? null);
+            if (!is_array($group)) {
+                continue;
+            }
+
+            $readKey = group_thread_read_key($group['id']);
+            $visibility = app_chat_visibility_for_thread($myEmail, $readKey);
+            $lastRead = (int) ($readMap[$readKey] ?? 0);
+            $stats = app_recent_thread_message_stats(
+                app_message_storage_group_descriptor($group['id']),
+                $myEmail,
+                $lastRead,
+                $visibility,
+                function ($message) use ($myEmail) {
+                    $messageFrom = normalize_email($message['from'] ?? '');
+                    return $messageFrom !== '' && $messageFrom !== $myEmail;
+                },
+                max(0, (int) ($group['updated_at'] ?? 0))
+            );
+            $latestUnreadPreview = is_array($stats['latest_unread_message'])
+                ? app_message_notification_preview($stats['latest_unread_message'], $myEmail)
+                : '';
+            $latestUnreadSenderLabel = ((string) ($stats['latest_unread_sender'] ?? '')) !== ''
+                ? app_user_display_name($stats['latest_unread_sender'], $users)
+                : '';
+
+            $threadItems[] = [
+                'thread_id' => 'group:' . $group['id'],
+                'type' => 'group',
+                'label' => $group['name'],
+                'url' => app_react_chat_url(['gid' => $group['id']]),
+                'avatar_url' => app_group_avatar_url($group),
+                'avatar_initial' => app_avatar_initial($group['name'], 'گ'),
+                'unread' => (int) $stats['unread_count'],
+                'updated_at' => (int) $stats['last_activity_time'],
+                'latest_unread_at' => (int) $stats['latest_unread_time'],
+                'latest_reaction_at' => (int) $stats['latest_reaction_time'],
+                'has_unseen_reaction' => ((int) $stats['latest_reaction_time']) > 0,
+                'notification_sender_label' => $latestUnreadSenderLabel,
+                'notification_preview' => $latestUnreadPreview !== '' ? $latestUnreadPreview : (((int) $stats['latest_reaction_time']) > 0 ? 'واکنش جدید' : 'پیام جدید'),
+            ];
+        }
+    }
+
+    return [
+        'items' => $threadItems,
+        'total' => count($candidates),
+    ];
+}
+
 function app_refresh_recent_thread_item_display_metadata($items, $users = null, $groups = null) {
     if (!is_array($items)) {
         return [];

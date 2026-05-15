@@ -385,10 +385,87 @@ document.addEventListener('DOMContentLoaded', function() {
     const RECENT_CHATS_ERROR_MS = lowBandwidth ? 120000 : 90000;
     const RECENT_CHATS_VISIBLE_TIMEOUT_MS = lowBandwidth ? 24000 : 18000;
     const RECENT_CHATS_HIDDEN_TIMEOUT_MS = lowBandwidth ? 32000 : 24000;
+    const RECENT_CHATS_PAGE_SIZE = 10;
     let recentChatsTimer = null;
     let recentChatsInFlight = false;
+    let recentChatsLoadMoreInFlight = false;
     let recentChatsVersion = 0;
+    let recentChatsVisibleLimit = RECENT_CHATS_PAGE_SIZE;
+    let recentChatsRenderedCount = 0;
+    let recentChatsHasMore = false;
     let hasRenderedRecentChatsOnce = false;
+
+    function recentChatsListNode() {
+        return recentChatsSection.querySelector('[data-recent-chats-list]');
+    }
+
+    function recentChatsLoadMoreButton() {
+        return recentChatsSection.querySelector('[data-recent-chats-load-more]');
+    }
+
+    function renderRecentChatsShell() {
+        recentChatsSection.innerHTML = [
+            '<div class="recent-chats-shell">',
+            '<b class="recent-chats">گفتگوهای اخیر شما:</b>',
+            '<ul class="user-list" data-recent-chats-list></ul>',
+            '<button type="button" class="recent-chats-load-more" data-recent-chats-load-more hidden>نمایش گفتگوهای بیشتر</button>',
+            '</div>'
+        ].join('');
+    }
+
+    function renderRecentChatsEmpty() {
+        recentChatsSection.innerHTML = '<div class="settings-muted" style="text-align:center; margin-top:18px;">هنوز گفتگویی برای نمایش وجود ندارد.</div>';
+        recentChatsRenderedCount = 0;
+        recentChatsHasMore = false;
+    }
+
+    function syncRecentChatsLoadMoreButton() {
+        const button = recentChatsLoadMoreButton();
+        if (!button) {
+            return;
+        }
+
+        button.hidden = !recentChatsHasMore;
+        button.disabled = recentChatsLoadMoreInFlight;
+        button.textContent = recentChatsLoadMoreInFlight ? 'در حال بارگذاری...' : 'نمایش گفتگوهای بیشتر';
+    }
+
+    function applyRecentChatsPayload(payload, append) {
+        if (!payload || payload.ok !== true) {
+            throw new Error('recent-chats');
+        }
+
+        const html = String(payload.html || '');
+        const returned = Math.max(0, Number(payload.returned || 0));
+        recentChatsHasMore = !!payload.has_more;
+
+        if (!append && html === '' && returned <= 0) {
+            renderRecentChatsEmpty();
+            hasRenderedRecentChatsOnce = true;
+            return;
+        }
+
+        if (!recentChatsListNode()) {
+            renderRecentChatsShell();
+        }
+
+        const list = recentChatsListNode();
+        if (!list) {
+            throw new Error('recent-chats');
+        }
+
+        if (append) {
+            list.insertAdjacentHTML('beforeend', html);
+            recentChatsRenderedCount += returned;
+        } else {
+            list.innerHTML = html;
+            recentChatsRenderedCount = returned;
+        }
+
+        recentChatsVisibleLimit = Math.max(RECENT_CHATS_PAGE_SIZE, recentChatsRenderedCount);
+        hasRenderedRecentChatsOnce = true;
+        syncRecentChatsLoadMoreButton();
+    }
 
     function currentRecentChatsInterval(hasError) {
         if (hasError) {
@@ -410,15 +487,12 @@ document.addEventListener('DOMContentLoaded', function() {
         recentChatsTimer = window.setTimeout(refreshRecentChats, Math.max(500, Number(delay || 0)));
     }
 
-    function refreshRecentChats() {
-        if (recentChatsInFlight) {
-            scheduleRecentChatsRefresh(currentRecentChatsInterval(false));
-            return;
-        }
-
-        recentChatsInFlight = true;
+    function fetchRecentChatsPage(offset, limit, includeSince) {
         const requestUrl = new URL('<?=htmlspecialchars(app_url('recent-chats'))?>', window.location.origin);
-        if (recentChatsVersion > 0) {
+        requestUrl.searchParams.set('format', 'json');
+        requestUrl.searchParams.set('offset', String(Math.max(0, Number(offset || 0))));
+        requestUrl.searchParams.set('limit', String(Math.max(1, Number(limit || RECENT_CHATS_PAGE_SIZE))));
+        if (includeSince && recentChatsVersion > 0) {
             requestUrl.searchParams.set('since', String(recentChatsVersion));
         }
 
@@ -430,29 +504,39 @@ document.addEventListener('DOMContentLoaded', function() {
             )
             : fetch(requestUrl.toString(), { cache: 'no-store' });
 
-        fetchRecentChats
-            .then(function(res) {
-                const responseVersion = Math.max(0, Number(res.headers.get('X-Recent-Threads-Version') || 0));
-                if (responseVersion > 0) {
-                    recentChatsVersion = responseVersion;
-                }
+        return fetchRecentChats.then(function(res) {
+            const responseVersion = Math.max(0, Number(res.headers.get('X-Recent-Threads-Version') || 0));
+            if (responseVersion > 0) {
+                recentChatsVersion = responseVersion;
+            }
 
-                if (res.status === 204) {
+            if (res.status === 204) {
+                return null;
+            }
+
+            if (!res.ok) {
+                throw new Error('recent-chats');
+            }
+
+            return res.json();
+        });
+    }
+
+    function refreshRecentChats() {
+        if (recentChatsInFlight) {
+            scheduleRecentChatsRefresh(currentRecentChatsInterval(false));
+            return;
+        }
+
+        recentChatsInFlight = true;
+        fetchRecentChatsPage(0, recentChatsVisibleLimit, true)
+            .then(function(payload) {
+                if (payload === null) {
+                    syncRecentChatsLoadMoreButton();
                     scheduleRecentChatsRefresh(currentRecentChatsInterval(false));
-                    return null;
-                }
-
-                if (!res.ok) {
-                    throw new Error('recent-chats');
-                }
-                return res.text();
-            })
-            .then(function(html) {
-                if (html === null) {
                     return;
                 }
-                recentChatsSection.innerHTML = html;
-                hasRenderedRecentChatsOnce = true;
+                applyRecentChatsPayload(payload, false);
                 scheduleRecentChatsRefresh(currentRecentChatsInterval(false));
             })
             .catch(function() {
@@ -465,6 +549,44 @@ document.addEventListener('DOMContentLoaded', function() {
                 recentChatsInFlight = false;
             });
     }
+
+    function loadMoreRecentChats() {
+        if (recentChatsLoadMoreInFlight || recentChatsInFlight || !recentChatsHasMore) {
+            return;
+        }
+
+        recentChatsLoadMoreInFlight = true;
+        syncRecentChatsLoadMoreButton();
+        fetchRecentChatsPage(recentChatsRenderedCount, RECENT_CHATS_PAGE_SIZE, false)
+            .then(function(payload) {
+                if (payload === null) {
+                    return;
+                }
+                applyRecentChatsPayload(payload, true);
+            })
+            .catch(function() {
+                const button = recentChatsLoadMoreButton();
+                if (button) {
+                    button.textContent = 'بارگذاری انجام نشد؛ دوباره تلاش کنید';
+                    button.hidden = false;
+                }
+            })
+            .finally(function() {
+                recentChatsLoadMoreInFlight = false;
+                syncRecentChatsLoadMoreButton();
+            });
+    }
+
+    recentChatsSection.addEventListener('click', function(event) {
+        const target = event.target && typeof event.target.closest === 'function'
+            ? event.target.closest('[data-recent-chats-load-more]')
+            : null;
+        if (!target) {
+            return;
+        }
+
+        loadMoreRecentChats();
+    });
 
     // Allow site.js notification poller to trigger an immediate refresh
     // when it detects a new message, instead of waiting for the slow baseline timer.

@@ -182,6 +182,7 @@ document.addEventListener('DOMContentLoaded', function() {
     let callAudioPollTimer = null;
     let callAudioPollInFlight = false;
     let lastCallAudioSeq = 0;
+    let encryptedMessageUnlockAttempted = false;
 
     function currentNotificationThreadId() {
         if (isGroupChat) {
@@ -5669,13 +5670,54 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    function rowNeedsClientDecryption(row) {
+        return !!(row && !row.text && row.version && row.ciphertext && row.iv);
+    }
+
+    async function ensureEncryptedMessagesReadable(rows) {
+        if (!Array.isArray(rows) || !rows.some(rowNeedsClientDecryption)) {
+            return true;
+        }
+
+        if (!window.ChatCrypto || typeof window.ChatCrypto.ensureCurrentUserReady !== 'function') {
+            return false;
+        }
+
+        if (window.ChatCrypto.isCurrentUserUnlocked && window.ChatCrypto.isCurrentUserUnlocked()) {
+            return true;
+        }
+
+        if (encryptedMessageUnlockAttempted && window.CHAT_CRYPTO_ALLOW_PASSWORD_PROMPT === false) {
+            return false;
+        }
+
+        encryptedMessageUnlockAttempted = true;
+        const previousPromptSetting = window.CHAT_CRYPTO_ALLOW_PASSWORD_PROMPT;
+        window.CHAT_CRYPTO_ALLOW_PASSWORD_PROMPT = true;
+
+        try {
+            await window.ChatCrypto.ensureCurrentUserReady();
+            return true;
+        } catch (error) {
+            window.CHAT_CRYPTO_ALLOW_PASSWORD_PROMPT = previousPromptSetting;
+            if (window.ChatCrypto.setStatus) {
+                window.ChatCrypto.setStatus(error && error.message ? error.message : 'راه‌اندازی رمزنگاری انجام نشد.', true);
+            }
+            return false;
+        }
+    }
+
     async function decryptRows(rows) {
+        const canDecryptEncryptedRows = await ensureEncryptedMessagesReadable(rows);
         return Promise.all((Array.isArray(rows) ? rows : []).map(async function(row) {
             let text = '';
             if (typeof row.text === 'string') {
                 text = row.text;
             } else if (row && row.version && row.ciphertext && row.iv) {
                 try {
+                    if (!canDecryptEncryptedRows) {
+                        throw new Error('private-key-not-ready');
+                    }
                     text = await window.ChatCrypto.decryptMessage(row);
                 } catch (error) {
                     text = 'این پیام رمزنگاری‌شده است و کلید خصوصی این دستگاه هنوز آماده نیست.';

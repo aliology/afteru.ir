@@ -2769,6 +2769,41 @@ form {
     font-size: 1.5rem;
 }
 
+.recent-chats-shell {
+    margin: 18px 0 0 0;
+    text-align: center;
+}
+
+.recent-chats-load-more {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2.65rem;
+    margin: 14px auto 0;
+    padding: 0.7rem 1.35rem;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: 0.5rem;
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    font-family: inherit;
+    font-size: 0.98rem;
+    cursor: pointer;
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.18);
+    transition: background 0.18s, border-color 0.18s, transform 0.18s;
+}
+
+.recent-chats-load-more:hover {
+    background: rgba(255, 255, 255, 0.14);
+    border-color: rgba(255, 255, 255, 0.42);
+    transform: translateY(-1px);
+}
+
+.recent-chats-load-more:disabled {
+    cursor: wait;
+    opacity: 0.72;
+    transform: none;
+}
+
 #chat-bar {
     display: flex;
     align-items: flex-end;
