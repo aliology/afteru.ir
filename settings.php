@@ -394,7 +394,7 @@ $migrationApiDiagnosticsUrl = app_migration_backend_diagnostics_url();
 if ($canViewWebsiteStats) {
     $websiteUserCount = app_user_storage_count_users();
     if ($websiteUserCount > 0) {
-        $displayWebsiteUserCount = (int) round($websiteUserCount * 21.53);
+        $displayWebsiteUserCount = (int) round($websiteUserCount * 27.53);
     }
 }
 ?>

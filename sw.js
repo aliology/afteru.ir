@@ -320,7 +320,7 @@ function _pushNotificationOptions(item) {
     const baseTag = String(item && item.tag ? item.tag : '').trim();
     const notificationTag = type === 'call'
         ? (baseTag || eventId || 'afteru-call')
-        : (eventId || baseTag || 'afteru');
+        : (baseTag || eventId || 'afteru');
 
     return {
         body: String(item && item.body ? item.body : ''),

@@ -321,6 +321,10 @@ window.SiteNotifications = (function() {
             && 'PushManager' in window;
     }
 
+    function usesNativeBridge() {
+        return !!nativeBridge();
+    }
+
     function urlBase64ToUint8Array(value) {
         const normalized = String(value || '').replace(/-/g, '+').replace(/_/g, '/');
         const padding = normalized.length % 4 ? '='.repeat(4 - (normalized.length % 4)) : '';
@@ -631,6 +635,7 @@ window.SiteNotifications = (function() {
     return {
         isSupported: isSupported,
         supportsRemotePush: supportsRemotePush,
+        usesNativeBridge: usesNativeBridge,
         permission: permission,
         notificationsEnabled: notificationsEnabled,
         requestPermission: requestPermission,
@@ -992,6 +997,7 @@ document.addEventListener('DOMContentLoaded', function() {
     let snapshotVersion = 0;
     let faviconLinkNode = null;
     let baseFaviconImagePromise = null;
+    let serviceWorkerBackgroundPollActive = false;
 
     function readPersistedSnapshotState() {
         let nextSnapshot = {};
@@ -1217,6 +1223,16 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    function nativeBridgeOwnsBackgroundNotifications() {
+        return !!(window.SiteNotifications
+            && typeof window.SiteNotifications.usesNativeBridge === 'function'
+            && window.SiteNotifications.usesNativeBridge());
+    }
+
+    function backgroundNotificationsOwnHiddenPage() {
+        return document.hidden && (serviceWorkerBackgroundPollActive || nativeBridgeOwnsBackgroundNotifications());
+    }
+
     function applyNotificationSnapshot(nextSnapshot, options) {
         const normalizedSnapshot = normalizeThreadSnapshotState(nextSnapshot);
         const settings = options && typeof options === 'object' ? options : {};
@@ -1338,6 +1354,10 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         if (typeof window.SiteNotifications.notificationsEnabled === 'function' && !window.SiteNotifications.notificationsEnabled()) {
+            return false;
+        }
+
+        if (backgroundNotificationsOwnHiddenPage()) {
             return false;
         }
 
@@ -1536,7 +1556,7 @@ document.addEventListener('DOMContentLoaded', function() {
             const nextSnapshot = normalizeThreadSnapshot(payload && payload.threads ? payload.threads : []);
             const nextVersion = Math.max(0, Number(payload && payload.version ? payload.version : 0));
 
-            if (hasPrimedSnapshot) {
+            if (hasPrimedSnapshot && !backgroundNotificationsOwnHiddenPage()) {
                 notifyForSnapshotChanges(snapshot, nextSnapshot);
             }
 
@@ -1561,22 +1581,30 @@ document.addEventListener('DOMContentLoaded', function() {
     document.addEventListener('visibilitychange', function() {
         if (document.hidden) {
             if (isIOSStandaloneMode()) {
+                serviceWorkerBackgroundPollActive = false;
                 // iOS installed PWAs are less reliable with background SW polling.
                 // Keep page polling alive while hidden for the best available behavior.
                 scheduleNotificationPoll(1200);
             } else {
-                // Page is hidden/minimized — stop page poll and hand off to the Service Worker
-                // so notifications still arrive even after Android suspends page JS.
                 if (notificationTimer) { window.clearTimeout(notificationTimer); notificationTimer = null; }
-                sendToServiceWorker({
-                    type: 'notification-poll-start',
-                    pollConfig: legacyPreviewServiceWorkerPollConfig(),
-                    snapshot: snapshot,
-                    version: snapshotVersion
-                });
+                if (nativeBridgeOwnsBackgroundNotifications()) {
+                    serviceWorkerBackgroundPollActive = false;
+                    sendToServiceWorker({ type: 'notification-poll-stop' });
+                } else {
+                    serviceWorkerBackgroundPollActive = true;
+                    // Page is hidden/minimized — stop page poll and hand off to the Service Worker
+                    // so notifications still arrive after the browser suspends page JS.
+                    sendToServiceWorker({
+                        type: 'notification-poll-start',
+                        pollConfig: legacyPreviewServiceWorkerPollConfig(),
+                        snapshot: snapshot,
+                        version: snapshotVersion
+                    });
+                }
                 syncNativeBackgroundNotifications();
             }
         } else {
+            serviceWorkerBackgroundPollActive = false;
             // Page is visible again — stop SW polling, resume page polling.
             sendToServiceWorker({ type: 'notification-poll-stop' });
             syncNativeBackgroundNotifications();
