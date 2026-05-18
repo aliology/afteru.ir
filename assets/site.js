@@ -1733,9 +1733,9 @@ document.addEventListener('DOMContentLoaded', function() {
 
     const incomingCallUi = createIncomingCallOverlay();
     const lowBandwidth = !!(window.SitePerformance && window.SitePerformance.isLowBandwidthConnection());
-    const incomingVisibleIdleMs = lowBandwidth ? 30000 : 20000;
-    const incomingVisibleActiveMs = lowBandwidth ? 9000 : 6000;
-    const incomingHiddenMs = lowBandwidth ? 45000 : 30000;
+    const incomingVisibleIdleMs = lowBandwidth ? 9000 : 3000;
+    const incomingVisibleActiveMs = lowBandwidth ? 5000 : 2500;
+    const incomingHiddenMs = lowBandwidth ? 20000 : 10000;
     const incomingErrorMs = lowBandwidth ? 45000 : 30000;
     const incomingLeaderLeaseMs = lowBandwidth ? 32000 : 24000;
     const incomingStoragePrefix = 'incoming-call-sync:' + legacyPreviewMyEmail().trim().toLowerCase();

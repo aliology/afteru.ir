@@ -13,6 +13,7 @@ $otherUserPublicKey = null;
 $groupId = normalize_group_id($_GET['gid'] ?? '');
 $chatType = $groupId !== '' ? 'group' : 'direct';
 $canUploadVideo = app_can_user_upload_video($myEmail);
+$canUseSpecialVideoCall = $chatType === 'direct' && in_array(normalize_email($myEmail), app_video_upload_allowed_emails(), true);
 
 if ($chatType === 'group' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf_or_abort($_POST['csrf_token'] ?? '');
@@ -355,7 +356,7 @@ $readMap = is_file($readFile) ? json_read_file($readFile, []) : [];
 $threadLastReadBeforeOpen = max(0, (int) ($readMap[$threadReadKey] ?? 0));
 $latestThreadMessageTime = app_message_storage_thread_latest_cursor_time($threadDescriptor);
 app_update_thread_read_timestamp($myEmail, $threadReadKey, $latestThreadMessageTime);
-$autoAnswerCallSessionId = strtolower(trim((string) ($_GET['auto_answer_call'] ?? '')));
+$autoAnswerCallSessionId = strtolower(trim((string) ($_GET['auto_answer_call'] ?? ($_GET['answer_call'] ?? ''))));
 if ($autoAnswerCallSessionId !== '' && preg_match('/^[a-f0-9]{32}$/', $autoAnswerCallSessionId) !== 1) {
     $autoAnswerCallSessionId = '';
 }
@@ -419,6 +420,16 @@ app_close_session_readonly();
                         </span>
                         <span>تماس تصویری</span>
                     </button>
+                    <?php if ($canUseSpecialVideoCall): ?>
+                    <button type="button" class="chat-call-panel-item" id="chat-special-video-call-button">
+                        <span class="chat-call-panel-item-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24">
+                                <path d="M12 3.5a5 5 0 0 1 4.72 3.34l.2.57.58.19A5 5 0 1 1 12 16.95 5 5 0 1 1 6.5 7.6l.58-.19.2-.57A5 5 0 0 1 12 3.5zm0 3a2 2 0 0 0-1.94 1.5l-.5 1.93-1.93.5A2 2 0 1 0 9.57 12l.49 1.94 1.94.49A2 2 0 1 0 14.43 12l-.49-1.94-1.94-.49A2 2 0 0 0 12 6.5z"/>
+                            </svg>
+                        </span>
+                        <span>تماس ویژه</span>
+                    </button>
+                    <?php endif; ?>
                 </div>
             </div>
             <div class="chat-header-menu">
@@ -808,6 +819,8 @@ window.CHAT_VOICE_MAX_DURATION_SECONDS = <?=json_encode(APP_VOICE_MAX_DURATION_S
 window.CHAT_VOICE_RECORDING_BITS_PER_SECOND = <?=json_encode(APP_VOICE_RECORDING_BITS_PER_SECOND)?>;
 window.CHAT_ENABLE_VOICE_CALLS = <?=json_encode($chatType === 'direct' && isset($otherUser) && app_user_exists($otherUser))?>;
 window.CHAT_ENABLE_VIDEO_CALLS = <?=json_encode($chatType === 'direct' && isset($otherUser) && app_user_exists($otherUser))?>;
+window.CHAT_ENABLE_SPECIAL_VIDEO_CALLS = <?=json_encode($canUseSpecialVideoCall && isset($otherUser) && app_user_exists($otherUser))?>;
+window.CHAT_SPECIAL_VIDEO_CALL_URL = <?=json_encode(app_url('videocall.php'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
 window.CHAT_WEBRTC_ICE_SERVERS = <?=json_encode(app_webrtc_ice_servers(), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG)?>;
 window.CHAT_WEBRTC_HAS_TURN = <?=json_encode(app_webrtc_has_turn_server())?>;
 window.CHAT_CALL_AUDIO_MAX_BYTES = <?=json_encode(APP_CALL_AUDIO_MAX_BYTES)?>;

@@ -369,7 +369,7 @@ function app_normalize_call_media_mode($value) {
         return 'voice_relay';
     }
 
-    return in_array($value, ['voice_relay', 'video_webrtc', 'video_relay'], true) ? $value : '';
+    return in_array($value, ['voice_relay', 'video_webrtc', 'video_relay', 'special_video'], true) ? $value : '';
 }
 
 function app_normalize_call_state($state, $chatPair) {
@@ -2522,6 +2522,11 @@ if ($action === 'call_start') {
     if ($offer === null || $mediaMode === '') {
         http_response_code(400);
         echo json_encode(['ok' => false, 'error' => 'OFFER']);
+        exit;
+    }
+    if ($mediaMode === 'special_video' && !in_array($myEmail, app_video_upload_allowed_emails(), true)) {
+        http_response_code(403);
+        echo json_encode(['ok' => false, 'error' => 'DENIED'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         exit;
     }
 

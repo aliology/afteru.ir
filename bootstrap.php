@@ -6668,7 +6668,7 @@ function app_push_call_event($callerEmail, $recipientEmail, $cid, $sessionId, $m
 
     $emailMap = app_email_name_map_for_emails([$callerEmail], $users);
     $callerLabel = $emailMap[$callerEmail] ?? email_local_part($callerEmail);
-    $isVideo = $mediaMode === 'video_relay';
+    $isVideo = in_array($mediaMode, ['video_relay', 'video_webrtc', 'special_video'], true);
 
     return app_push_notification_event(
         $isVideo ? 'تماس تصویری ورودی' : 'تماس صوتی ورودی',

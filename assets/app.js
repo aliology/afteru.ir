@@ -54,6 +54,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const callToggleButton = document.getElementById('chat-call-toggle');
     const callPanel = document.getElementById('chat-call-panel');
     const videoCallButton = document.getElementById('chat-video-call-button');
+    const specialVideoCallButton = document.getElementById('chat-special-video-call-button');
     const videoOverlay = document.getElementById('chat-video-overlay');
     const videoTitle = document.getElementById('chat-video-title');
     const videoStatus = document.getElementById('chat-video-status');
@@ -159,6 +160,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const canUseVoiceMessages = !!window.CHAT_ENABLE_VOICE_MESSAGES;
     const canUseVoiceCalls = !isGroupChat && !!window.CHAT_ENABLE_VOICE_CALLS;
     const canUseVideoCalls = !isGroupChat && !!window.CHAT_ENABLE_VIDEO_CALLS;
+    const canUseSpecialVideoCalls = !isGroupChat && !!window.CHAT_ENABLE_SPECIAL_VIDEO_CALLS;
     const CHAT_POLL_ACTIVE_MS = lowBandwidth ? 10000 : 6500;
     const CHAT_POLL_HIDDEN_MS = lowBandwidth ? 45000 : 30000;
     const CHAT_POLL_ERROR_MS = lowBandwidth ? 60000 : 40000;
@@ -296,6 +298,19 @@ document.addEventListener('DOMContentLoaded', function() {
     let callVideoPlaybackQueue = [];
     let playedCallVideoChunkIds = new Set();
     let isCallVideoChunkPlaying = false;
+    let specialVideoSessionId = '';
+    let specialVideoRoom = '';
+    let specialVideoRole = '';
+    let specialVideoActive = false;
+    let specialVideoLocalStream = null;
+    let specialVideoRemoteImage = null;
+    let specialVideoCanvas = null;
+    let specialVideoCanvasContext = null;
+    let specialVideoAudioMime = '';
+    let specialVideoRemoteAudioSeq = 0;
+    let specialVideoAudioQueue = [];
+    let specialVideoAudioPlaying = false;
+    let specialVideoAudioInFlight = new Set();
     let videoRecorder = null;
     let videoRecordingChunkStartedAt = 0;
     let isRecordingCallVideo = false;
@@ -588,15 +603,19 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function callUsesVideoMode(call) {
-        return !!(call && (call.mediaMode === 'video_webrtc' || call.mediaMode === 'video_relay'));
+        return !!(call && (call.mediaMode === 'video_webrtc' || call.mediaMode === 'video_relay' || call.mediaMode === 'special_video'));
     }
 
     function callUsesVideoRelayMode(call) {
         return !!(call && call.mediaMode === 'video_relay');
     }
 
+    function callUsesSpecialVideoMode(call) {
+        return !!(call && call.mediaMode === 'special_video');
+    }
+
     function currentOrPendingCallUsesVideoMode() {
-        return callUsesVideoMode(currentCall) || pendingCallMediaMode === 'video_webrtc' || pendingCallMediaMode === 'video_relay';
+        return callUsesVideoMode(currentCall) || pendingCallMediaMode === 'video_webrtc' || pendingCallMediaMode === 'video_relay' || pendingCallMediaMode === 'special_video';
     }
 
     function shouldUseVideoRelayMode() {
@@ -1203,7 +1222,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function updateCallUi() {
-        if (!canUseVoiceCalls && !canUseVideoCalls) {
+        if (!canUseVoiceCalls && !canUseVideoCalls && !canUseSpecialVideoCalls) {
             if (callOverlay) {
                 callOverlay.hidden = true;
             }
@@ -1232,6 +1251,10 @@ document.addEventListener('DOMContentLoaded', function() {
         if (videoCallButton) {
             videoCallButton.hidden = !canUseVideoCalls;
             videoCallButton.disabled = isStartingCall || isAnsweringCall || isEndingCall || hasLiveCall;
+        }
+        if (specialVideoCallButton) {
+            specialVideoCallButton.hidden = !canUseSpecialVideoCalls;
+            specialVideoCallButton.disabled = isStartingCall || isAnsweringCall || isEndingCall || hasLiveCall;
         }
 
         if (currentOrPendingCallUsesVideoMode()) {
@@ -1279,6 +1302,18 @@ document.addEventListener('DOMContentLoaded', function() {
                 return;
             }
 
+            if (isStartingCall && pendingCallMediaMode === 'special_video') {
+                videoOverlay.hidden = false;
+                setVideoCallTitle(peerName);
+                setVideoCallStatus('در حال آماده‌سازی تماس ویژه...');
+                if (videoNote) {
+                    videoNote.textContent = 'تماس ویژه با روش جدید از طریق سرور افتریو راه‌اندازی می‌شود.';
+                }
+                setVideoCallActionVisibility(false, false, true);
+                syncVideoRemotePlaceholder();
+                return;
+            }
+
             if (!currentCall) {
                 videoOverlay.hidden = true;
                 setVideoCallActionVisibility(false, false, false);
@@ -1315,17 +1350,21 @@ document.addEventListener('DOMContentLoaded', function() {
 
             if (currentCall.status === 'ringing') {
                 if (currentCall.recipient === window.MY_EMAIL) {
-                    setVideoCallStatus('تماس تصویری ورودی از ' + peerName);
+                    setVideoCallStatus((callUsesSpecialVideoMode(currentCall) ? 'تماس ویژه ورودی از ' : 'تماس تصویری ورودی از ') + peerName);
                     if (videoNote) {
-                        videoNote.textContent = activeVideoUsesRelay
+                        videoNote.textContent = callUsesSpecialVideoMode(currentCall)
+                            ? 'با پاسخ دادن، صفحه تماس ویژه باز می‌شود و دوربین و میکروفون فعال خواهد شد.'
+                            : activeVideoUsesRelay
                             ? 'برای پاسخ، دوربین و میکروفون فعال می‌شود. این تماس روی هاست اشتراکی به صورت کلیپ‌های کوتاه رفت‌وبرگشتی کار می‌کند و کمی تاخیر طبیعی است.'
                             : 'برای پاسخ، دوربین و میکروفون فعال می‌شود و تماس به صورت مستقیم بین دو مرورگر برقرار خواهد شد.';
                     }
                     setVideoCallActionVisibility(true, true, false);
                 } else {
-                    setVideoCallStatus('در حال تماس تصویری با ' + peerName + '...');
+                    setVideoCallStatus((callUsesSpecialVideoMode(currentCall) ? 'در حال تماس ویژه با ' : 'در حال تماس تصویری با ') + peerName + '...');
                     if (videoNote) {
-                        videoNote.textContent = activeVideoUsesRelay
+                        videoNote.textContent = callUsesSpecialVideoMode(currentCall)
+                            ? 'در انتظار پاسخ مخاطب. پس از پاسخ، صفحه تماس ویژه برای هر دو طرف باز می‌شود.'
+                            : activeVideoUsesRelay
                             ? 'در انتظار پاسخ مخاطب. پس از پاسخ، تصویر به صورت کلیپ‌های کوتاه از طریق سرور بین دو طرف جابه‌جا می‌شود.'
                             : 'در انتظار پاسخ مخاطب و تکمیل ارتباط مستقیم...';
                     }
@@ -1336,7 +1375,12 @@ document.addEventListener('DOMContentLoaded', function() {
             }
 
             if (currentCall.status === 'active') {
-                if (activeVideoUsesRelay) {
+                if (callUsesSpecialVideoMode(currentCall)) {
+                    if (videoNote) {
+                        videoNote.textContent = 'تماس ویژه فعال است.';
+                    }
+                    setVideoCallStatus(specialVideoActive ? 'تماس ویژه برقرار است.' : 'در حال راه‌اندازی تماس ویژه...');
+                } else if (activeVideoUsesRelay) {
                     if (videoNote) {
                         videoNote.textContent = 'تماس تصویری اشتراکی فعال است. تصویر و صدا به صورت کلیپ‌های کوتاه کم‌حجم از سرور عبور می‌کند، بنابراین چند لحظه تاخیر طبیعی است.';
                     }
@@ -1556,6 +1600,42 @@ document.addEventListener('DOMContentLoaded', function() {
         syncVideoRemotePlaceholder();
     }
 
+    function stopSpecialVideoTransport(options) {
+        const keepCurrentMedia = !!(options && options.keepCurrentMedia);
+        specialVideoActive = false;
+        specialVideoSessionId = '';
+        specialVideoRoom = '';
+        specialVideoRole = '';
+        specialVideoAudioMime = '';
+        specialVideoRemoteAudioSeq = 0;
+        specialVideoAudioQueue = [];
+        specialVideoAudioPlaying = false;
+        specialVideoAudioInFlight = new Set();
+
+        if (specialVideoRemoteImage) {
+            const currentSrc = specialVideoRemoteImage.src || '';
+            if (currentSrc.indexOf('blob:') === 0) {
+                URL.revokeObjectURL(currentSrc);
+            }
+            specialVideoRemoteImage.removeAttribute('src');
+            specialVideoRemoteImage.hidden = true;
+        }
+
+        if (videoRemote) {
+            videoRemote.hidden = false;
+        }
+
+        if (!keepCurrentMedia && specialVideoLocalStream) {
+            specialVideoLocalStream.getTracks().forEach(function(track) {
+                track.stop();
+            });
+            specialVideoLocalStream = null;
+            if (videoLocal && videoLocal.srcObject) {
+                clearVideoElementSource(videoLocal);
+            }
+        }
+    }
+
     function resetCallPeerState() {
         stopCallTalkTimer();
         if (callRecorder && callRecorder.state !== 'inactive') {
@@ -1589,6 +1669,7 @@ document.addEventListener('DOMContentLoaded', function() {
         stopCallLocalStream();
         resetCallAudioPlayback();
         resetCallVideoPlayback();
+        stopSpecialVideoTransport();
         resetVideoCallPeerState();
         updateCallPttButtonState();
     }
@@ -1828,10 +1909,10 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         lastIncomingCallNotificationId = call.sessionId;
-        const callLabel = callUsesVideoMode(call) ? 'تماس تصویری' : 'تماس ورودی';
+        const callLabel = callUsesSpecialVideoMode(call) ? 'تماس ویژه' : (callUsesVideoMode(call) ? 'تماس تصویری' : 'تماس ورودی');
         showPageToast(callLabel + ' از ' + callPeerLabel(), 5000);
         if (!chatWindowFocused && window.SiteNotifications && window.SiteNotifications.permission() === 'granted') {
-            window.SiteNotifications.showNotification(callUsesVideoMode(call) ? 'تماس تصویری' : 'تماس ورودی', {
+            window.SiteNotifications.showNotification(callUsesSpecialVideoMode(call) ? 'تماس ویژه' : (callUsesVideoMode(call) ? 'تماس تصویری' : 'تماس ورودی'), {
                 body: callPeerLabel() + ' در حال تماس است.',
                 icon: 'icon.png',
                 url: window.location.href
@@ -1915,6 +1996,10 @@ document.addEventListener('DOMContentLoaded', function() {
             } catch (error) {
                 setVideoCallStatus(error.message || 'راه‌اندازی تماس تصویری انجام نشد.');
             }
+        }
+
+        if (startSpecialVideoTransportIfReady(currentCall)) {
+            return;
         }
 
         maybeNotifyIncomingCall(currentCall);
@@ -5882,6 +5967,15 @@ document.addEventListener('DOMContentLoaded', function() {
             return CHAT_POLL_ERROR_MS;
         }
 
+        if (
+            currentCall
+            && callUsesSpecialVideoMode(currentCall)
+            && (currentCall.status === 'ringing' || currentCall.status === 'active')
+            && !document.hidden
+        ) {
+            return 1000;
+        }
+
         return document.hidden ? CHAT_POLL_HIDDEN_MS : CHAT_POLL_ACTIVE_MS;
     }
 
@@ -6056,6 +6150,439 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    function specialVideoRoomFromCall(call) {
+        const sdp = String(
+            call && call.answer && call.answer.sdp
+                ? call.answer.sdp
+                : (call && call.offer && call.offer.sdp || '')
+        ).trim();
+        const match = sdp.match(/special-video:([A-Z0-9]{4,12})/i);
+        return match ? match[1].toUpperCase() : '';
+    }
+
+    function startSpecialVideoTransportIfReady(call) {
+        if (!call || !callUsesSpecialVideoMode(call) || call.status !== 'active') {
+            return false;
+        }
+
+        const room = specialVideoRoomFromCall(call);
+        if (room === '') {
+            return false;
+        }
+
+        startSpecialVideoTransport(call, room).catch(function(error) {
+            window.ChatCrypto.setStatus(error.message || 'راه‌اندازی تماس ویژه انجام نشد.', true);
+            setVideoCallStatus(error.message || 'راه‌اندازی تماس ویژه انجام نشد.');
+        });
+        return true;
+    }
+
+    function specialVideoApiUrl(action, params) {
+        const baseUrl = String(window.CHAT_SPECIAL_VIDEO_CALL_URL || 'videocall.php');
+        const url = new URL(baseUrl, window.location.href);
+        url.searchParams.set('api', action);
+        if (specialVideoRoom) {
+            url.searchParams.set('room', specialVideoRoom);
+        }
+        Object.keys(params || {}).forEach(function(key) {
+            if (params[key] !== undefined && params[key] !== null && params[key] !== '') {
+                url.searchParams.set(key, String(params[key]));
+            }
+        });
+        return url.toString();
+    }
+
+    function specialVideoApiFetch(action, params, body, headers) {
+        const requestOptions = {
+            credentials: 'same-origin',
+            cache: 'no-store',
+            method: body !== undefined ? 'POST' : 'GET'
+        };
+        if (body !== undefined) {
+            requestOptions.body = body;
+            requestOptions.headers = headers || {};
+        }
+        return fetch(specialVideoApiUrl(action, params), requestOptions);
+    }
+
+    async function specialVideoApiJson(action, params, body, headers) {
+        const response = await specialVideoApiFetch(action, params, body, headers);
+        return parseJsonResponseOrThrow(response, 'درخواست تماس ویژه انجام نشد.');
+    }
+
+    async function createSpecialVideoRoom() {
+        const baseUrl = String(window.CHAT_SPECIAL_VIDEO_CALL_URL || 'videocall.php');
+        const url = new URL(baseUrl, window.location.href);
+        url.searchParams.set('api', 'create');
+        const response = await fetch(url.toString(), {
+            credentials: 'same-origin',
+            cache: 'no-store'
+        });
+        const payload = await parseJsonResponseOrThrow(response, 'ساخت اتاق تماس ویژه انجام نشد.');
+        const room = String(payload.room || '').trim().toUpperCase();
+        if (!payload.ok || room === '') {
+            throw new Error(payload.error || 'ساخت اتاق تماس ویژه انجام نشد.');
+        }
+        return room;
+    }
+
+    function ensureSpecialVideoRemoteImage() {
+        if (specialVideoRemoteImage) {
+            return specialVideoRemoteImage;
+        }
+        if (!videoStage) {
+            return null;
+        }
+
+        specialVideoRemoteImage = document.createElement('img');
+        specialVideoRemoteImage.className = 'chat-video-special-remote';
+        specialVideoRemoteImage.alt = '';
+        specialVideoRemoteImage.hidden = true;
+        videoStage.insertBefore(specialVideoRemoteImage, videoStage.firstChild || null);
+        return specialVideoRemoteImage;
+    }
+
+    async function ensureSpecialVideoLocalStream() {
+        if (specialVideoLocalStream) {
+            return specialVideoLocalStream;
+        }
+
+        specialVideoLocalStream = await navigator.mediaDevices.getUserMedia({
+            video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
+            audio: true
+        });
+
+        if (videoLocal) {
+            videoLocal.srcObject = specialVideoLocalStream;
+            videoLocal.muted = true;
+            videoLocal.play().catch(function() {
+            });
+        }
+
+        return specialVideoLocalStream;
+    }
+
+    function specialVideoCanvasState() {
+        if (!specialVideoCanvas) {
+            specialVideoCanvas = document.createElement('canvas');
+            specialVideoCanvasContext = specialVideoCanvas.getContext('2d');
+        }
+        return {
+            canvas: specialVideoCanvas,
+            context: specialVideoCanvasContext
+        };
+    }
+
+    function specialVideoPeerRole() {
+        return specialVideoRole === 'caller' ? 'callee' : 'caller';
+    }
+
+    function specialVideoSupportedAudioMime() {
+        if (typeof MediaRecorder === 'undefined') {
+            return '';
+        }
+        const types = [
+            'audio/webm;codecs=opus',
+            'audio/ogg;codecs=opus',
+            'audio/webm',
+            'audio/ogg',
+            'audio/mp4'
+        ];
+        if (typeof MediaRecorder.isTypeSupported !== 'function') {
+            return types[0];
+        }
+        for (const type of types) {
+            if (MediaRecorder.isTypeSupported(type)) {
+                return type;
+            }
+        }
+        return '';
+    }
+
+    async function startSpecialVideoTransport(call, room) {
+        const sessionId = String(call && call.sessionId || '');
+        if (specialVideoActive && specialVideoSessionId === sessionId && specialVideoRoom === room) {
+            return;
+        }
+        if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function' || typeof MediaRecorder === 'undefined') {
+            throw new Error('مرورگر فعلی از تماس ویژه پشتیبانی نمی‌کند.');
+        }
+
+        stopSpecialVideoTransport({ keepCurrentMedia: false });
+        specialVideoSessionId = sessionId;
+        specialVideoRoom = String(room || '').trim().toUpperCase();
+        specialVideoRole = call.initiator === window.MY_EMAIL ? 'caller' : 'callee';
+        specialVideoActive = true;
+
+        const remoteImage = ensureSpecialVideoRemoteImage();
+        if (videoRemote) {
+            videoRemote.hidden = true;
+        }
+        if (remoteImage) {
+            remoteImage.hidden = false;
+        }
+        clearFrozenRemoteFrame();
+        syncVideoRemotePlaceholder();
+
+        await ensureSpecialVideoLocalStream();
+        setVideoCallStatus('در حال اتصال تماس ویژه...');
+        if (videoNote) {
+            videoNote.textContent = 'تصویر و صدا از روش جدید تماس ویژه منتقل می‌شود.';
+        }
+        setVideoCallActionVisibility(false, false, true);
+
+        runSpecialVideoPingLoop();
+        runSpecialVideoPushLoop();
+        runSpecialVideoPullLoop();
+        runSpecialAudioPushLoop();
+        runSpecialAudioPullLoop();
+    }
+
+    async function runSpecialVideoPingLoop() {
+        while (specialVideoActive && currentCall && currentCall.sessionId === specialVideoSessionId) {
+            try {
+                const payload = await specialVideoApiJson('ping', { role: specialVideoRole }, ' ', { 'Content-Type': 'text/plain' });
+                if (payload.partner_online) {
+                    setVideoCallStatus('تماس ویژه برقرار شد.');
+                    if (videoNote) {
+                        videoNote.textContent = '';
+                    }
+                } else {
+                    setVideoCallStatus('در انتظار اتصال مخاطب...');
+                }
+            } catch (error) {
+            }
+            await new Promise(function(resolve) { window.setTimeout(resolve, 3000); });
+        }
+    }
+
+    async function runSpecialVideoPushLoop() {
+        while (specialVideoActive && currentCall && currentCall.sessionId === specialVideoSessionId) {
+            const startedAt = Date.now();
+            try {
+                if (videoLocal && videoLocal.videoWidth > 0) {
+                    const state = specialVideoCanvasState();
+                    if (state.context) {
+                        const ratio = videoLocal.videoWidth / Math.max(1, videoLocal.videoHeight);
+                        const width = 320;
+                        const height = Math.max(1, Math.round(width / ratio));
+                        if (state.canvas.width !== width) {
+                            state.canvas.width = width;
+                        }
+                        if (state.canvas.height !== height) {
+                            state.canvas.height = height;
+                        }
+                        state.context.drawImage(videoLocal, 0, 0, width, height);
+                        const blob = await new Promise(function(resolve) {
+                            state.canvas.toBlob(resolve, 'image/jpeg', 0.68);
+                        });
+                        if (blob && specialVideoActive) {
+                            specialVideoApiFetch('push_video', { role: specialVideoRole }, blob, { 'Content-Type': 'image/jpeg' }).catch(function() {
+                            });
+                        }
+                    }
+                }
+            } catch (error) {
+            }
+            const waitMs = 220 - (Date.now() - startedAt);
+            if (waitMs > 0) {
+                await new Promise(function(resolve) { window.setTimeout(resolve, waitMs); });
+            }
+        }
+    }
+
+    async function runSpecialVideoPullLoop() {
+        const remoteImage = ensureSpecialVideoRemoteImage();
+        while (specialVideoActive && currentCall && currentCall.sessionId === specialVideoSessionId) {
+            const startedAt = Date.now();
+            try {
+                const response = await specialVideoApiFetch('pull_video', { from: specialVideoPeerRole(), t: Date.now() });
+                if (response.ok && remoteImage) {
+                    const blob = await response.blob();
+                    const nextUrl = URL.createObjectURL(blob);
+                    const previousUrl = remoteImage.src || '';
+                    remoteImage.src = nextUrl;
+                    if (previousUrl.indexOf('blob:') === 0) {
+                        URL.revokeObjectURL(previousUrl);
+                    }
+                }
+            } catch (error) {
+            }
+            const waitMs = 180 - (Date.now() - startedAt);
+            if (waitMs > 0) {
+                await new Promise(function(resolve) { window.setTimeout(resolve, waitMs); });
+            }
+        }
+    }
+
+    function runSpecialAudioPushLoop() {
+        specialVideoAudioMime = specialVideoSupportedAudioMime();
+        if (!specialVideoAudioMime || !specialVideoLocalStream) {
+            return;
+        }
+        recordSpecialAudioChunk();
+    }
+
+    function recordSpecialAudioChunk() {
+        if (!specialVideoActive || !specialVideoLocalStream || !currentCall || currentCall.sessionId !== specialVideoSessionId) {
+            return;
+        }
+
+        const audioTracks = specialVideoLocalStream.getAudioTracks();
+        if (audioTracks.length === 0) {
+            return;
+        }
+
+        const audioStream = new MediaStream(audioTracks);
+        let recorder = null;
+        try {
+            recorder = new MediaRecorder(audioStream, { mimeType: specialVideoAudioMime, audioBitsPerSecond: 48000 });
+        } catch (error) {
+            recorder = new MediaRecorder(audioStream);
+            specialVideoAudioMime = recorder.mimeType || specialVideoAudioMime;
+        }
+
+        recorder.addEventListener('dataavailable', function(event) {
+            if (!event.data || event.data.size <= 100 || !specialVideoActive) {
+                return;
+            }
+            specialVideoApiFetch('push_audio', { role: specialVideoRole }, event.data, { 'Content-Type': specialVideoAudioMime }).catch(function() {
+            });
+        });
+        recorder.addEventListener('stop', function() {
+            if (specialVideoActive) {
+                window.setTimeout(recordSpecialAudioChunk, 10);
+            }
+        }, { once: true });
+
+        recorder.start();
+        window.setTimeout(function() {
+            if (recorder && recorder.state === 'recording') {
+                try {
+                    recorder.stop();
+                } catch (error) {
+                }
+            }
+        }, 400);
+    }
+
+    async function runSpecialAudioPullLoop() {
+        while (specialVideoActive && currentCall && currentCall.sessionId === specialVideoSessionId) {
+            try {
+                const meta = await specialVideoApiJson('meta');
+                const remoteSeq = Math.max(0, Number(meta[specialVideoPeerRole() + '_audio_seq'] || 0));
+                if (remoteSeq - specialVideoRemoteAudioSeq > 18) {
+                    specialVideoRemoteAudioSeq = Math.max(0, remoteSeq - 3);
+                    specialVideoAudioQueue = [];
+                    specialVideoAudioInFlight = new Set();
+                }
+                while (
+                    specialVideoRemoteAudioSeq < remoteSeq
+                    && (specialVideoAudioQueue.length + specialVideoAudioInFlight.size) < 10
+                ) {
+                    specialVideoRemoteAudioSeq += 1;
+                    fetchSpecialAudioChunk(specialVideoRemoteAudioSeq);
+                }
+            } catch (error) {
+            }
+            await new Promise(function(resolve) { window.setTimeout(resolve, 100); });
+        }
+    }
+
+    async function fetchSpecialAudioChunk(seq) {
+        if (specialVideoAudioInFlight.has(seq)) {
+            return;
+        }
+        specialVideoAudioInFlight.add(seq);
+        for (let attempt = 0; attempt < 4 && specialVideoActive; attempt += 1) {
+            if (attempt > 0) {
+                await new Promise(function(resolve) { window.setTimeout(resolve, 150); });
+            }
+            try {
+                const response = await specialVideoApiFetch('pull_audio', { from: specialVideoPeerRole(), seq: seq });
+                if (response.ok) {
+                    const blob = await response.blob();
+                    if (blob.size > 60) {
+                        specialVideoAudioQueue.push({ seq: seq, blob: blob });
+                        specialVideoAudioQueue.sort(function(left, right) { return left.seq - right.seq; });
+                        playNextSpecialAudioChunk();
+                    }
+                    specialVideoAudioInFlight.delete(seq);
+                    return;
+                }
+            } catch (error) {
+            }
+        }
+        specialVideoAudioInFlight.delete(seq);
+    }
+
+    function playNextSpecialAudioChunk() {
+        if (specialVideoAudioPlaying || specialVideoAudioQueue.length === 0 || !specialVideoActive) {
+            return;
+        }
+        specialVideoAudioPlaying = true;
+        const item = specialVideoAudioQueue.shift();
+        const url = URL.createObjectURL(item.blob);
+        const audio = new Audio(url);
+        audio.addEventListener('ended', function() {
+            URL.revokeObjectURL(url);
+            specialVideoAudioPlaying = false;
+            playNextSpecialAudioChunk();
+        }, { once: true });
+        audio.addEventListener('error', function() {
+            URL.revokeObjectURL(url);
+            specialVideoAudioPlaying = false;
+            playNextSpecialAudioChunk();
+        }, { once: true });
+        audio.play().catch(function() {
+            URL.revokeObjectURL(url);
+            specialVideoAudioPlaying = false;
+            playNextSpecialAudioChunk();
+        });
+    }
+
+    async function startSpecialVideoCall() {
+        if (!canUseSpecialVideoCalls || isStartingCall || isAnsweringCall || isEndingCall) {
+            return;
+        }
+        if (currentCall && (currentCall.status === 'ringing' || currentCall.status === 'active')) {
+            window.ChatCrypto.setStatus('ابتدا تماس فعلی را پایان دهید.', true);
+            return;
+        }
+        if (window.isSecureContext === false || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function' || typeof MediaRecorder === 'undefined') {
+            window.ChatCrypto.setStatus('مرورگر فعلی از تماس ویژه پشتیبانی نمی‌کند.', true);
+            return;
+        }
+
+        isStartingCall = true;
+        pendingCallMediaMode = 'special_video';
+        resetCallPeerState();
+        currentCall = null;
+        updateCallUi();
+
+        try {
+            const payload = await postCallAction('call_start', {
+                media_mode: 'special_video',
+                offer: JSON.stringify({
+                    type: 'offer',
+                    sdp: 'special-video-pending'
+                })
+            }, 'شروع تماس ویژه انجام نشد.');
+
+            await syncCallState(payload.call || null);
+            scheduleChatPoll(700);
+        } catch (error) {
+            resetCallPeerState();
+            currentCall = null;
+            pendingCallMediaMode = '';
+            updateCallUi();
+            window.ChatCrypto.setStatus(error.message || 'شروع تماس ویژه انجام نشد.', true);
+        } finally {
+            isStartingCall = false;
+            updateCallUi();
+        }
+    }
+
     async function answerIncomingCall() {
         if (
             !currentCall
@@ -6065,6 +6592,11 @@ document.addEventListener('DOMContentLoaded', function() {
             || isAnsweringCall
             || isStartingCall
         ) {
+            return;
+        }
+
+        if (callUsesSpecialVideoMode(currentCall)) {
+            await answerIncomingSpecialVideoCall();
             return;
         }
 
@@ -6155,6 +6687,46 @@ document.addEventListener('DOMContentLoaded', function() {
             pendingCallMediaMode = '';
             setVideoCallStatus(mapVideoCaptureError(error));
             window.ChatCrypto.setStatus(mapVideoCaptureError(error), true);
+        } finally {
+            isAnsweringCall = false;
+            updateCallUi();
+        }
+    }
+
+    async function answerIncomingSpecialVideoCall() {
+        if (
+            !currentCall
+            || !callUsesSpecialVideoMode(currentCall)
+            || currentCall.status !== 'ringing'
+            || currentCall.recipient !== window.MY_EMAIL
+            || !currentCall.offer
+            || isAnsweringCall
+            || isStartingCall
+        ) {
+            return;
+        }
+
+        isAnsweringCall = true;
+        pendingCallMediaMode = 'special_video';
+        resetCallPeerState();
+        updateCallUi();
+
+        try {
+            const room = await createSpecialVideoRoom();
+            const payload = await postCallAction('call_answer', {
+                session_id: currentCall.sessionId,
+                answer: JSON.stringify({
+                    type: 'answer',
+                    sdp: 'special-video:' + room
+                })
+            }, 'پاسخ به تماس ویژه انجام نشد.');
+
+            const call = payload.call || null;
+            await syncCallState(call);
+        } catch (error) {
+            resetCallPeerState();
+            pendingCallMediaMode = '';
+            window.ChatCrypto.setStatus(error.message || 'پاسخ به تماس ویژه انجام نشد.', true);
         } finally {
             isAnsweringCall = false;
             updateCallUi();
@@ -6924,6 +7496,13 @@ document.addEventListener('DOMContentLoaded', function() {
         videoCallButton.addEventListener('click', function() {
             closeCallPanel();
             startVideoCall();
+        });
+    }
+
+    if (specialVideoCallButton) {
+        specialVideoCallButton.addEventListener('click', function() {
+            closeCallPanel();
+            startSpecialVideoCall();
         });
     }
 

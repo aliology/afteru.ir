@@ -1,4 +1,9 @@
 <?php
+require_once __DIR__ . '/bootstrap.php';
+if (!isset($_GET['api'])) {
+    app_start_session();
+}
+
 // ============================================================
 // videocall.php — Server-Relayed Video Call
 // Upload ONE file to your shared PHP host. That's it.
@@ -164,6 +169,11 @@ if (isset($_GET['api'])) {
 }
 // pass URL room param to JS safely
 $init_room = sr($_GET['room'] ?? '');
+$init_role = sl($_GET['role'] ?? '');
+$init_autostart = (string) ($_GET['autostart'] ?? '') === '1';
+$init_cid = (string) ($_GET['cid'] ?? '');
+$init_session_id = strtolower(preg_replace('/[^a-f0-9]/', '', (string) ($_GET['session_id'] ?? '')));
+$init_return_url = $init_cid !== '' ? app_url('chat', ['cid' => $init_cid]) : '';
 ?>
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -333,6 +343,10 @@ const PING_MS = 3000;
 const Q_MAX = 10;              // increased buffer
 // ── state ─────────────────────────────────────────────────────
 const B = location.pathname; // same PHP file handles API
+window.CSRF_TOKEN = <?= json_encode(csrf_token()) ?>;
+const PLATFORM_CID = <?= json_encode($init_cid) ?>;
+const PLATFORM_SESSION_ID = <?= json_encode($init_session_id) ?>;
+const PLATFORM_RETURN_URL = <?= json_encode($init_return_url) ?>;
 let inCall = false, room = '', myRole = '';
 let localStream = null;
 let micOn = true, camOn = true, swapped = false;
@@ -377,6 +391,13 @@ async function apiFetch(action, params, body, headers) {
 async function apiJSON(action, params, body, headers) {
     return (await apiFetch(action, params, body, headers)).json();
 }
+async function platformCallState() {
+    if (!PLATFORM_CID || !PLATFORM_SESSION_ID) return null;
+    const url = 'api?action=read_state&cid=' + encodeURIComponent(PLATFORM_CID) + '&_=' + Date.now();
+    const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
+    if (!response.ok) return null;
+    return response.json();
+}
 // ── get camera + mic ──────────────────────────────────────────
 async function getMedia() {
     try {
@@ -414,11 +435,11 @@ async function createCall() {
     startAll();
 }
 // ── join room ─────────────────────────────────────────────────
-async function joinCall() {
+async function joinCall(roleOverride) {
     const code = $('cin').value.trim().toUpperCase();
     if (code.length < 4) { showErr('کد نادرست', 'لطفاً کد ۶ کاراکتری اتاق را وارد کنید.'); return; }
     if (!await getMedia()) return;
-    room = code; myRole = 'callee'; inCall = true;
+    room = code; myRole = roleOverride === 'caller' ? 'caller' : 'callee'; inCall = true;
     showCallScreen();
     ovMsg('در حال اتصال…');
     try {
@@ -448,6 +469,24 @@ async function startAll() {
     videoPullLoop();
     startAudioPush();
     audioPullLoop();
+    platformStateLoop();
+}
+async function platformStateLoop() {
+    if (!PLATFORM_CID || !PLATFORM_SESSION_ID) return;
+    while (inCall) {
+        try {
+            const payload = await platformCallState();
+            const call = payload && payload.current_call;
+            const status = String(call && call.status || '');
+            const sessionId = String(call && call.session_id || '');
+            if (!call || sessionId !== PLATFORM_SESSION_ID || status === 'ended' || status === 'declined') {
+                toast('تماس پایان یافت', 1200);
+                endCall();
+                return;
+            }
+        } catch (_) {}
+        await sleep(1400);
+    }
 }
 // ── partner detection (ping) ──────────────────────────────────
 async function pingLoop() {
@@ -648,7 +687,25 @@ function swapViews() {
         lv.removeAttribute('style'); ri.removeAttribute('style');
     }
 }
-function endCall() {
+function notifyPlatformCallEnded() {
+    if (!PLATFORM_CID || !PLATFORM_SESSION_ID) return;
+    try {
+        const body = new FormData();
+        body.set('action', 'call_end');
+        body.set('csrf_token', window.CSRF_TOKEN || '');
+        body.set('cid', PLATFORM_CID);
+        body.set('session_id', PLATFORM_SESSION_ID);
+        if (navigator.sendBeacon) {
+            navigator.sendBeacon('api', body);
+            return;
+        }
+        fetch('api', { method: 'POST', body, credentials: 'same-origin', keepalive: true }).catch(() => {});
+    } catch (_) {}
+}
+window.addEventListener('pagehide', () => { if (inCall) notifyPlatformCallEnded(); });
+function endCall(options) {
+    const shouldReturnToChat = !(options && options.skipReturn) && !!PLATFORM_RETURN_URL;
+    notifyPlatformCallEnded();
     inCall = false;
     localStream?.getTracks().forEach(t => t.stop());
     localStream = null;
@@ -668,6 +725,9 @@ function endCall() {
     $('ov').classList.remove('gone','fade');
     $('sbox').style.display = 'none';
     room = ''; myRole = '';
+    if (shouldReturnToChat) {
+        window.location.href = PLATFORM_RETURN_URL;
+    }
 }
 function copyCode() {
     navigator.clipboard.writeText(room)
@@ -683,9 +743,15 @@ function copyLink() {
 // ── auto-join from URL ?room=XXXXXX ──────────────────────────
 (function(){
     const r = <?= json_encode($init_room) ?>;
+    const role = <?= json_encode($init_role) ?>;
+    const autostart = <?= json_encode($init_autostart) ?>;
     if (r) {
         $('cin').value = r;
-        setTimeout(() => { if (confirm('می‌خواهید به اتاق ' + r + ' بپیوندید؟')) joinCall(); }, 300);
+        if (autostart && role) {
+            setTimeout(() => joinCall(role), 120);
+        } else {
+            setTimeout(() => { if (confirm('می‌خواهید به اتاق ' + r + ' بپیوندید؟')) joinCall(); }, 300);
+        }
     }
 })();
 </script>
