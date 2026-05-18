@@ -8,6 +8,8 @@ import type {
   MigrationThreadAttentionSnapshotItem
 } from "../migrationTypes";
 
+const RECENT_THREADS_PAGE_SIZE = 10;
+
 function buildSnapshotStorageKey(myEmail: string) {
   return `message-notification-snapshot:${myEmail.trim().toLowerCase()}`;
 }
@@ -162,9 +164,12 @@ export function useRecentThreads(
 ): RecentThreadsController {
   const [threads, setThreads] = useState<RecentThreadItem[]>([]);
   const [errorMessage, setErrorMessage] = useState("");
+  const [hasMore, setHasMore] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
   const versionRef = useRef(0);
   const pollTimerRef = useRef(0);
+  const visibleLimitRef = useRef(RECENT_THREADS_PAGE_SIZE);
   const originalDocumentTitleRef = useRef("");
   const isDisposedRef = useRef(false);
   const snapshotRef = useRef<Record<string, MigrationThreadAttentionSnapshotItem>>({});
@@ -232,7 +237,7 @@ export function useRecentThreads(
 
   async function loadThreads() {
     try {
-      const response = await fetchRecentThreadsPage(config, versionRef.current);
+      const response = await fetchRecentThreadsPage(config, versionRef.current, visibleLimitRef.current, 0);
       if (isDisposedRef.current) {
         return;
       }
@@ -241,6 +246,7 @@ export function useRecentThreads(
         const previousSnapshot = snapshotRef.current;
         const nextSnapshot = buildThreadAttentionSnapshot(response.threads);
         setThreads(response.threads);
+        setHasMore(response.hasMore);
         if (hasPrimedSnapshotRef.current && shouldShowBrowserNotification()) {
           response.threads.forEach((thread) => {
             const previousThread = previousSnapshot[thread.threadId];
@@ -280,6 +286,40 @@ export function useRecentThreads(
     } finally {
       if (!isDisposedRef.current) {
         scheduleLoadThreads(config.pollIntervalMs);
+      }
+    }
+  }
+
+  async function handleLoadMore() {
+    if (isLoadingMore || !hasMore) {
+      return;
+    }
+
+    setIsLoadingMore(true);
+    try {
+      const response = await fetchRecentThreadsPage(config, 0, RECENT_THREADS_PAGE_SIZE, threads.length);
+      if (isDisposedRef.current) {
+        return;
+      }
+
+      setThreads((currentThreads) => {
+        const existingIds = new Set(currentThreads.map((thread) => thread.threadId));
+        const appendedThreads = response.threads.filter((thread) => !existingIds.has(thread.threadId));
+        const nextThreads = [...currentThreads, ...appendedThreads];
+        visibleLimitRef.current = Math.max(RECENT_THREADS_PAGE_SIZE, nextThreads.length);
+        applyThreadAttention(nextThreads, response.version || versionRef.current);
+        return nextThreads;
+      });
+      setHasMore(response.hasMore);
+      versionRef.current = response.version > 0 ? response.version : versionRef.current;
+      setErrorMessage("");
+    } catch (error) {
+      if (!isDisposedRef.current) {
+        setErrorMessage(error instanceof Error ? error.message : "بارگذاری گفتگوهای بیشتر انجام نشد.");
+      }
+    } finally {
+      if (!isDisposedRef.current) {
+        setIsLoadingMore(false);
       }
     }
   }
@@ -424,8 +464,11 @@ export function useRecentThreads(
 
   return {
     errorMessage,
+    handleLoadMore,
     handleThreadOpen,
+    hasMore,
     isLoading,
+    isLoadingMore,
     threads
   };
 }

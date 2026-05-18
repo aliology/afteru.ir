@@ -526,6 +526,10 @@ export interface MigrationRecentThreadsResponse {
   unchanged: boolean;
   version: number;
   threads: RecentThreadItem[];
+  hasMore: boolean;
+  limit: number;
+  offset: number;
+  total: number;
 }
 
 export interface MigrationRecentReadStateResponse {

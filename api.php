@@ -3835,6 +3835,82 @@ if ($action === 'message_notifications') {
     exit;
 }
 
+if ($action === 'recent_threads') {
+    app_send_json_headers();
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        http_response_code(405);
+        echo json_encode(['ok' => false, 'threads' => []], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    $clientVersion = max(0, (int) ($_GET['since'] ?? 0));
+    $limit = max(1, min(50, (int) ($_GET['limit'] ?? 10)));
+    $offset = max(0, (int) ($_GET['offset'] ?? 0));
+    $currentVersion = function_exists('app_recent_thread_items_current_version')
+        ? app_recent_thread_items_current_version($myEmail)
+        : 0;
+    if ($offset === 0 && $clientVersion > 0 && $currentVersion > 0 && $clientVersion === $currentVersion) {
+        echo json_encode([
+            'ok' => true,
+            'unchanged' => true,
+            'version' => $currentVersion,
+            'threads' => [],
+            'has_more' => false,
+            'limit' => $limit,
+            'offset' => $offset,
+            'total' => 0,
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    $pagedThreads = function_exists('app_recent_thread_items_for_user_page')
+        ? app_recent_thread_items_for_user_page($myEmail, $limit, $offset)
+        : [
+            'items' => array_slice(app_recent_thread_items_for_user($myEmail), $offset, $limit),
+            'total' => count(app_recent_thread_items_for_user($myEmail)),
+        ];
+    if (function_exists('app_recent_thread_items_current_version')) {
+        $currentVersion = app_recent_thread_items_current_version($myEmail);
+    }
+    $threads = is_array($pagedThreads['items'] ?? null) ? $pagedThreads['items'] : [];
+    $totalThreads = max(0, (int) ($pagedThreads['total'] ?? count($threads)));
+    $result = [];
+
+    foreach ($threads as $thread) {
+        if (!is_array($thread)) {
+            continue;
+        }
+
+        $result[] = [
+            'thread_id' => (string) ($thread['thread_id'] ?? ''),
+            'type' => (string) ($thread['type'] ?? ''),
+            'label' => (string) ($thread['label'] ?? ''),
+            'url' => (string) ($thread['url'] ?? ''),
+            'avatar_url' => (string) ($thread['avatar_url'] ?? ''),
+            'avatar_initial' => (string) ($thread['avatar_initial'] ?? ''),
+            'unread' => max(0, (int) ($thread['unread'] ?? 0)),
+            'updated_at' => max(0, (int) ($thread['updated_at'] ?? 0)),
+            'latest_unread_at' => max(0, (int) ($thread['latest_unread_at'] ?? 0)),
+            'latest_reaction_at' => max(0, (int) ($thread['latest_reaction_at'] ?? 0)),
+            'has_unseen_reaction' => !empty($thread['has_unseen_reaction']),
+            'notification_sender_label' => (string) ($thread['notification_sender_label'] ?? ''),
+            'notification_preview' => (string) ($thread['notification_preview'] ?? 'پیام جدید'),
+        ];
+    }
+
+    echo json_encode([
+        'ok' => true,
+        'unchanged' => false,
+        'version' => $currentVersion,
+        'threads' => $result,
+        'has_more' => ($offset + count($result)) < $totalThreads,
+        'limit' => $limit,
+        'offset' => $offset,
+        'total' => $totalThreads,
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
 if ($action === 'admin_user_directory') {
     app_send_json_headers();
     if ($_SERVER['REQUEST_METHOD'] !== 'GET') {

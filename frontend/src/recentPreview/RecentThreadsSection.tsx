@@ -69,13 +69,19 @@ function RecentThreadCard({
 
 export function RecentThreadsSection({
   config,
+  hasMore,
   isLoading,
+  isLoadingMore,
+  onLoadMore,
   onThreadOpen,
   threads,
   errorMessage
 }: {
   config: MigrationRuntimeConfig;
+  hasMore: boolean;
   isLoading: boolean;
+  isLoadingMore: boolean;
+  onLoadMore: () => void;
   onThreadOpen: (threadId: string) => void;
   threads: RecentThreadItem[];
   errorMessage: string;
@@ -123,6 +129,16 @@ export function RecentThreadsSection({
           <RecentThreadCard key={thread.threadId} config={config} onThreadOpen={onThreadOpen} thread={thread} />
         ))}
       </ul>
+      {hasMore ? (
+        <button
+          type="button"
+          className="recent-chats-load-more"
+          disabled={isLoadingMore}
+          onClick={onLoadMore}
+        >
+          {isLoadingMore ? "در حال بارگذاری..." : "نمایش گفتگوهای بیشتر"}
+        </button>
+      ) : null}
     </section>
   );
 }

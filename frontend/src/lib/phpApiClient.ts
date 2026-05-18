@@ -148,16 +148,34 @@ export async function fetchPhpMessageNotifications(url: string, init?: RequestIn
 }
 
 export async function fetchPhpRecentThreads(url: string, init?: RequestInit): Promise<{
+  hasMore: boolean;
+  limit: number;
+  offset: number;
   unchanged: boolean;
   version: number;
   threads: RecentThreadItem[];
+  total: number;
 }> {
-  const payload = await fetchPhpMessageNotifications(url, init);
+  const rawPayload = await fetchJson(url, init);
+  const payload = mapPhpMessageNotificationsToMigrationMessageNotificationsResponse(
+    normalizePhpMessageNotificationsResponse(rawPayload)
+  );
+  const rawRecord = rawPayload && typeof rawPayload === "object" && !Array.isArray(rawPayload)
+    ? rawPayload as Record<string, unknown>
+    : {};
+  const returned = payload.threads.length;
+  const limit = Math.max(1, Number(rawRecord.limit || returned || 10));
+  const offset = Math.max(0, Number(rawRecord.offset || 0));
+  const total = Math.max(returned, Number(rawRecord.total || returned));
 
   return {
+    hasMore: Boolean(rawRecord.has_more ?? rawRecord.hasMore ?? false),
+    limit,
+    offset,
     unchanged: payload.unchanged,
     version: payload.version,
-    threads: payload.threads
+    threads: payload.threads,
+    total
   };
 }
 

@@ -47,7 +47,15 @@ export interface MigrationRecentApi {
   fetchRecentThreads: (
     url: string,
     init?: RequestInit
-  ) => Promise<{ unchanged: boolean; version: number; threads: RecentThreadItem[] }>;
+  ) => Promise<{
+    hasMore: boolean;
+    limit: number;
+    offset: number;
+    threads: RecentThreadItem[];
+    total: number;
+    unchanged: boolean;
+    version: number;
+  }>;
   logoutHome: (url: string, body: URLSearchParams) => Promise<string>;
   searchHomeUser: (url: string, body: URLSearchParams) => Promise<string>;
 }

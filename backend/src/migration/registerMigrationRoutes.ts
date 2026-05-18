@@ -252,7 +252,11 @@ function legacyRecentThreadPayload(thread: unknown) {
 function legacyRecentThreadsPayload(payload: unknown) {
   const record = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
   return {
+    has_more: record.hasMore ?? record.has_more ?? false,
+    limit: record.limit ?? 10,
+    offset: record.offset ?? 0,
     ok: record.ok ?? true,
+    total: record.total ?? 0,
     unchanged: record.unchanged ?? false,
     version: record.version ?? 0,
     threads: Array.isArray(record.threads) ? record.threads.map(legacyRecentThreadPayload) : []
@@ -909,8 +913,11 @@ export async function registerMigrationRoutes(app: FastifyInstance) {
 
   app.get(migrationApiRoutes.recentThreads, async (request, reply) => {
     try {
-      const since = Math.max(0, Number((request.query as { since?: string }).since || 0));
-      return await buildRecentThreadsResponse(request.headers.cookie, since);
+      const query = request.query as { limit?: string; offset?: string; since?: string };
+      const since = Math.max(0, Number(query.since || 0));
+      const limit = Math.max(1, Math.min(50, Number(query.limit || 10)));
+      const offset = Math.max(0, Number(query.offset || 0));
+      return await buildRecentThreadsResponse(request.headers.cookie, since, limit, offset);
     } catch (error) {
       if (error instanceof Error && error.message === "UNAUTHENTICATED") {
         reply.code(403);
@@ -932,7 +939,7 @@ export async function registerMigrationRoutes(app: FastifyInstance) {
   app.get(migrationApiRoutes.recentMessageNotifications, async (request, reply) => {
     try {
       const since = Math.max(0, Number((request.query as { since?: string }).since || 0));
-      return await buildRecentThreadsResponse(request.headers.cookie, since);
+      return await buildRecentThreadsResponse(request.headers.cookie, since, 1000, 0);
     } catch (error) {
       if (error instanceof Error && error.message === "UNAUTHENTICATED") {
         reply.code(403);
@@ -1486,7 +1493,14 @@ export async function registerMigrationRoutes(app: FastifyInstance) {
 
       if (action === "message_notifications") {
         const since = Math.max(0, Number(query.since || 0));
-        return legacyRecentThreadsPayload(await buildRecentThreadsResponse(request.headers.cookie, since));
+        return legacyRecentThreadsPayload(await buildRecentThreadsResponse(request.headers.cookie, since, 1000, 0));
+      }
+
+      if (action === "recent_threads") {
+        const since = Math.max(0, Number(query.since || 0));
+        const limit = Math.max(1, Math.min(50, Number(query.limit || 10)));
+        const offset = Math.max(0, Number(query.offset || 0));
+        return legacyRecentThreadsPayload(await buildRecentThreadsResponse(request.headers.cookie, since, limit, offset));
       }
 
       if (action === "react_recent_preview_bootstrap") {

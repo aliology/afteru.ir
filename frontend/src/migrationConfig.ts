@@ -232,18 +232,24 @@ export function buildRuntimeConfigFromChatBootstrap(
 
 export function buildRecentThreadsUrl(
   config: MigrationRecentTransportContext,
-  version: number
+  version: number,
+  limit = 10,
+  offset = 0
 ) {
   const params = buildMigrationQueryParams({
+    limit: String(Math.max(1, limit)),
+    offset: String(Math.max(0, offset)),
     since: version > 0 ? String(version) : undefined
-  } satisfies MigrationRecentVersionedQuery);
+  });
 
   if (config.backendKind === "api") {
     return buildMigrationApiUrl(config.backendApiUrl, migrationApiRoutes.recentThreads, params);
   }
 
   return `${config.recentThreadsApiUrl}?${buildMigrationQueryParams({
-    action: "message_notifications",
+    action: "recent_threads",
+    limit: params.get("limit") || undefined,
+    offset: params.get("offset") || undefined,
     since: params.get("since") || undefined
   }).toString()}`;
 }

@@ -14,7 +14,10 @@ export function RecentThreadsPreview({ config }: { config: MigrationRuntimeConfi
 
       <RecentThreadsSection
         config={config}
+        hasMore={threads.hasMore}
         isLoading={threads.isLoading}
+        isLoadingMore={threads.isLoadingMore}
+        onLoadMore={threads.handleLoadMore}
         onThreadOpen={threads.handleThreadOpen}
         threads={threads.threads}
         errorMessage={threads.errorMessage}

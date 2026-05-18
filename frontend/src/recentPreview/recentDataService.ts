@@ -18,12 +18,14 @@ import type { MigrationRecentTransportContext, MigrationTransportContext } from 
 
 export async function fetchRecentThreadsPage(
   config: MigrationRecentTransportContext,
-  version: number
+  version: number,
+  limit: number,
+  offset: number
 ) {
   const transport = buildRecentTransportContext(config);
 
   return resolveMigrationRecentApi(transport).fetchRecentThreads(
-    buildRecentThreadsUrl(transport, version),
+    buildRecentThreadsUrl(transport, version, limit, offset),
     {
       credentials: "same-origin",
       cache: "no-store"

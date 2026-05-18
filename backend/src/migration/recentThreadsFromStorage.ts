@@ -59,6 +59,16 @@ interface ThreadStats {
   latestReactionTime: number;
 }
 
+type NormalizedGroup = NonNullable<ReturnType<typeof normalizeGroupRecord>>;
+
+type RecentThreadCandidate = {
+  label: string;
+  latestTime: number;
+} & (
+  | { type: "direct"; otherEmail: string }
+  | { type: "group"; group: NormalizedGroup }
+);
+
 function normalizeEmail(value: unknown) {
   const normalized = String(value || "").trim().toLowerCase();
   if (normalized === "" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(normalized)) {
@@ -170,6 +180,15 @@ async function pathExists(path: string) {
     return true;
   } catch {
     return false;
+  }
+}
+
+async function storageMtimeSeconds(path: string) {
+  try {
+    const info = await stat(path);
+    return Math.max(0, Math.floor(info.mtimeMs / 1000));
+  } catch {
+    return 0;
   }
 }
 
@@ -568,7 +587,15 @@ async function currentRecentThreadVersion(myEmail: string) {
   return initialVersion;
 }
 
-async function buildRecentThreadItems(myEmail: string): Promise<RecentThreadItem[]> {
+function sortRecentThreadCandidates(candidates: RecentThreadCandidate[]) {
+  return candidates.sort((left, right) => (
+    right.latestTime === left.latestTime
+      ? left.label.localeCompare(right.label, "fa")
+      : right.latestTime - left.latestTime
+  ));
+}
+
+async function buildRecentThreadPage(myEmail: string, limit: number, offset: number): Promise<{ threads: RecentThreadItem[]; total: number }> {
   const [users, rawGroups, readMap, visibilityMap, encryptionKey] = await Promise.all([
     readUsers(),
     readGroups(),
@@ -581,36 +608,16 @@ async function buildRecentThreadItems(myEmail: string): Promise<RecentThreadItem
     .filter((group): group is NonNullable<ReturnType<typeof normalizeGroupRecord>> => group !== null);
   const directEmails = await readRecentDirectEmails(myEmail, users);
   const userMap = new Map(users.map((user) => [normalizeEmail(user.email), user]));
-  const items: RecentThreadItem[] = [];
+  const candidates: RecentThreadCandidate[] = [];
 
   for (const otherEmail of directEmails) {
-    const readKey = directThreadReadKey(myEmail, otherEmail);
-    const messages = await readThreadMessages(resolveStoragePath("messages", `${conversationStorageKey(myEmail, otherEmail)}.json`));
-    const { preview, stats } = updateThreadStats(
-      messages,
-      myEmail,
-      Math.max(0, Number(readMap[readKey] || 0)),
-      normalizeVisibilityState(visibilityMap[readKey]),
-      (message) => normalizeEmail(message.from) === otherEmail,
-      encryptionKey
-    );
     const user = userMap.get(otherEmail) || null;
     const label = normalizeName(user?.name) || emailLocalPart(otherEmail);
-
-    items.push({
-      avatarInitial: avatarInitial(label),
-      avatarUrl: directAvatarUrl(user),
-      hasUnseenReaction: stats.latestReactionTime > 0,
+    candidates.push({
       label: `چت با ${label}`,
-      latestReactionAt: stats.latestReactionTime,
-      latestUnreadAt: stats.latestUnreadTime,
-      notificationPreview: preview,
-      notificationSenderLabel: label,
-      threadId: `direct:${otherEmail}`,
-      type: "direct",
-      unread: stats.unreadCount,
-      updatedAt: stats.lastActivityTime,
-      url: `chat?cid=${encodeURIComponent(buildCid(myEmail, otherEmail))}`
+      latestTime: await storageMtimeSeconds(resolveStoragePath("messages", `${conversationStorageKey(myEmail, otherEmail)}.json`)),
+      otherEmail,
+      type: "direct"
     });
   }
 
@@ -619,6 +626,56 @@ async function buildRecentThreadItems(myEmail: string): Promise<RecentThreadItem
       continue;
     }
 
+    candidates.push({
+      group,
+      label: group.name,
+      latestTime: Math.max(
+        Math.max(0, Number(group.updated_at || 0)),
+        await storageMtimeSeconds(resolveStoragePath("messages", `group_${group.id}.json`))
+      ),
+      type: "group"
+    });
+  }
+
+  const pageCandidates = sortRecentThreadCandidates(candidates).slice(offset, offset + limit);
+  const items: RecentThreadItem[] = [];
+
+  for (const candidate of pageCandidates) {
+    if (candidate.type === "direct") {
+      const otherEmail = candidate.otherEmail;
+      const readKey = directThreadReadKey(myEmail, otherEmail);
+      const messages = await readThreadMessages(resolveStoragePath("messages", `${conversationStorageKey(myEmail, otherEmail)}.json`));
+      const { preview, stats } = updateThreadStats(
+        messages,
+        myEmail,
+        Math.max(0, Number(readMap[readKey] || 0)),
+        normalizeVisibilityState(visibilityMap[readKey]),
+        (message) => normalizeEmail(message.from) === otherEmail,
+        encryptionKey,
+        candidate.latestTime
+      );
+      const user = userMap.get(otherEmail) || null;
+      const label = normalizeName(user?.name) || emailLocalPart(otherEmail);
+
+      items.push({
+        avatarInitial: avatarInitial(label),
+        avatarUrl: directAvatarUrl(user),
+        hasUnseenReaction: stats.latestReactionTime > 0,
+        label: `چت با ${label}`,
+        latestReactionAt: stats.latestReactionTime,
+        latestUnreadAt: stats.latestUnreadTime,
+        notificationPreview: preview,
+        notificationSenderLabel: label,
+        threadId: `direct:${otherEmail}`,
+        type: "direct",
+        unread: stats.unreadCount,
+        updatedAt: stats.lastActivityTime,
+        url: `chat?cid=${encodeURIComponent(buildCid(myEmail, otherEmail))}`
+      });
+      continue;
+    }
+
+    const group = candidate.group;
     const readKey = groupThreadReadKey(group.id);
     const messages = await readThreadMessages(resolveStoragePath("messages", `group_${group.id}.json`));
     const { preview, stats } = updateThreadStats(
@@ -631,7 +688,7 @@ async function buildRecentThreadItems(myEmail: string): Promise<RecentThreadItem
         return sender !== "" && sender !== myEmail;
       },
       encryptionKey,
-      Math.max(0, Number(group.updated_at || 0))
+      candidate.latestTime
     );
     const latestUnreadSenderLabel = stats.latestUnreadSender !== ""
       ? normalizeName(userMap.get(stats.latestUnreadSender)?.name) || emailLocalPart(stats.latestUnreadSender)
@@ -654,37 +711,52 @@ async function buildRecentThreadItems(myEmail: string): Promise<RecentThreadItem
     });
   }
 
-  return items.sort((left, right) => (
+  const threads = items.sort((left, right) => (
     right.updatedAt === left.updatedAt
       ? left.label.localeCompare(right.label, "fa")
       : right.updatedAt - left.updatedAt
   ));
+
+  return {
+    threads,
+    total: candidates.length
+  };
 }
 
-export async function buildRecentThreadsResponse(cookieHeader: string | undefined, since: number) {
+export async function buildRecentThreadsResponse(cookieHeader: string | undefined, since: number, limit = 10, offset = 0) {
   const myEmail = await resolveAuthenticatedUserEmail(cookieHeader);
   if (myEmail === "") {
     throw new Error("UNAUTHENTICATED");
   }
 
   const version = await currentRecentThreadVersion(myEmail);
-  if (since > 0 && since === version) {
+  const normalizedLimit = Math.max(1, Math.min(1000, Math.floor(Number(limit) || 10)));
+  const normalizedOffset = Math.max(0, Math.floor(Number(offset) || 0));
+  if (normalizedOffset === 0 && since > 0 && since === version) {
     const unchangedResponse: MigrationRecentThreadsResponse = {
+      hasMore: false,
+      limit: normalizedLimit,
       ok: true,
+      offset: normalizedOffset,
       unchanged: true,
       version,
-      threads: []
+      threads: [],
+      total: 0
     };
 
     return unchangedResponse;
   }
 
-  const threads = await buildRecentThreadItems(myEmail);
+  const { threads, total } = await buildRecentThreadPage(myEmail, normalizedLimit, normalizedOffset);
   const response: MigrationRecentThreadsResponse = {
+    hasMore: normalizedOffset + threads.length < total,
+    limit: normalizedLimit,
     ok: true,
+    offset: normalizedOffset,
     unchanged: false,
     version,
-    threads
+    threads,
+    total
   };
 
   return response;

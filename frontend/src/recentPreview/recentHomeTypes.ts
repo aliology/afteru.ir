@@ -24,8 +24,11 @@ export interface RecentHomeController {
 
 export interface RecentThreadsController {
   errorMessage: string;
+  handleLoadMore: () => void;
   handleThreadOpen: (threadId: string) => void;
+  hasMore: boolean;
   isLoading: boolean;
+  isLoadingMore: boolean;
   threads: RecentThreadItem[];
 }
 

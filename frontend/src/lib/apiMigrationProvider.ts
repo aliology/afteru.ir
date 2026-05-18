@@ -343,6 +343,9 @@ export function createApiRecentApi(): MigrationRecentApi {
       });
 
       return {
+        hasMore: payload.hasMore,
+        limit: payload.limit,
+        offset: payload.offset,
         unchanged: payload.unchanged,
         version: payload.version,
         threads: Array.isArray(payload.threads)
@@ -350,7 +353,8 @@ export function createApiRecentApi(): MigrationRecentApi {
               ...thread,
               avatarUrl: rewriteApiAssetUrl(url, thread.avatarUrl)
             }))
-          : []
+          : [],
+        total: payload.total
       };
     },
     async logoutHome(url, body) {
