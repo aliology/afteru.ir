@@ -1,5 +1,5 @@
 // Bump version when caching strategy changes so stale entries are evicted.
-const STATIC_CACHE = 'afteru-static-v6';
+const STATIC_CACHE = 'afteru-static-v7';
 const STATIC_CACHE_PREFIX = 'afteru-static-';
 const PRECACHE_URLS = [
     '/',

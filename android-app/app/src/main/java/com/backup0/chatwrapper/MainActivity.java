@@ -61,11 +61,12 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 public class MainActivity extends AppCompatActivity {
-    private static final String WEBVIEW_APP_VERSION = "1.2.1";
+    private static final String WEBVIEW_APP_VERSION = "1.2.2";
     private static final String NOTIFICATION_CHANNEL_ID = "messages";
     private static final String EXTRA_NOTIFICATION_URL = "notification_url";
     private static final String APP_PREFS = "afteru_prefs";
     private static final String PREF_NOTIFICATION_PERMISSION_REQUESTED = "notification_permission_requested";
+    private static final String PREF_WEBVIEW_CACHE_VERSION = "webview_cache_version";
     private WebView webView;
     private LinearLayout errorContainer;
     private Button retryButton;
@@ -419,6 +420,39 @@ public class MainActivity extends AppCompatActivity {
 
     private void markNotificationPermissionRequested() {
         appPreferences().edit().putBoolean(PREF_NOTIFICATION_PERMISSION_REQUESTED, true).apply();
+    }
+
+    private boolean webViewCacheRefreshNeeded() {
+        return !WEBVIEW_APP_VERSION.equals(appPreferences().getString(PREF_WEBVIEW_CACHE_VERSION, ""));
+    }
+
+    private void markWebViewCacheRefreshed() {
+        appPreferences().edit().putString(PREF_WEBVIEW_CACHE_VERSION, WEBVIEW_APP_VERSION).apply();
+    }
+
+    private void refreshWebCachesForAppUpdate() {
+        if (webView == null || !webViewCacheRefreshNeeded()) {
+            return;
+        }
+
+        try {
+            webView.clearCache(true);
+        } catch (Exception ignored) {
+        }
+
+        String script = "(function(){"
+            + "var tasks=[];"
+            + "if(window.caches&&caches.keys){tasks.push(caches.keys().then(function(keys){return Promise.all(keys.map(function(key){return key.indexOf('afteru-static-')===0?caches.delete(key):false;}));}));}"
+            + "if(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations){tasks.push(navigator.serviceWorker.getRegistrations().then(function(regs){return Promise.all(regs.map(function(reg){return reg.unregister();}));}));}"
+            + "return Promise.all(tasks).then(function(){return true;}).catch(function(){return false;});"
+            + "})()";
+
+        webView.evaluateJavascript(script, value -> {
+            markWebViewCacheRefreshed();
+            if (webView != null) {
+                webView.reload();
+            }
+        });
     }
 
     private String notificationPermissionState() {
@@ -1105,6 +1139,7 @@ public class MainActivity extends AppCompatActivity {
                 super.onPageFinished(view, url);
                 if (!"about:blank".equals(url)) {
                     hideLoadError();
+                    refreshWebCachesForAppUpdate();
                 }
                 maybeNavigatePendingUrl();
             }

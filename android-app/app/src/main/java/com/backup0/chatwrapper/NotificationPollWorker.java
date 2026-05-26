@@ -144,7 +144,7 @@ public class NotificationPollWorker extends Worker {
         connection.setUseCaches(false);
         connection.setRequestProperty("Accept", "application/json");
         connection.setRequestProperty("X-Requested-With", "XMLHttpRequest");
-        connection.setRequestProperty("User-Agent", "AfteruAppBackgroundPoll/1.2.1");
+        connection.setRequestProperty("User-Agent", "AfteruAppBackgroundPoll/1.2.2");
 
         String cookies = CookieManager.getInstance().getCookie(apiUrl);
         if (cookies != null && !cookies.trim().isEmpty()) {

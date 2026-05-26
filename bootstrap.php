@@ -2040,7 +2040,7 @@ function app_download_meta_cache_path() {
 }
 
 function app_site_notice_updated_timestamp() {
-    return (new DateTimeImmutable('2026-05-15 23:11:56', new DateTimeZone('Europe/Berlin')))->getTimestamp();
+    return (new DateTimeImmutable('2026-05-26 19:15:02', new DateTimeZone('Europe/Berlin')))->getTimestamp();
 }
 
 function app_site_notice_primary_text() {
