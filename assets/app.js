@@ -2649,13 +2649,6 @@ document.addEventListener('DOMContentLoaded', function() {
         throw lastError || new Error('MediaRecorder unavailable');
     }
 
-    function recorderMimeNeedsSingleBlob(mimeType) {
-        const normalized = String(mimeType || '').toLowerCase();
-        return normalized.indexOf('mp4') !== -1
-            || normalized.indexOf('m4a') !== -1
-            || normalized.indexOf('aac') !== -1;
-    }
-
     function resolveAbsoluteUrl(url) {
         const rawUrl = String(url || '').trim();
         if (rawUrl === '') {
@@ -3413,11 +3406,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
             });
 
-            if (recorderMimeNeedsSingleBlob(activeRecordingMimeType)) {
-                recorder.start();
-            } else {
-                recorder.start(1000);
-            }
+            recorder.start();
             isRecordingVoice = true;
             updateVoiceRecordingModal(0);
             recordingTicker = window.setInterval(function() {
@@ -3596,12 +3585,6 @@ document.addEventListener('DOMContentLoaded', function() {
         }, { once: true });
 
         try {
-            if (!recorderMimeNeedsSingleBlob(mimeType) && typeof recorder.requestData === 'function' && recorder.state === 'recording') {
-                try {
-                    recorder.requestData();
-                } catch (ignored) {
-                }
-            }
             recorder.stop();
         } catch (error) {
             stopActiveRecorderStream();
@@ -5772,21 +5755,14 @@ document.addEventListener('DOMContentLoaded', function() {
             return true;
         }
 
-        if (encryptedMessageUnlockAttempted && window.CHAT_CRYPTO_ALLOW_PASSWORD_PROMPT === false) {
-            return false;
-        }
-
         encryptedMessageUnlockAttempted = true;
-        const previousPromptSetting = window.CHAT_CRYPTO_ALLOW_PASSWORD_PROMPT;
-        window.CHAT_CRYPTO_ALLOW_PASSWORD_PROMPT = true;
 
         try {
             await window.ChatCrypto.ensureCurrentUserReady();
             return true;
         } catch (error) {
-            window.CHAT_CRYPTO_ALLOW_PASSWORD_PROMPT = previousPromptSetting;
             if (window.ChatCrypto.setStatus) {
-                window.ChatCrypto.setStatus(error && error.message ? error.message : 'راه‌اندازی رمزنگاری انجام نشد.', true);
+                window.ChatCrypto.setStatus('کلید خصوصی این دستگاه هنوز آماده نیست. پیام‌های جدید با رمزنگاری سمت سرور ذخیره می‌شوند.', true);
             }
             return false;
         }
@@ -5805,7 +5781,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     }
                     text = await window.ChatCrypto.decryptMessage(row);
                 } catch (error) {
-                    text = 'این پیام رمزنگاری‌شده است و کلید خصوصی این دستگاه هنوز آماده نیست.';
+                    text = 'این پیام رمزنگاری‌شده در این دستگاه هنوز قابل خواندن نیست. یک بار از صفحه ورود با رمز عبور وارد شوید تا کلید گفتگوها بدون درخواست دوباره آماده شود.';
                 }
             }
             return {
@@ -6637,6 +6613,11 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     async function answerIncomingVideoCall() {
+        if (callUsesSpecialVideoMode(currentCall)) {
+            await answerIncomingSpecialVideoCall();
+            return;
+        }
+
         if (
             !currentCall
             || !callUsesVideoMode(currentCall)
@@ -7526,7 +7507,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     if (videoAnswerButton) {
         videoAnswerButton.addEventListener('click', function() {
-            answerIncomingVideoCall();
+            answerIncomingCall();
         });
     }
 
@@ -7974,21 +7955,24 @@ document.addEventListener('DOMContentLoaded', function() {
 
         setComposerEnabled(false, 'در حال آماده‌سازی گفتگو...');
 
-        if (window.CHAT_CRYPTO_ALLOW_PASSWORD_PROMPT !== false || (window.ChatCrypto.isCurrentUserUnlocked && window.ChatCrypto.isCurrentUserUnlocked())) {
-            try {
-                await window.ChatCrypto.ensureCurrentUserReady();
-            } catch (error) {
-                if (window.CHAT_CRYPTO_ALLOW_PASSWORD_PROMPT !== false) {
-                    setComposerEnabled(false, 'برای باز کردن چت باید رمز عبور را وارد کنید.');
-                    appendSystemMessage(error.message || 'راه‌اندازی رمزنگاری انجام نشد.');
-                    return;
-                }
+        let cryptoReady = false;
+        try {
+            await window.ChatCrypto.ensureCurrentUserReady();
+            cryptoReady = true;
+        } catch (error) {
+            if (window.CHAT_CRYPTO_ALLOW_PASSWORD_PROMPT !== false) {
+                setComposerEnabled(false, 'برای باز کردن چت باید رمز عبور را وارد کنید.');
+                appendSystemMessage(error.message || 'راه‌اندازی رمزنگاری انجام نشد.');
+                return;
             }
         }
 
         chatReady = true;
         setComposerEnabled(true, 'پیام خود را بنویسید...');
-        window.ChatCrypto.setStatus('رمزنگاری گفتگو فعال است.', false);
+        window.ChatCrypto.setStatus(
+            cryptoReady ? 'رمزنگاری گفتگو فعال است.' : 'گفتگو آماده است. پیام‌های جدید تا زمان آماده شدن کلید خصوصی با رمزنگاری سمت سرور ذخیره می‌شوند.',
+            false
+        );
         if (isGroupChat) {
             const peerKeys = groupPeerKeys();
             if (!window.ChatCrypto.hasAllPeerPublicKeys(peerKeys)) {

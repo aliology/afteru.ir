@@ -6,7 +6,7 @@
     const PRIVATE_PERSISTED_STATE_KEY = 'chat_unlocked_private_state';
     const PRIVATE_BOX_LOCAL_PREFIX = 'chat_private_key_box:';
     const PENDING_AUTH_KEY = 'chat_pending_auth';
-    const PENDING_PASSWORD_TTL_MS = 45000;
+    const PENDING_PASSWORD_TTL_MS = 10 * 60 * 1000;
     const PRIVATE_PERSISTED_TTL_MS = 30 * 24 * 60 * 60 * 1000;
     const PBKDF2_ITERATIONS = 210000;
     const PRIVATE_BOX_VERSION = 'pbkdf2-aes-gcm-v1';
@@ -1112,6 +1112,10 @@
                 } catch (error) {
                     if (error && error.code !== 'private-key-auth-failed') {
                         throw error;
+                    }
+
+                    if (!passwordPromptAllowed()) {
+                        throw new Error('کلید خصوصی این دستگاه آماده نیست؛ گفتگو بدون درخواست رمز عبور باز شد.');
                     }
 
                     const shouldReset = window.confirm('کلید خصوصی با این رمز عبور باز نشد. احتمالاً هنگام راه‌اندازی اولیه رمز عبور اشتباه وارد شده است. اگر کلیدها را از نو بسازید، پیام‌های رمزنگاری‌شده قبلی دیگر قابل خواندن نخواهند بود. آیا بازسازی انجام شود؟');
