@@ -5,6 +5,7 @@
     const PRIVATE_EMAIL_KEY = 'chat_unlocked_private_email';
     const PRIVATE_PERSISTED_STATE_KEY = 'chat_unlocked_private_state';
     const PRIVATE_BOX_LOCAL_PREFIX = 'chat_private_key_box:';
+    const LOCAL_RECOVERY_SECRET_PREFIX = 'chat_local_key_recovery_secret:';
     const PENDING_AUTH_KEY = 'chat_pending_auth';
     const PENDING_PASSWORD_TTL_MS = 10 * 60 * 1000;
     const PRIVATE_PERSISTED_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -611,6 +612,49 @@
         }
     }
 
+    function localRecoverySecretStorageKey(email) {
+        const normalizedEmail = normalizeEmail(email);
+        return normalizedEmail ? (LOCAL_RECOVERY_SECRET_PREFIX + normalizedEmail) : '';
+    }
+
+    function createLocalRecoverySecret() {
+        const bytes = new Uint8Array(32);
+        window.crypto.getRandomValues(bytes);
+        return bytesToBase64(bytes);
+    }
+
+    function getOrCreateLocalRecoveryPassword(email) {
+        const storageKey = localRecoverySecretStorageKey(email);
+        if (!storageKey) {
+            return createLocalRecoverySecret();
+        }
+
+        try {
+            const existing = String(window.localStorage.getItem(storageKey) || '');
+            if (existing !== '') {
+                return existing;
+            }
+
+            const created = createLocalRecoverySecret();
+            window.localStorage.setItem(storageKey, created);
+            return created;
+        } catch (error) {
+            return createLocalRecoverySecret();
+        }
+    }
+
+    async function passwordForKeyRecovery(email, message) {
+        try {
+            return await requestVerifiedPassword(email, message);
+        } catch (error) {
+            if (passwordPromptAllowed()) {
+                throw error;
+            }
+
+            return getOrCreateLocalRecoveryPassword(email);
+        }
+    }
+
     function ensurePasswordPromptUi() {
         let overlay = document.getElementById('chat-password-prompt');
         if (overlay) {
@@ -1063,7 +1107,7 @@
 
             if (!hasAnyStoredKeyMaterial) {
                 setStatus('در حال ساخت کلیدهای رمزنگاری گفتگوها...');
-                const password = await requestVerifiedPassword(email, 'برای فعال‌سازی رمزنگاری گفتگوها، رمز عبور حساب را وارد کنید:');
+                const password = await passwordForKeyRecovery(email, 'برای فعال‌سازی رمزنگاری گفتگوها، رمز عبور حساب را وارد کنید:');
 
                 const generated = await generateUserKeys(password);
                 await postKeyMaterial('store_keys', generated.publicJwk, generated.privateKeyBox);
@@ -1085,10 +1129,6 @@
                 };
             }
 
-            if (!storedPrivateKeyBox) {
-                throw new Error('کلید خصوصی ذخیره‌شده این حساب معتبر نیست. برای جلوگیری از از دست رفتن پیام‌های قبلی، بازسازی خودکار متوقف شد.');
-            }
-
             if (remotePrivateKeyBox) {
                 savePrivateKeyBoxLocally(email, remotePrivateKeyBox);
             }
@@ -1105,22 +1145,18 @@
 
             if (!privateJwk) {
                 setStatus('در حال باز کردن کلید خصوصی گفتگوها...');
-                const password = await requestVerifiedPassword(email, 'برای باز کردن گفتگوهای رمزنگاری‌شده، رمز عبور حساب را وارد کنید:');
+                const password = await passwordForKeyRecovery(email, 'برای باز کردن گفتگوهای رمزنگاری‌شده، رمز عبور حساب را وارد کنید:');
+
+                if (!storedPrivateKeyBox) {
+                    setStatus('کلید خصوصی این حساب پیدا نشد؛ در حال ساخت کلید جدید...');
+                    return regenerateKeysWithPassword(email, password);
+                }
 
                 try {
                     privateJwk = await openPrivateKeyBox(password, storedPrivateKeyBox);
                 } catch (error) {
                     if (error && error.code !== 'private-key-auth-failed') {
                         throw error;
-                    }
-
-                    if (!passwordPromptAllowed()) {
-                        throw new Error('کلید خصوصی این دستگاه آماده نیست؛ گفتگو بدون درخواست رمز عبور باز شد.');
-                    }
-
-                    const shouldReset = window.confirm('کلید خصوصی با این رمز عبور باز نشد. احتمالاً هنگام راه‌اندازی اولیه رمز عبور اشتباه وارد شده است. اگر کلیدها را از نو بسازید، پیام‌های رمزنگاری‌شده قبلی دیگر قابل خواندن نخواهند بود. آیا بازسازی انجام شود؟');
-                    if (!shouldReset) {
-                        throw new Error('رمز عبور برای باز کردن کلید خصوصی صحیح نیست.');
                     }
 
                     setStatus('در حال بازسازی کلیدهای رمزنگاری...');
