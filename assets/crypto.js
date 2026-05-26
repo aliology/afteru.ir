@@ -643,7 +643,7 @@
         }
     }
 
-    async function passwordForKeyRecovery(email, message) {
+    async function passwordForNewKeyRecovery(email, message) {
         try {
             return await requestVerifiedPassword(email, message);
         } catch (error) {
@@ -1048,6 +1048,43 @@
         }
     }
 
+    async function requestPrivateKeyPasswordWithPrompt(email, box) {
+        let password = takePendingPassword(email);
+        let errorMessage = '';
+        let triedLocalRecoverySecret = false;
+
+        while (true) {
+            if (!password && !triedLocalRecoverySecret) {
+                triedLocalRecoverySecret = true;
+                password = readLocal(localRecoverySecretStorageKey(email)) || '';
+            }
+
+            if (!password) {
+                password = await showPasswordPrompt(
+                    'برای خواندن پیام‌های رمزنگاری‌شده، رمز عبور حساب را وارد کنید. اگر رمز عبور حساب را عوض کرده‌اید، رمز عبور قبلی را هم امتحان کنید.',
+                    errorMessage
+                );
+                if (!password) {
+                    throw new Error('برای خواندن پیام‌های رمزنگاری‌شده باید رمز عبور حساب را وارد کنید.');
+                }
+            }
+
+            try {
+                return await openPrivateKeyBox(password, box);
+            } catch (error) {
+                if (error && error.code !== 'private-key-auth-failed') {
+                    throw error;
+                }
+            }
+
+            clearPendingPassword();
+            password = '';
+            if (triedLocalRecoverySecret) {
+                errorMessage = 'این رمز عبور کلید خصوصی پیام‌ها را باز نکرد.';
+            }
+        }
+    }
+
     async function regenerateKeysWithPassword(email, password) {
         const generated = await generateUserKeys(password);
         await postKeyMaterial('replace_keys', generated.publicJwk, generated.privateKeyBox);
@@ -1107,7 +1144,7 @@
 
             if (!hasAnyStoredKeyMaterial) {
                 setStatus('در حال ساخت کلیدهای رمزنگاری گفتگوها...');
-                const password = await passwordForKeyRecovery(email, 'برای فعال‌سازی رمزنگاری گفتگوها، رمز عبور حساب را وارد کنید:');
+                const password = await passwordForNewKeyRecovery(email, 'برای فعال‌سازی رمزنگاری گفتگوها، رمز عبور حساب را وارد کنید:');
 
                 const generated = await generateUserKeys(password);
                 await postKeyMaterial('store_keys', generated.publicJwk, generated.privateKeyBox);
@@ -1145,23 +1182,14 @@
 
             if (!privateJwk) {
                 setStatus('در حال باز کردن کلید خصوصی گفتگوها...');
-                const password = await passwordForKeyRecovery(email, 'برای باز کردن گفتگوهای رمزنگاری‌شده، رمز عبور حساب را وارد کنید:');
 
                 if (!storedPrivateKeyBox) {
+                    const password = await passwordForNewKeyRecovery(email, 'برای باز کردن گفتگوهای رمزنگاری‌شده، رمز عبور حساب را وارد کنید:');
                     setStatus('کلید خصوصی این حساب پیدا نشد؛ در حال ساخت کلید جدید...');
                     return regenerateKeysWithPassword(email, password);
                 }
 
-                try {
-                    privateJwk = await openPrivateKeyBox(password, storedPrivateKeyBox);
-                } catch (error) {
-                    if (error && error.code !== 'private-key-auth-failed') {
-                        throw error;
-                    }
-
-                    setStatus('در حال بازسازی کلیدهای رمزنگاری...');
-                    return regenerateKeysWithPassword(email, password);
-                }
+                privateJwk = await requestPrivateKeyPasswordWithPrompt(email, storedPrivateKeyBox);
 
                 if (storedPublicJwk) {
                     const openedKeyMatchesCurrentPublicKey = await publicKeyMatchesPrivateKey(storedPublicJwk, privateJwk);
