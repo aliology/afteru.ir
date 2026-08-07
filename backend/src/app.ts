@@ -6,7 +6,7 @@ import Fastify from "fastify";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { startProductionMaintenance } from "./maintenance";
 import { registerMigrationRoutes } from "./migration/registerMigrationRoutes";
-import { buildProductionReadinessReport } from "./productionReadiness";
+import { buildProductionReadinessReport, publicProductionReadinessReport } from "./productionReadiness";
 import { runtimeConfig } from "./runtimeConfig";
 
 const moduleDir = dirname(fileURLToPath(import.meta.url));
@@ -91,10 +91,13 @@ export function createApp() {
 
   app.addHook("onRequest", async (_request, reply) => {
     reply.header("x-content-type-options", "nosniff");
-    reply.header("referrer-policy", "strict-origin-when-cross-origin");
-    reply.header("x-frame-options", "SAMEORIGIN");
+    reply.header("referrer-policy", "no-referrer");
+    reply.header("x-frame-options", "DENY");
     reply.header("cross-origin-opener-policy", "same-origin");
+    reply.header("cross-origin-resource-policy", "same-origin");
+    reply.header("x-permitted-cross-domain-policies", "none");
     reply.header("permissions-policy", "camera=(self), microphone=(self), geolocation=()");
+    reply.header("content-security-policy", "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; manifest-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self'");
   });
 
   app.addContentTypeParser(/^multipart\/form-data(?:;.*)?$/iu, (_request, payload, done) => {
@@ -111,7 +114,7 @@ export function createApp() {
       ok: readiness.ok,
       service: "afteru-backend",
       phase: "production-react-cutover",
-      readiness,
+      readiness: publicProductionReadinessReport(readiness),
       runtime: {
         bodyLimitBytes: config.bodyLimitBytes,
         publicOriginConfigured: config.publicOrigin !== "",
@@ -127,7 +130,7 @@ export function createApp() {
       reply.code(503);
     }
 
-    return readiness;
+    return publicProductionReadinessReport(readiness);
   });
 
   app.register(registerMigrationRoutes);
@@ -224,8 +227,9 @@ export function createApp() {
 
   app.get("/assets/*", async (request, reply) => {
     const assetPath = String((request.params as { "*": string })["*"] || "");
-    const resolvedPath = resolve(frontendDistRoot, "assets", assetPath);
-    if (!resolvedPath.startsWith(resolve(frontendDistRoot, "assets"))) {
+    const assetRoot = resolve(frontendDistRoot, "assets");
+    const resolvedPath = resolve(assetRoot, assetPath);
+    if (!resolvedPath.startsWith(`${assetRoot}/`)) {
       reply.code(404);
       return "NOT_FOUND";
     }

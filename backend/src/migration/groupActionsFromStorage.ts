@@ -6,6 +6,7 @@ import type {
   MigrationChatGroupActionResponse
 } from "@afteru/shared";
 import { resolveAuthenticatedUserEmail, verifyPhpCsrfToken } from "./phpSession";
+import { withStorageMutationLock } from "./storageMutationLock";
 import { resolveStoragePath } from "./storagePaths";
 
 interface StoredMedia {
@@ -151,7 +152,7 @@ function normalizedGroup(group: StoredGroup): StoredGroup {
   };
 }
 
-export async function submitGroupActionFromStorage(
+async function submitGroupActionUnlocked(
   cookieHeader: string | undefined,
   body: MigrationChatGroupActionBody
 ): Promise<MigrationChatGroupActionResponse> {
@@ -260,4 +261,11 @@ export async function submitGroupActionFromStorage(
     ok: true,
     redirectUrl
   };
+}
+
+export async function submitGroupActionFromStorage(
+  cookieHeader: string | undefined,
+  body: MigrationChatGroupActionBody
+): Promise<MigrationChatGroupActionResponse> {
+  return withStorageMutationLock(() => submitGroupActionUnlocked(cookieHeader, body));
 }

@@ -10,6 +10,7 @@ import type {
   MigrationRtcDescription
 } from "@afteru/shared";
 import { resolveAuthenticatedUserEmail } from "./phpSession";
+import { withStorageMutationLock } from "./storageMutationLock";
 import { resolveStoragePath } from "./storagePaths";
 
 interface StoredUser {
@@ -969,22 +970,24 @@ async function updateThreadVoiceSeen(messagePath: string, messageIds: Set<string
     return;
   }
 
-  const messages = await readThreadMessages(messagePath);
-  let changed = false;
-  const nextMessages = messages.map((message, index) => {
-    const messageId = resolveMessageId(message, index);
-    if (!messageIds.has(messageId)) {
-      return message;
+  await withStorageMutationLock(async () => {
+    const messages = await readThreadMessages(messagePath);
+    let changed = false;
+    const nextMessages = messages.map((message, index) => {
+      const messageId = resolveMessageId(message, index);
+      if (!messageIds.has(messageId)) {
+        return message;
+      }
+
+      const nextMessage = markVoiceSeen(message, readerEmail);
+      changed = changed || nextMessage.changed;
+      return nextMessage.message;
+    });
+
+    if (changed) {
+      await writeJsonFile(messagePath, nextMessages);
     }
-
-    const nextMessage = markVoiceSeen(message, readerEmail);
-    changed = changed || nextMessage.changed;
-    return nextMessage.message;
   });
-
-  if (changed) {
-    await writeJsonFile(messagePath, nextMessages);
-  }
 }
 
 async function touchRecentThreadsVersion(myEmail: string) {
@@ -999,18 +1002,20 @@ async function updateThreadReadTimestamp(myEmail: string, threadKey: string, nex
     return;
   }
 
-  const readPath = resolveStoragePath("read", `${createHash("md5").update(myEmail).digest("hex")}.json`);
-  const readMap = await readJsonFile<Record<string, number>>(readPath, {});
-  const currentReadTime = Math.max(0, Number(readMap[threadKey] || 0));
-  if (nextReadTime <= currentReadTime) {
-    return;
-  }
+  await withStorageMutationLock(async () => {
+    const readPath = resolveStoragePath("read", `${createHash("md5").update(myEmail).digest("hex")}.json`);
+    const readMap = await readJsonFile<Record<string, number>>(readPath, {});
+    const currentReadTime = Math.max(0, Number(readMap[threadKey] || 0));
+    if (nextReadTime <= currentReadTime) {
+      return;
+    }
 
-  await writeJsonFile(readPath, {
-    ...readMap,
-    [threadKey]: nextReadTime
+    await writeJsonFile(readPath, {
+      ...readMap,
+      [threadKey]: nextReadTime
+    });
+    await touchRecentThreadsVersion(myEmail);
   });
-  await touchRecentThreadsVersion(myEmail);
 }
 
 function buildFetchedMessageSlice(messages: StoredMessageRow[], lastTime: number, beforeTime: number, limit: number) {

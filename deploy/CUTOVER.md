@@ -8,10 +8,11 @@ This runbook assumes the TypeScript backend and React frontend are built from th
 2. Back up the production storage directory.
 3. Deploy the repository to `/opt/afteru`.
 4. Copy `deploy/afteru.env.example` to `/etc/afteru/afteru.env` and edit every path/domain.
-5. Set `AFTERU_USER_STORAGE_MODE` to the PHP production mode. Stop here if it is `db` or `hybrid`; those modes are not yet supported by the Node backend.
-6. Put the server fallback key in `CHAT_ENCRYPTION_KEY_FILE`, or set `CHAT_ENCRYPTION_KEY`.
-7. Install `deploy/afteru.service` as the systemd service.
-8. Prepare the Nginx config from `deploy/nginx-afteru.conf`, but do not switch traffic yet.
+5. Set `AFTERU_USER_STORAGE_MODE` to the PHP production mode. For `db` or `hybrid`, also configure the `AFTERU_DB_*` variables and require the parity check to pass. Expose the same values to PHP-FPM so the untouched PHP rollback reads the same user store; `config.user-storage.php` no longer contains database credentials.
+6. Set `AFTERU_WRITER_INSTANCES=1`. Do not use Node cluster mode, PM2 multi-instance mode, or multiple application replicas while storage is file-backed.
+7. Put the server fallback key in `CHAT_ENCRYPTION_KEY_FILE`, or set `CHAT_ENCRYPTION_KEY`.
+8. Install `deploy/afteru.service` as the systemd service.
+9. Prepare the Nginx config from `deploy/nginx-afteru.conf`, but do not switch traffic yet.
 
 ## Pre-Cutover Commands
 
@@ -19,11 +20,8 @@ Run these on the server:
 
 ```bash
 cd /opt/afteru
-npm install
-npm run build
-CHAT_STORAGE_DIR=/var/lib/afteru/storage npm run audit:storage
-CHAT_STORAGE_DIR=/var/lib/afteru/storage npm run preflight
-AFTERU_SMOKE_PORT=3210 npm run smoke:production
+npm ci
+AFTERU_RUN_SMOKE=1 npm run release:gate
 ```
 
 Fix every blocker before continuing. Warnings can be accepted only if they are understood and documented.

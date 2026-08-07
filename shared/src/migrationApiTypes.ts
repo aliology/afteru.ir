@@ -29,6 +29,7 @@ export const migrationApiRoutes = {
   notificationPushPoll: "/api/migration/notification/push-poll",
   notificationPushPublicKey: "/api/migration/notification/push-public-key",
   notificationPushSubscribe: "/api/migration/notification/push-subscribe",
+  notificationPushUnsubscribe: "/api/migration/notification/push-unsubscribe",
   notificationPushTest: "/api/migration/notification/push-test",
   recentIncomingCalls: "/api/migration/recent/incoming-calls",
   recentMessageNotifications: "/api/migration/recent/message-notifications",
@@ -140,6 +141,12 @@ export interface MigrationNotificationPushSubscribeBody {
   subscription: string;
 }
 
+export interface MigrationNotificationPushUnsubscribeBody {
+  action: "push_unsubscribe";
+  csrf_token: string;
+  subscription: string;
+}
+
 export interface MigrationNotificationPushTestBody {
   action: "push_test_notification";
   csrf_token: string;
@@ -181,6 +188,7 @@ export interface MigrationAuthSessionResponse {
 
 export interface MigrationAuthSubmitBody {
   authMode: "login" | "register";
+  csrfToken: string;
   email: string;
   password?: string;
   authHash?: string;

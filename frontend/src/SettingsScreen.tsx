@@ -143,6 +143,7 @@ export function SettingsScreen() {
   const [notificationStatus, setNotificationStatus] = useState("در حال بررسی وضعیت اعلان مرورگر...");
   const [notificationStatusIsSuccess, setNotificationStatusIsSuccess] = useState(false);
   const [notificationPermission, setNotificationPermission] = useState("default");
+  const [notificationEnabled, setNotificationEnabled] = useState(true);
   const [notificationSoundEnabled, setNotificationSoundEnabled] = useState(() => window.localStorage.getItem("notif_pref_sound") === "1");
   const [notificationVibrateEnabled, setNotificationVibrateEnabled] = useState(() => window.localStorage.getItem("notif_pref_vibrate") === "1");
   const [notice, setNotice] = useState("");
@@ -286,7 +287,9 @@ export function SettingsScreen() {
 
   function refreshNotificationUi(currentSettings = settings) {
     const currentPermission = window.SiteNotifications?.permission?.() || "unsupported";
+    const isEnabled = window.SiteNotifications?.notificationsEnabled?.() !== false;
     setNotificationPermission(currentPermission);
+    setNotificationEnabled(isEnabled);
 
     if (!window.SiteNotifications || !window.SiteNotifications.isSupported?.()) {
       if (isIOSDevice() && !isStandaloneMode()) {
@@ -302,11 +305,15 @@ export function SettingsScreen() {
     }
 
     try {
-      window.AfteruAndroid?.configureBackgroundNotifications?.(window.location.origin, currentPermission === "granted");
+      window.AfteruAndroid?.configureBackgroundNotifications?.(window.location.origin, currentPermission === "granted" && isEnabled);
     } catch {
     }
 
     if (currentPermission === "granted") {
+      if (!isEnabled) {
+        setBrowserNotificationStatus("اعلان مرورگر از داخل برنامه غیرفعال است.", false);
+        return;
+      }
       const transport = notificationTransport(currentSettings);
       if (transport && typeof window.SiteNotifications.ensurePushSubscription === "function") {
         window.SiteNotifications.ensurePushSubscription(transport).catch(() => undefined);
@@ -337,6 +344,10 @@ export function SettingsScreen() {
     try {
       const beforePermission = window.SiteNotifications.permission();
       if (beforePermission === "granted") {
+        const transport = notificationTransport(settings);
+        if (transport && window.SiteNotifications.notificationsEnabled?.() === false) {
+          await window.SiteNotifications.enableNotifications?.(transport);
+        }
         await window.SiteNotifications.ensureServiceWorkerRegistration?.();
         refreshNotificationUi(settings);
         return;
@@ -377,6 +388,20 @@ export function SettingsScreen() {
     } catch {
       refreshNotificationUi(settings);
     }
+  }
+
+  async function toggleBrowserNotifications() {
+    if (!settings || !window.SiteNotifications) return;
+    if (notificationPermission === "granted" && notificationEnabled) {
+      const transport = notificationTransport(settings);
+      if (transport) {
+        setBrowserNotificationStatus("در حال غیرفعال‌سازی اعلان...", false);
+        await window.SiteNotifications.disableNotifications?.(transport);
+      }
+      refreshNotificationUi(settings);
+      return;
+    }
+    await enableBrowserNotifications();
   }
 
   async function sendBrowserTestNotification() {
@@ -791,21 +816,21 @@ export function SettingsScreen() {
             <button
               type="button"
               className="migrationHomePrimaryButton"
-              disabled={notificationPermission === "granted" || notificationPermission === "unsupported"}
-              onClick={() => void enableBrowserNotifications()}
+              disabled={notificationPermission === "unsupported"}
+              onClick={() => void toggleBrowserNotifications()}
             >
-              فعال‌سازی اعلان مرورگر
+              {notificationPermission === "granted" && notificationEnabled ? "غیرفعال‌سازی اعلان مرورگر" : "فعال‌سازی اعلان مرورگر"}
             </button>
             <button
               type="button"
               className="migrationHomePrimaryButton"
-              disabled={notificationPermission !== "granted"}
+              disabled={notificationPermission !== "granted" || !notificationEnabled}
               onClick={() => void sendBrowserTestNotification()}
             >
               ارسال اعلان آزمایشی
             </button>
           </div>
-          {notificationPermission === "granted" ? (
+          {notificationPermission === "granted" && notificationEnabled ? (
             <div className="migrationSettingsNotificationPrefs">
               <label>
                 <input

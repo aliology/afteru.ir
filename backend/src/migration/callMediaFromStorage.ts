@@ -8,6 +8,7 @@ import type { MigrationCallMediaChunksResponse } from "@afteru/shared";
 import type { ParsedMultipartFile } from "./multipartFormData";
 import { parseMultipartFormDataRequest } from "./multipartFormData";
 import { resolveAuthenticatedUserEmail, verifyPhpCsrfToken } from "./phpSession";
+import { withStorageMutationLock } from "./storageMutationLock";
 import { resolveStoragePath } from "./storagePaths";
 
 type CallMediaKind = "audio" | "video";
@@ -314,7 +315,7 @@ async function writeCallChunk(kind: CallMediaKind, sessionId: string, senderEmai
   return chunk;
 }
 
-export async function pushCallMediaChunkFromStorage(request: FastifyRequest) {
+async function pushCallMediaChunkUnlocked(request: FastifyRequest) {
   const parsedForm = await parseMultipartFormDataRequest(request);
   const action = String(parsedForm.fields.action || "").trim();
   const kind: CallMediaKind = action === "call_video_push" ? "video" : "audio";
@@ -350,6 +351,10 @@ export async function pushCallMediaChunkFromStorage(request: FastifyRequest) {
       seq: chunk.seq
     }
   };
+}
+
+export async function pushCallMediaChunkFromStorage(request: FastifyRequest) {
+  return withStorageMutationLock(() => pushCallMediaChunkUnlocked(request));
 }
 
 export async function buildCallMediaChunksResponse(

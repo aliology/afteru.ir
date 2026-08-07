@@ -4,87 +4,65 @@ Audit date: 2026-08-07
 
 ## Decision
 
-Do not switch production traffic yet. The legacy PHP application must remain the production entrypoint until every blocker below is closed and the production storage/database are tested through the full acceptance matrix.
+Do not switch production traffic from this checkout yet. The application code now clears the identified automated compatibility gates, but the checked-in storage copy is not a complete production snapshot and no production MariaDB/staging/device acceptance result is available here. PHP remains the active, untouched rollback version.
 
-## Verified
+## Closed Code-Level Gaps
 
-- Shared, backend, and frontend production builds complete.
-- TypeScript type checks complete.
-- The built Node server serves the React shell, PWA files, legacy crypto asset, clean routes, and PHP-route redirects.
-- The React shell now loads the compatibility crypto runtime before the application bundle.
-- The React auth flow now preserves the just-entered password in the existing short-lived compatibility mechanism so the user's private key can be unlocked or created after navigation.
-- The PHP implementation and all PHP source files remain in place.
-- Public production still serves the PHP application; `/ready` is not currently routed to Node.
+- Node supports the PHP `json`, `db`, and `hybrid` user modes using the existing `afteru_users` schema. DB/hybrid startup fails unless MariaDB and `users.json` are in parity, and mutations keep the JSON rollback mirror synchronized.
+- Anonymous PHP-compatible sessions, auth/logout CSRF checks, `afteru_remember` issuance, restoration, rotation, expiry, and logout clearing are implemented.
+- Password and derived authentication hashes verify both legacy bcrypt and PHP Argon2id; new Node registrations/password changes use PHP's Argon2id parameter profile.
+- React loads the legacy crypto compatibility runtime before rendering and preserves the just-entered password only through the existing short-lived handoff.
+- Notification disable/unsubscribe exists in React and removes the authenticated browser subscription and queued events.
+- Detailed diagnostics require an authenticated settings administrator. Public health/readiness payloads do not expose filesystem paths or internal failure details.
+- Node sends the stricter CSP, frame, referrer, permissions, and cross-origin headers used for the replacement surface.
+- Read-modify-write mutations are serialized within the Node process. Read-state and voice-seen updates re-read under the lock. Readiness requires `AFTERU_WRITER_INSTANCES=1`; clustered/multi-replica operation remains intentionally unsupported while storage is file-backed.
+- The PHP fallback and Node server now take database credentials from environment variables. No current source file contains the removed database password.
+- The automated behavior check covers the React shell/security headers, anonymous session issuance, CSRF rejection, login, persistent-session restoration/rotation, notification unsubscribe, logout, registration, and concurrent registrations without a lost write.
+- Production dependencies report zero known vulnerabilities with `npm audit --omit=dev`.
 
-## Release Blockers
+## Remaining Release Blockers
 
-### 1. Production user database is unsupported
+### 1. The storage copy in this checkout is incomplete
 
-The PHP user repository supports `json`, `db`, and `hybrid`. The Node implementation currently reads and writes only `storage/users.json` in authentication, key storage, chat lookups, settings, profile/password changes, registration, and account deletion.
+The current audit finds 822 valid users, but no `messages/`, `recent/`, or `groups.json`, and 36 referenced profile images are absent. It therefore cannot prove historical messages, groups, recents, media, calls, or deletion behavior. Missing referenced media is a blocking integrity error because the React replacement must render the same user data as PHP.
 
-Cutting over a MariaDB/hybrid production would create split-brain user state: Node mutations would update JSON while PHP rollback would continue reading MariaDB. The readiness gate now refuses `db` and `hybrid`, and requires `AFTERU_USER_STORAGE_MODE` to be declared explicitly.
+Required on the server or a consistent staging clone:
 
-Required resolution:
+1. Point `CHAT_STORAGE_DIR` at the complete production storage tree; do not create empty placeholders.
+2. Run `npm run audit:storage` and resolve every blocker.
+3. Run `npm run preflight` with the real user-storage mode, encryption key, and `AFTERU_WRITER_INSTANCES=1`.
 
-1. Implement a Node user repository compatible with the existing `afteru_users` schema.
-2. Preserve the PHP dual-write/rollback semantics, or formally choose a single source of truth with a tested migration.
-3. Test registration, login, key updates, profile/password changes, self deletion, and admin deletion against a disposable copy of the production database.
+### 2. Production DB/rollback parity has not been exercised here
 
-### 2. Production flat-file snapshot is incomplete in this checkout
+The adapter and readiness checks compile and are fail-closed, but this workspace has no production MariaDB connection. Before cutover, configure the real `AFTERU_DB_*` values when mode is `db` or `hybrid`, verify exact JSON/DB parity, and test registration, key update, profile/password update, self deletion, and admin deletion against a disposable production clone. The same environment values must be available to PHP-FPM for rollback.
 
-The storage audit found 822 user records but no `messages/`, `recent/`, or `groups.json`. It also found missing profile files referenced by user records. This checkout cannot validate historical messages, recents, groups, media, encryption, calls, or deletion behavior.
+The database password that was previously present in source must also be rotated before production deployment because removing it from the current file does not remove it from Git history or any earlier copies.
 
-Required resolution:
+### 3. Staging and real-device acceptance is not signed off
 
-1. Take a consistent, read-only production snapshot containing the entire storage tree.
-2. Run `npm run audit:storage`, `npm run preflight`, and parity diagnostics against that snapshot.
-3. Do not manufacture empty directories to make the gate pass.
+Automated checks cannot establish visual parity, real push delivery, browser media permissions, or iPhone long-voice playback. Complete every row in `deploy/PRODUCTION_ACCEPTANCE.md` using two test users and the supported desktop/Android/iPhone devices.
 
-### 3. Persistent login/session parity is incomplete
+### 4. This workspace has no production deployment access
 
-PHP supports `afteru_remember` tokens, rotates them, restores sessions, and clears them on logout. Node currently creates only `PHPSESSID`; it neither restores nor rotates existing remember tokens. Users relying on “stay logged in” can be logged out during cutover, and rollback/session behavior has not been proven.
-
-Required resolution: implement and test byte-compatible remember-token restore, rotation, expiry, logout, and PHP-to-Node/Node-to-PHP rollback behavior.
-
-### 4. Authentication/CSRF parity is incomplete
-
-The PHP auth page establishes an anonymous session and validates its login CSRF token. The Node auth submission currently does not validate a CSRF token, and the dedicated Node logout route does not validate the token sent by React.
-
-Required resolution: add anonymous-session issuance plus auth/logout CSRF validation, then test rejected missing/invalid tokens.
-
-### 5. Notification settings parity is incomplete
-
-PHP exposes notification disable/unsubscribe behavior. The React settings UI does not offer the same enabled/disabled toggle, and the Node legacy API bridge does not implement `push_unsubscribe`.
-
-Required resolution: implement unsubscribe storage mutation, expose the React toggle, and test browser/PWA/native flows.
-
-### 6. Functional and device acceptance is incomplete
-
-The automated smoke test checks route/status/header availability. It does not prove encrypted send/decrypt, concurrent flat-file writes, group membership mutations, media retention, long iPhone voice playback, calls, push delivery, PWA upgrade, or account deletion.
-
-Required resolution: complete every row in `deploy/PRODUCTION_ACCEPTANCE.md` against a staging clone, including two-user and real-device tests.
-
-### 7. Production security parity needs review
-
-The PHP deployment currently sends a stricter CSP and additional browser isolation headers. The Node application exposes detailed readiness/diagnostic payloads containing internal paths unless protected by the reverse proxy.
-
-Required resolution: match the production security headers and restrict detailed readiness/diagnostics to local/admin access before exposing Node publicly.
+The replacement Nginx and systemd files are prepared, but no server/SSH deployment target is configured in this workspace. Traffic must not be changed until the server-side gate returns green and a fresh backup exists.
 
 ## Current Gate Result
 
 - Build: PASS
 - Typecheck: PASS
-- Storage audit: FAIL (`messages/` missing; referenced media missing)
-- Production preflight: FAIL (`messages/`, `recent/`, storage integrity; explicit user-store declaration when absent)
-- Local HTTP route checks: static/HTML/redirect checks PASS; overall smoke FAIL because readiness correctly reports the incomplete storage
-- External Node production check: not applicable; production still routes to PHP
+- Migration behavior: PASS
+- Production dependency audit: PASS (zero known production vulnerabilities)
+- Storage audit on checked-in copy: FAIL (missing storage tree and referenced profiles)
+- Production preflight on checked-in copy: FAIL (`messages/`, `recent/`, `groups.json`, and storage integrity)
+- External Node production check: not run; the public site remains on PHP
 
 ## Cutover Rule
 
 Traffic may switch only after:
 
-1. all automated gates pass against the real production storage mode and a complete storage snapshot;
-2. the acceptance matrix is signed off on staging;
-3. a fresh storage/database backup exists;
-4. Node starts with `AFTERU_REQUIRE_READY_ON_START=1`;
-5. rollback to untouched PHP has been rehearsed.
+1. `AFTERU_RUN_SMOKE=1 npm run release:gate` passes against the real production storage mode and complete storage tree;
+2. the MariaDB/JSON parity check passes when mode is `db` or `hybrid`;
+3. the acceptance matrix is signed off on staging;
+4. the exposed database credential is rotated and a fresh storage/database backup exists;
+5. Node starts with `AFTERU_REQUIRE_READY_ON_START=1` and `/ready` returns `200`;
+6. rollback to the untouched PHP application has been rehearsed.

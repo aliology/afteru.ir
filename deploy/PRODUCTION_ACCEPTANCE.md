@@ -25,6 +25,8 @@ Every automated gate must pass before production traffic is accepted:
 |---|---|---|
 | Build | `npm run build` | Pass |
 | Typecheck | `npm run check` | Pass |
+| Migration behavior | `npm run verify:migration` | Pass, including concurrent user writes |
+| Production dependency audit | `npm audit --omit=dev` | Zero vulnerabilities |
 | Storage audit | `npm run audit:storage` | Pass, or only accepted warnings |
 | Preflight | `npm run preflight` | Pass |
 | Local production smoke | `AFTERU_RUN_SMOKE=1 npm run release:gate` | Pass |
@@ -36,7 +38,7 @@ Each row must be tested on the Node/React version before PHP is disabled.
 
 | Area | Acceptance |
 |---|---|
-| Auth | Login, registration, stay logged in, logout, invalid password rate limit |
+| Auth | Login with legacy bcrypt and PHP Argon2id accounts, registration, stay logged in, logout, invalid password rate limit |
 | Session/CSRF | State-changing actions fail without a valid session/CSRF token |
 | Recent chats | Direct and group threads load, unread/reaction badges update, search/create group works |
 | Direct chat | Send/receive encrypted text, replies, edit own message, delete/hide for self, reactions |
@@ -73,6 +75,8 @@ Record the exact values before disabling PHP:
 | Storage backup path |  |
 | `CHAT_STORAGE_DIR` |  |
 | `AFTERU_PUBLIC_ORIGIN` |  |
+| `AFTERU_USER_STORAGE_MODE` and DB parity |  |
+| `AFTERU_WRITER_INSTANCES=1` verified |  |
 | `npm run release:gate` result |  |
 | `/ready` result |  |
 | Manual parity tester |  |

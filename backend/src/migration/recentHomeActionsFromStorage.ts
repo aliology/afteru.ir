@@ -6,6 +6,7 @@ import type {
   MigrationHomeRedirectResponse
 } from "@afteru/shared";
 import { resolveAuthenticatedUserEmail, verifyPhpCsrfToken } from "./phpSession";
+import { withStorageMutationLock } from "./storageMutationLock";
 import { resolveStoragePath } from "./storagePaths";
 
 interface StoredUser {
@@ -131,7 +132,7 @@ export async function searchRecentHomeUserFromStorage(
   };
 }
 
-export async function createRecentHomeGroupFromStorage(
+async function createRecentHomeGroupUnlocked(
   cookieHeader: string | undefined,
   body: Record<string, unknown>
 ): Promise<MigrationHomeChatLinkResponse> {
@@ -183,6 +184,13 @@ export async function createRecentHomeGroupFromStorage(
     ok: true,
     chatUrl: buildPreviewChatUrl({ gid: groupId })
   };
+}
+
+export async function createRecentHomeGroupFromStorage(
+  cookieHeader: string | undefined,
+  body: Record<string, unknown>
+): Promise<MigrationHomeChatLinkResponse> {
+  return withStorageMutationLock(() => createRecentHomeGroupUnlocked(cookieHeader, body));
 }
 
 export async function logoutRecentHomeFromStorage(

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { resolveStoragePath, resolveStorageRoot } from "./migration/storagePaths";
 import { runtimeConfig } from "./runtimeConfig";
 import { buildStorageIntegrityReport } from "./storageIntegrity";
+import { auditCompatibleUserStore } from "./migration/userStore";
 
 export interface ProductionReadinessCheck {
   detail?: string;
@@ -97,9 +98,8 @@ async function encryptionKeyConfigured() {
 
 export async function buildProductionReadinessReport() {
   const config = runtimeConfig();
+  const writerInstances = String(process.env.AFTERU_WRITER_INSTANCES || "").trim();
   const storageRoot = resolveStorageRoot();
-  const configuredUserStorageMode = String(process.env.AFTERU_USER_STORAGE_MODE || "").trim().toLowerCase();
-  const userStorageModeIsExplicit = ["json", "db", "hybrid"].includes(configuredUserStorageMode);
   const requiredStaticFiles = [
     resolve(frontendDistRoot, "index.html"),
     resolve(repoRoot, "manifest.webmanifest"),
@@ -121,13 +121,14 @@ export async function buildProductionReadinessReport() {
     resolveStoragePath("push-queue")
   ];
 
-  const [staticResults, storageDirectoryResults, writableResults, hasEncryptionKey, hasFfmpeg, storageIntegrity] = await Promise.all([
+  const [staticResults, storageDirectoryResults, writableResults, hasEncryptionKey, hasFfmpeg, storageIntegrity, userStorage] = await Promise.all([
     Promise.all(requiredStaticFiles.map(async (path) => check(`static:${path.replace(`${repoRoot}/`, "")}`, await pathIsFile(path), "error", path))),
     Promise.all(requiredStorageDirectories.map(async (path) => check(`storage:${path.replace(`${storageRoot}/`, "")}`, await pathIsDirectory(path), "error", path))),
     Promise.all(writableStorageDirectories.map(async (path) => check(`writable:${path.replace(`${storageRoot}/`, "")}`, await pathIsWritableDirectory(path), "error", path))),
     encryptionKeyConfigured(),
     commandRuns(ffmpegBinary(), ["-version"]),
-    buildStorageIntegrityReport()
+    buildStorageIntegrityReport(),
+    auditCompatibleUserStore()
   ]);
 
   const checks: ProductionReadinessCheck[] = [
@@ -138,19 +139,23 @@ export async function buildProductionReadinessReport() {
     check("usersFileReadable", await pathIsFile(resolveStoragePath("users.json")), "error", resolveStoragePath("users.json")),
     check(
       "userStorageModeExplicitlyConfigured",
-      userStorageModeIsExplicit,
+      userStorage.mode !== "unconfigured",
       "error",
       "Set AFTERU_USER_STORAGE_MODE to the production PHP user-storage mode (json, db, or hybrid)."
     ),
     check(
-      "nodeUserStorageModeSupported",
-      configuredUserStorageMode === "json",
+      "userStorageBackendReady",
+      userStorage.ok,
       "error",
-      configuredUserStorageMode === "db" || configuredUserStorageMode === "hybrid"
-        ? `The Node backend does not yet support the production ${configuredUserStorageMode} user store.`
-        : "Only json is currently supported by the Node backend."
+      userStorage.detail
     ),
-    check("groupsFileReadable", await pathIsFile(resolveStoragePath("groups.json")), "warning", resolveStoragePath("groups.json")),
+    check(
+      "singleFlatFileWriterConfigured",
+      writerInstances === "1",
+      "error",
+      "Set AFTERU_WRITER_INSTANCES=1 and run exactly one Node process while flat-file storage is active."
+    ),
+    check("groupsFileReadable", await pathIsFile(resolveStoragePath("groups.json")), "error", resolveStoragePath("groups.json")),
     check("serverEncryptionKeyAvailable", hasEncryptionKey, "error", "CHAT_ENCRYPTION_KEY, CHAT_ENCRYPTION_KEY_FILE, or storage/server_fallback.key"),
     check("storageIntegrityHasNoBlockingErrors", storageIntegrity.errorCount === 0, "error", `${storageIntegrity.errorCount} errors, ${storageIntegrity.warningCount} warnings`),
     check("bodyLimitAllowsVoiceAndMediaUploads", config.bodyLimitBytes >= 32 * 1024 * 1024, "error", `${config.bodyLimitBytes} bytes`),
@@ -171,13 +176,47 @@ export async function buildProductionReadinessReport() {
       secureCookieMode: config.secureCookieMode,
       storageRoot,
       storageRootSource: String(process.env.CHAT_STORAGE_DIR || "").trim() !== "" ? "CHAT_STORAGE_DIR" : "default",
-      userStorageMode: configuredUserStorageMode || "unconfigured",
+      writerInstances,
+      userStorage: {
+        databaseCount: userStorage.databaseCount,
+        detail: userStorage.detail,
+        jsonCount: userStorage.jsonCount,
+        mode: userStorage.mode
+      },
       storageIntegrity: {
         errorCount: storageIntegrity.errorCount,
         warningCount: storageIntegrity.warningCount,
         summary: storageIntegrity.summary
       },
       trustProxy: config.trustProxy
+    }
+  };
+}
+
+export function publicProductionReadinessReport(report: Awaited<ReturnType<typeof buildProductionReadinessReport>>) {
+  return {
+    ok: report.ok,
+    blockingFailures: report.blockingFailures,
+    checks: report.checks.map(({ name, ok, severity }) => ({ name, ok, severity })),
+    config: {
+      publicOriginConfigured: report.config.publicOrigin !== "",
+      secureCookieMode: report.config.secureCookieMode,
+      storageIntegrity: {
+        errorCount: report.config.storageIntegrity.errorCount,
+        warningCount: report.config.storageIntegrity.warningCount,
+        summary: {
+          groups: report.config.storageIntegrity.summary.groups,
+          messages: report.config.storageIntegrity.summary.messages,
+          messageFiles: report.config.storageIntegrity.summary.messageFiles,
+          users: report.config.storageIntegrity.summary.users
+        }
+      },
+      trustProxy: report.config.trustProxy,
+      singleWriterConfigured: report.config.writerInstances === "1",
+      userStorage: {
+        mode: report.config.userStorage.mode,
+        ready: !report.blockingFailures.includes("userStorageBackendReady")
+      }
     }
   };
 }

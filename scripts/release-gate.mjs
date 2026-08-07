@@ -13,6 +13,14 @@ const steps = [
     name: "typecheck"
   },
   {
+    command: ["npm", "run", "verify:migration"],
+    name: "migration behavior"
+  },
+  {
+    command: ["npm", "audit", "--omit=dev"],
+    name: "production dependency audit"
+  },
+  {
     command: ["npm", "run", "audit:storage", "--workspace", "backend"],
     name: "storage audit"
   },

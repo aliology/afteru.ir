@@ -1,5 +1,5 @@
 import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type {
   MigrationNotificationPushEvent,
@@ -25,6 +25,22 @@ interface StoredPushSubscription {
 
 interface StoredPushQueue {
   events?: unknown[];
+}
+
+let notificationMutationQueue: Promise<void> = Promise.resolve();
+
+async function withNotificationMutationLock<T>(operation: () => Promise<T>): Promise<T> {
+  const previous = notificationMutationQueue;
+  let release: () => void = () => undefined;
+  notificationMutationQueue = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await previous.catch(() => undefined);
+  try {
+    return await operation();
+  } finally {
+    release();
+  }
 }
 
 function base64UrlEncode(value: Buffer | string) {
@@ -200,7 +216,7 @@ function notificationEvent(title: string, body: string, url: string, tag: string
   } satisfies MigrationNotificationPushEvent;
 }
 
-export async function queueDirectMessageNotificationFromStorage(
+async function queueDirectMessageNotificationUnlocked(
   senderEmail: string,
   recipientEmail: string,
   cid: string,
@@ -221,7 +237,7 @@ export async function queueDirectMessageNotificationFromStorage(
   ));
 }
 
-export async function queueGroupMessageNotificationsFromStorage(
+async function queueGroupMessageNotificationsUnlocked(
   senderEmail: string,
   recipientEmails: string[],
   groupId: string,
@@ -245,7 +261,7 @@ export async function queueGroupMessageNotificationsFromStorage(
   return results.reduce((total, count) => total + count, 0);
 }
 
-export async function queueCallNotificationFromStorage(
+async function queueCallNotificationUnlocked(
   callerEmail: string,
   recipientEmail: string,
   cid: string,
@@ -269,7 +285,7 @@ export async function queueCallNotificationFromStorage(
   ));
 }
 
-export async function buildNotificationPushPublicKeyFromStorage(): Promise<MigrationNotificationPushPublicKeyResponse> {
+async function buildNotificationPushPublicKeyUnlocked(): Promise<MigrationNotificationPushPublicKeyResponse> {
   const vapidPath = resolveStoragePath("push-vapid.json");
   const stored = await readJsonFile<{ public_key?: string; private_pem?: string }>(vapidPath, {});
   if (String(stored.public_key || "").trim() !== "" && String(stored.private_pem || "").trim() !== "") {
@@ -301,7 +317,7 @@ export async function buildNotificationPushPublicKeyFromStorage(): Promise<Migra
   };
 }
 
-export async function subscribeNotificationPushFromStorage(
+async function subscribeNotificationPushUnlocked(
   cookieHeader: string | undefined,
   body: Record<string, unknown>,
   userAgent: string | undefined
@@ -336,7 +352,37 @@ export async function subscribeNotificationPushFromStorage(
   };
 }
 
-export async function buildNotificationPushPollFromStorage(endpointHash: unknown): Promise<MigrationNotificationPushPollResponse> {
+async function unsubscribeNotificationPushUnlocked(
+  cookieHeader: string | undefined,
+  body: Record<string, unknown>
+): Promise<MigrationOkResponse> {
+  const myEmail = await requireValidAuthenticatedPost(cookieHeader, body.csrf_token);
+  let subscriptionPayload: unknown = body.subscription;
+  if (typeof subscriptionPayload === "string") {
+    try {
+      subscriptionPayload = JSON.parse(subscriptionPayload) as unknown;
+    } catch {
+      subscriptionPayload = null;
+    }
+  }
+  const endpoint = subscriptionPayload && typeof subscriptionPayload === "object"
+    ? String((subscriptionPayload as { endpoint?: unknown }).endpoint || "").trim()
+    : "";
+  if (endpoint === "") {
+    return { ok: true };
+  }
+
+  const endpointHash = createHash("sha256").update(endpoint).digest("hex");
+  const subscriptions = await readPushSubscriptions();
+  if (normalizeEmail(subscriptions[endpointHash]?.email) === myEmail) {
+    delete subscriptions[endpointHash];
+    await writePushSubscriptions(subscriptions);
+    await rm(pushQueuePath(endpointHash), { force: true }).catch(() => undefined);
+  }
+  return { ok: true };
+}
+
+async function buildNotificationPushPollUnlocked(endpointHash: unknown): Promise<MigrationNotificationPushPollResponse> {
   const normalizedEndpointHash = normalizeEndpointHash(endpointHash);
   if (normalizedEndpointHash === "") {
     return {
@@ -369,7 +415,7 @@ export async function buildNotificationPushPollFromStorage(endpointHash: unknown
   };
 }
 
-export async function ackNotificationPushFromStorage(body: Record<string, unknown>) {
+async function ackNotificationPushUnlocked(body: Record<string, unknown>) {
   const endpointHash = normalizeEndpointHash(body.endpoint_hash);
   let eventIdsPayload = body.event_ids;
   if (typeof body.event_ids === "string") {
@@ -413,7 +459,7 @@ export async function ackNotificationPushFromStorage(body: Record<string, unknow
   };
 }
 
-export async function testNotificationPushFromStorage(
+async function testNotificationPushUnlocked(
   cookieHeader: string | undefined,
   body: Record<string, unknown>
 ): Promise<MigrationOkResponse> {
@@ -433,4 +479,67 @@ export async function testNotificationPushFromStorage(
   return {
     ok: true
   };
+}
+
+export async function queueDirectMessageNotificationFromStorage(
+  senderEmail: string,
+  recipientEmail: string,
+  cid: string,
+  previewText: string
+) {
+  return withNotificationMutationLock(() => queueDirectMessageNotificationUnlocked(senderEmail, recipientEmail, cid, previewText));
+}
+
+export async function queueGroupMessageNotificationsFromStorage(
+  senderEmail: string,
+  recipientEmails: string[],
+  groupId: string,
+  groupName: string,
+  previewText: string
+) {
+  return withNotificationMutationLock(() => queueGroupMessageNotificationsUnlocked(senderEmail, recipientEmails, groupId, groupName, previewText));
+}
+
+export async function queueCallNotificationFromStorage(
+  callerEmail: string,
+  recipientEmail: string,
+  cid: string,
+  sessionId: string,
+  mediaMode: string
+) {
+  return withNotificationMutationLock(() => queueCallNotificationUnlocked(callerEmail, recipientEmail, cid, sessionId, mediaMode));
+}
+
+export async function buildNotificationPushPublicKeyFromStorage(): Promise<MigrationNotificationPushPublicKeyResponse> {
+  return withNotificationMutationLock(() => buildNotificationPushPublicKeyUnlocked());
+}
+
+export async function subscribeNotificationPushFromStorage(
+  cookieHeader: string | undefined,
+  body: Record<string, unknown>,
+  userAgent: string | undefined
+): Promise<MigrationOkResponse> {
+  return withNotificationMutationLock(() => subscribeNotificationPushUnlocked(cookieHeader, body, userAgent));
+}
+
+export async function unsubscribeNotificationPushFromStorage(
+  cookieHeader: string | undefined,
+  body: Record<string, unknown>
+): Promise<MigrationOkResponse> {
+  return withNotificationMutationLock(() => unsubscribeNotificationPushUnlocked(cookieHeader, body));
+}
+
+export async function buildNotificationPushPollFromStorage(endpointHash: unknown): Promise<MigrationNotificationPushPollResponse> {
+  return withNotificationMutationLock(() => buildNotificationPushPollUnlocked(endpointHash));
+}
+
+export async function ackNotificationPushFromStorage(body: Record<string, unknown>) {
+  return withNotificationMutationLock(() => ackNotificationPushUnlocked(body));
+}
+
+export async function testNotificationPushFromStorage(
+  cookieHeader: string | undefined,
+  body: Record<string, unknown>
+): Promise<MigrationOkResponse> {
+  return withNotificationMutationLock(() => testNotificationPushUnlocked(cookieHeader, body));
 }

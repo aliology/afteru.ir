@@ -376,6 +376,14 @@ export function buildNotificationPushSubscribeUrl(
     : config.apiUrl;
 }
 
+export function buildNotificationPushUnsubscribeUrl(
+  config: MigrationNotificationTransportContext
+) {
+  return config.backendKind === "api"
+    ? buildMigrationApiUrl(config.backendApiUrl, migrationApiRoutes.notificationPushUnsubscribe)
+    : config.apiUrl;
+}
+
 export function buildNotificationPushTestUrl(
   config: MigrationNotificationTransportContext
 ) {

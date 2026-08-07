@@ -5,6 +5,7 @@ import type { MigrationChatMessageMutationResponse } from "@afteru/shared";
 import { buildChatMessageRowFromStorage } from "./chatFetchFromStorage";
 import type { StoredMessageRow } from "./chatFetchFromStorage";
 import { resolveAuthenticatedUserEmail, verifyPhpCsrfToken } from "./phpSession";
+import { withStorageMutationLock } from "./storageMutationLock";
 import { resolveStoragePath } from "./storagePaths";
 
 interface StoredUser {
@@ -217,7 +218,7 @@ async function resolveReactionThread(myEmail: string, body: Record<string, unkno
   };
 }
 
-export async function reactToMessageFromStorage(
+async function reactToMessageUnlocked(
   cookieHeader: string | undefined,
   body: Record<string, unknown>
 ): Promise<MigrationChatMessageMutationResponse> {
@@ -274,4 +275,11 @@ export async function reactToMessageFromStorage(
     message: responseRow,
     ok: true
   };
+}
+
+export async function reactToMessageFromStorage(
+  cookieHeader: string | undefined,
+  body: Record<string, unknown>
+): Promise<MigrationChatMessageMutationResponse> {
+  return withStorageMutationLock(() => reactToMessageUnlocked(cookieHeader, body));
 }

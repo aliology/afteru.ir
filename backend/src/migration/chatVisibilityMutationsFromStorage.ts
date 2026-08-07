@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { MigrationOkResponse } from "@afteru/shared";
 import { resolveAuthenticatedUserEmail, verifyPhpCsrfToken } from "./phpSession";
+import { withStorageMutationLock } from "./storageMutationLock";
 import { resolveStoragePath } from "./storagePaths";
 
 interface StoredUser {
@@ -224,7 +225,7 @@ async function assertAuthenticatedRequest(cookieHeader: string | undefined, body
   return myEmail;
 }
 
-export async function deleteMessageForMeFromStorage(
+async function deleteMessageForMeUnlocked(
   cookieHeader: string | undefined,
   body: Record<string, unknown>
 ): Promise<MigrationOkResponse> {
@@ -254,7 +255,7 @@ export async function deleteMessageForMeFromStorage(
   return { ok: true };
 }
 
-export async function clearChatForMeFromStorage(
+async function clearChatForMeUnlocked(
   cookieHeader: string | undefined,
   body: Record<string, unknown>
 ): Promise<MigrationOkResponse> {
@@ -273,4 +274,18 @@ export async function clearChatForMeFromStorage(
   await touchRecentThreadsVersion(myEmail);
 
   return { ok: true };
+}
+
+export async function deleteMessageForMeFromStorage(
+  cookieHeader: string | undefined,
+  body: Record<string, unknown>
+): Promise<MigrationOkResponse> {
+  return withStorageMutationLock(() => deleteMessageForMeUnlocked(cookieHeader, body));
+}
+
+export async function clearChatForMeFromStorage(
+  cookieHeader: string | undefined,
+  body: Record<string, unknown>
+): Promise<MigrationOkResponse> {
+  return withStorageMutationLock(() => clearChatForMeUnlocked(cookieHeader, body));
 }

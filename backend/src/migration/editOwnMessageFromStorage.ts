@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { MigrationOkResponse } from "@afteru/shared";
 import { resolveAuthenticatedUserEmail, verifyPhpCsrfToken } from "./phpSession";
+import { withStorageMutationLock } from "./storageMutationLock";
 import { resolveStoragePath } from "./storagePaths";
 
 const MESSAGE_MAX_LENGTH = 4000;
@@ -287,7 +288,7 @@ async function touchRecentThreadsVersions(emails: string[]) {
   }));
 }
 
-export async function editOwnMessageFromStorage(
+async function editOwnMessageUnlocked(
   cookieHeader: string | undefined,
   body: Record<string, unknown>
 ): Promise<MigrationOkResponse> {
@@ -372,4 +373,11 @@ export async function editOwnMessageFromStorage(
   await writeJsonFile(targetThread.messagePath, nextMessages);
   await touchRecentThreadsVersions(targetThread.participants);
   return { ok: true };
+}
+
+export async function editOwnMessageFromStorage(
+  cookieHeader: string | undefined,
+  body: Record<string, unknown>
+): Promise<MigrationOkResponse> {
+  return withStorageMutationLock(() => editOwnMessageUnlocked(cookieHeader, body));
 }

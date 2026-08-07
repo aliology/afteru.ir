@@ -14,6 +14,7 @@ import {
 } from "./notificationPushFromStorage";
 import { resolveAuthenticatedUserEmail, verifyPhpCsrfToken } from "./phpSession";
 import { resolveStoragePath } from "./storagePaths";
+import { withStorageMutationLock } from "./storageMutationLock";
 
 const MESSAGE_MAX_LENGTH = 4000;
 
@@ -511,12 +512,14 @@ export async function sendMessageFromStorage(
   cookieHeader: string | undefined,
   body: Record<string, unknown>
 ): Promise<MigrationChatMessageMutationResponse> {
-  return sendMessageFromStorageFields(cookieHeader, body);
+  return withStorageMutationLock(() => sendMessageFromStorageFields(cookieHeader, body));
 }
 
 export async function sendMultipartMessageFromStorage(
   request: FastifyRequest
 ): Promise<MigrationChatMessageMutationResponse> {
-  const parsedForm = await parseMultipartFormDataRequest(request);
-  return sendMessageFromStorageFields(request.headers.cookie, parsedForm.fields, parsedForm.files);
+  return withStorageMutationLock(async () => {
+    const parsedForm = await parseMultipartFormDataRequest(request);
+    return sendMessageFromStorageFields(request.headers.cookie, parsedForm.fields, parsedForm.files);
+  });
 }

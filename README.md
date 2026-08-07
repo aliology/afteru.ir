@@ -104,7 +104,9 @@ Back up this directory before cutover. Do not expose it directly through the web
 | `AFTERU_SECURE_COOKIES` | `auto`, `always`, or `never`. Use `auto` behind a trusted HTTPS proxy, `always` for strict production |
 | `AFTERU_BODY_LIMIT_BYTES` | Maximum request body size. Default: 256 MiB, needed for voice/media uploads |
 | `CHAT_STORAGE_DIR` | Absolute path to the storage directory |
-| `AFTERU_USER_STORAGE_MODE` | Required cutover declaration matching PHP: `json`, `db`, or `hybrid`. The current Node backend supports only `json`; `db`/`hybrid` deliberately fail readiness. |
+| `AFTERU_USER_STORAGE_MODE` | Required cutover declaration matching PHP: `json`, `db`, or `hybrid` |
+| `AFTERU_DB_HOST`, `AFTERU_DB_PORT`, `AFTERU_DB_NAME`, `AFTERU_DB_USER`, `AFTERU_DB_PASSWORD`, `AFTERU_DB_TABLE` | Existing MariaDB connection/schema used for `db` or `hybrid` mode. Readiness requires parity with `users.json`. |
+| `AFTERU_WRITER_INSTANCES` | Must be `1` for file-backed production. The mutation lock is process-local, so clustering or multiple replicas is unsafe. |
 | `CHAT_ENCRYPTION_KEY` | Production server fallback encryption key |
 | `CHAT_ENCRYPTION_KEY_FILE` | File containing the fallback encryption key |
 | `CHAT_FFMPEG_BIN` | ffmpeg binary path. Default: `ffmpeg` |
@@ -119,7 +121,7 @@ Back up this directory before cutover. Do not expose it directly through the web
 ## Deployment Checklist
 
 1. Back up the current production storage directory.
-2. Confirm the PHP user-storage mode. Do not cut over a MariaDB/hybrid production until the Node user repository supports that mode.
+2. Confirm the PHP user-storage mode and configure the matching Node environment. For `db`/`hybrid`, readiness must confirm MariaDB and `users.json` parity.
 3. Install dependencies with `npm install`.
 4. Build everything with `npm run build`.
 5. Run `CHAT_STORAGE_DIR=/absolute/path/to/storage npm run audit:storage` to scan users, groups, thread files, and media references.

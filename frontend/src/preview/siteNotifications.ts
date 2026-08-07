@@ -1,11 +1,13 @@
 import {
   buildNotificationPushPublicKeyUrl,
   buildNotificationPushSubscribeUrl,
+  buildNotificationPushUnsubscribeUrl,
   buildNotificationPushTestUrl
 } from "../migrationConfig";
 import type {
   MigrationNotificationPushPublicKeyResponse,
   MigrationNotificationPushSubscribeBody,
+  MigrationNotificationPushUnsubscribeBody,
   MigrationNotificationPushTestBody
 } from "@afteru/shared";
 import { buildNotificationTransportContext } from "../lib/migrationTransportContext";
@@ -31,6 +33,22 @@ let pushPublicKeyPromise: Promise<string> | null = null;
 let hasInstalledSiteNotifications = false;
 const NATIVE_PERMISSION_WAIT_MS = 3200;
 const NATIVE_PERMISSION_POLL_MS = 160;
+const NOTIFICATIONS_ENABLED_KEY = "site_notifications_enabled";
+
+function notificationsEnabled() {
+  try {
+    return window.localStorage.getItem(NOTIFICATIONS_ENABLED_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+function setNotificationsEnabled(enabled: boolean) {
+  try {
+    window.localStorage.setItem(NOTIFICATIONS_ENABLED_KEY, enabled ? "1" : "0");
+  } catch {
+  }
+}
 
 function requireRuntimeCsrfToken(config?: { csrfToken?: string }) {
   const csrfToken = config?.csrfToken || readMigrationBrowserRuntime()?.csrfToken || "";
@@ -168,7 +186,7 @@ async function ensureServiceWorkerRegistration() {
 
 async function ensurePushSubscription(config: MigrationNotificationTransportContext) {
   const pushSubscribeUrl = buildNotificationPushSubscribeUrl(config);
-  if (!supportsRemotePush() || pushSubscribeUrl.trim() === "" || permission() !== "granted") {
+  if (!notificationsEnabled() || !supportsRemotePush() || pushSubscribeUrl.trim() === "" || permission() !== "granted") {
     return false;
   }
 
@@ -215,6 +233,47 @@ async function ensurePushSubscription(config: MigrationNotificationTransportCont
       });
 
   return response.ok;
+}
+
+async function disableNotifications(config: MigrationNotificationTransportContext) {
+  setNotificationsEnabled(false);
+  let subscriptionPayload = "";
+  if (canUseServiceWorkerNotifications()) {
+    const registration = await ensureServiceWorkerRegistration();
+    const subscription = await registration?.pushManager?.getSubscription();
+    if (subscription) {
+      subscriptionPayload = JSON.stringify(subscription);
+      await subscription.unsubscribe().catch(() => false);
+    }
+  }
+
+  if (subscriptionPayload !== "") {
+    const url = buildNotificationPushUnsubscribeUrl(config);
+    const body = {
+      action: "push_unsubscribe" as const,
+      csrf_token: requireRuntimeCsrfToken(config),
+      subscription: subscriptionPayload
+    } satisfies MigrationNotificationPushUnsubscribeBody;
+    await fetch(url, config.backendKind === "api"
+      ? {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body)
+        }
+      : {
+          method: "POST",
+          credentials: "same-origin",
+          body: new URLSearchParams(body)
+        });
+  }
+  navigator.serviceWorker?.controller?.postMessage({ type: "notification-poll-stop" });
+  return true;
+}
+
+async function enableNotifications(config: MigrationNotificationTransportContext) {
+  setNotificationsEnabled(true);
+  return permission() === "granted" ? ensurePushSubscription(config) : false;
 }
 
 async function sendTestPush(config: MigrationNotificationTransportContext) {
@@ -391,9 +450,12 @@ export function installSiteNotificationsRuntime() {
   }
 
   window.SiteNotifications = {
+    disableNotifications,
+    enableNotifications,
     ensurePushSubscription,
     ensureServiceWorkerRegistration,
     isSupported,
+    notificationsEnabled,
     openPermissionSettings,
     permission,
     requestPermission,

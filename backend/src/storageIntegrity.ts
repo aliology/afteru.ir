@@ -109,7 +109,7 @@ async function auditMediaReference(
 
   const path = mediaPathFor(directory, media, forcedExtension);
   if (!await pathIsFile(path)) {
-    issues.push(issue("missing_media_file", "warning", `${label}: ${path}`));
+    issues.push(issue("missing_media_file", "error", `${label}: ${path}`));
   }
 }
 
@@ -141,7 +141,7 @@ export async function buildStorageIntegrityReport() {
   const issues: StorageIntegrityIssue[] = [];
   const storageRoot = resolveStorageRoot();
   const users = await readJsonFile<StoredUser[]>(resolveStoragePath("users.json"), [], issues, "users.json");
-  const groups = await readJsonFile<StoredGroup[]>(resolveStoragePath("groups.json"), [], issues, "groups.json", "warning");
+  const groups = await readJsonFile<StoredGroup[]>(resolveStoragePath("groups.json"), [], issues, "groups.json");
   const normalizedUsers = Array.isArray(users) ? users : [];
   const normalizedGroups = Array.isArray(groups) ? groups : [];
   const userEmails = new Set<string>();

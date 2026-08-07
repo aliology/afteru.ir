@@ -10,6 +10,7 @@ import { buildChatFetchResponse } from "./chatFetchFromStorage";
 import { resolveAuthenticatedUserEmail } from "./phpSession";
 import { buildRecentThreadsResponse } from "./recentThreadsFromStorage";
 import { resolveStoragePath, resolveStorageRoot } from "./storagePaths";
+import { canAccessSettingsAdminPanel } from "./settingsFromStorage";
 
 interface MigrationDiagnosticCheck {
   detail?: string;
@@ -227,6 +228,12 @@ export async function buildMigrationDiagnosticsResponse(
   const storageRoot = resolveStorageRoot();
   const legacyWebBaseUrl = normalizeBaseUrl(process.env.LEGACY_WEB_BASE_URL);
   const authenticatedUserEmail = await resolveAuthenticatedUserEmail(cookieHeader);
+  if (authenticatedUserEmail === "") {
+    throw new Error("UNAUTHENTICATED");
+  }
+  if (!canAccessSettingsAdminPanel(authenticatedUserEmail)) {
+    throw new Error("DENIED");
+  }
 
   const storageRootExists = await pathIsDirectory(storageRoot);
   const sessionsDirectory = resolveStoragePath("sessions");

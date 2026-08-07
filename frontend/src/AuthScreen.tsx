@@ -35,6 +35,7 @@ export function AuthScreen() {
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [stayLoggedIn, setStayLoggedIn] = useState(true);
+  const [csrfToken, setCsrfToken] = useState("");
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isCheckingSession, setIsCheckingSession] = useState(true);
@@ -43,6 +44,9 @@ export function AuthScreen() {
     let isDisposed = false;
     fetchAuthJson<MigrationAuthSessionResponse>(authRoute(migrationApiRoutes.authSession))
       .then((payload) => {
+        if (!isDisposed) {
+          setCsrfToken(payload.csrfToken);
+        }
         if (!isDisposed && payload.authenticated && payload.redirectUrl) {
           window.location.assign(payload.redirectUrl);
         }
@@ -68,6 +72,7 @@ export function AuthScreen() {
       const payload = await fetchAuthJson<MigrationAuthSubmitResponse>(authRoute(migrationApiRoutes.authSubmit), {
         body: JSON.stringify({
           authMode,
+          csrfToken,
           email,
           name,
           password,

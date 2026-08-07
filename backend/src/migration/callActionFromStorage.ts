@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 import type { MigrationCallActionResponse, MigrationCurrentCall, MigrationRtcDescription } from "@afteru/shared";
 import { queueCallNotificationFromStorage } from "./notificationPushFromStorage";
 import { resolveAuthenticatedUserEmail, verifyPhpCsrfToken } from "./phpSession";
+import { withStorageMutationLock } from "./storageMutationLock";
 import { resolveStoragePath } from "./storagePaths";
 
 interface StoredUser {
@@ -377,7 +378,7 @@ async function finishCall(myEmail: string, body: Record<string, unknown>, chatPa
   return nextState;
 }
 
-export async function submitCallActionFromStorage(
+async function submitCallActionUnlocked(
   cookieHeader: string | undefined,
   body: Record<string, unknown>
 ): Promise<MigrationCallActionResponse> {
@@ -413,4 +414,11 @@ export async function submitCallActionFromStorage(
     call: callStateToResponse(call),
     ok: true
   };
+}
+
+export async function submitCallActionFromStorage(
+  cookieHeader: string | undefined,
+  body: Record<string, unknown>
+): Promise<MigrationCallActionResponse> {
+  return withStorageMutationLock(() => submitCallActionUnlocked(cookieHeader, body));
 }

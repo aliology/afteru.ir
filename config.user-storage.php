@@ -1,27 +1,32 @@
 <?php
 
+$afteruEnv = static function (string $name, string $fallback = ''): string {
+    $value = getenv($name);
+    return $value === false || trim($value) === '' ? $fallback : trim($value);
+};
+
 return [
     // Modes:
     // - json:   read/write users.json only
     // - db:     read/write MariaDB only
     // - hybrid: read DB first, fall back to users.json for reads
-    'mode' => 'json',
+    'mode' => strtolower($afteruEnv('AFTERU_USER_STORAGE_MODE', 'json')),
 
-    // When enabled, the admin migration controls can write a small override
-    // file under storage/ so you can switch modes from the browser.
-    'mode_override_enabled' => true,
+    // Production mode is environment-owned so PHP and Node cannot diverge.
+    // Change AFTERU_USER_STORAGE_MODE and restart the relevant service.
+    'mode_override_enabled' => false,
 
     // Optional extra protection for the browser migration action.
     // Leave empty to rely on the admin session only.
     'migration_secret' => '',
 
     'db' => [
-        'host' => 'localhost',
-        'port' => 3306,
-        'name' => 'arashbab_afteru',
-        'user' => 'arashbab_afteru',
-        'pass' => 'i?Wo4R[+&}6yI=DF',
+        'host' => $afteruEnv('AFTERU_DB_HOST', '127.0.0.1'),
+        'port' => (int) $afteruEnv('AFTERU_DB_PORT', '3306'),
+        'name' => $afteruEnv('AFTERU_DB_NAME'),
+        'user' => $afteruEnv('AFTERU_DB_USER'),
+        'pass' => $afteruEnv('AFTERU_DB_PASSWORD'),
         'charset' => 'utf8mb4',
-        'table' => 'afteru_users',
+        'table' => $afteruEnv('AFTERU_DB_TABLE', 'afteru_users'),
     ],
 ];

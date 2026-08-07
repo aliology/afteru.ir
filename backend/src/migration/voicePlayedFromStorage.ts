@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { MigrationVoicePlayedResponse } from "@afteru/shared";
 import { resolveAuthenticatedUserEmail, verifyPhpCsrfToken } from "./phpSession";
+import { withStorageMutationLock } from "./storageMutationLock";
 import { resolveStoragePath } from "./storagePaths";
 
 const VOICE_DELETE_AFTER_PLAY_SECONDS = 21600;
@@ -203,7 +204,7 @@ function markVoicePlayed(voice: StoredVoiceAttachment, readerEmail: string) {
   };
 }
 
-export async function markVoicePlayedFromStorage(
+async function markVoicePlayedUnlocked(
   cookieHeader: string | undefined,
   body: Record<string, unknown>
 ): Promise<MigrationVoicePlayedResponse> {
@@ -258,4 +259,11 @@ export async function markVoicePlayedFromStorage(
     deleteAfter,
     ok: true
   };
+}
+
+export async function markVoicePlayedFromStorage(
+  cookieHeader: string | undefined,
+  body: Record<string, unknown>
+): Promise<MigrationVoicePlayedResponse> {
+  return withStorageMutationLock(() => markVoicePlayedUnlocked(cookieHeader, body));
 }

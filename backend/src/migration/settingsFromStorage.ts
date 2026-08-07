@@ -1,7 +1,6 @@
 import { createHash, pbkdf2Sync, randomBytes } from "node:crypto";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, basename } from "node:path";
-import bcrypt from "bcryptjs";
 import type {
   CurrentUserCryptoState,
   MigrationSettingsBootstrapResponse,
@@ -24,9 +23,12 @@ import type {
 import { migrationApiRoutes } from "@afteru/shared";
 import type { FastifyRequest } from "fastify";
 import { parseMultipartFormDataRequest, type ParsedMultipartFile } from "./multipartFormData";
+import { hashCompatiblePassword, verifyCompatiblePasswordHash } from "./passwordHash";
 import { resolveAuthenticatedUserEmail, resolvePhpSessionValues, rewritePhpSessionUser, verifyPhpCsrfToken } from "./phpSession";
 import { buildSiteNoticePayload } from "./siteNoticeFromStorage";
+import { withStorageMutationLock } from "./storageMutationLock";
 import { resolveStoragePath } from "./storagePaths";
+import { configuredUserStorageMode, writeUsersCompat } from "./userStore";
 
 const PASSWORD_MIN_LENGTH = 6;
 const PROFILE_IMAGE_MAX_BYTES = 3 * 1024 * 1024;
@@ -163,11 +165,6 @@ function normalizeUserStorageMode(value: unknown) {
 
 function userStorageModeLabel(mode: string) {
   return mode === "db" ? "MariaDB" : mode === "hybrid" ? "Hybrid" : "JSON";
-}
-
-function normalizeBcryptHash(hash: unknown) {
-  const normalized = String(hash || "").trim();
-  return normalized.startsWith("$2y$") ? `$2b$${normalized.slice(4)}` : normalized;
 }
 
 function normalizeUploadToken(value: unknown) {
@@ -319,6 +316,10 @@ async function writeJsonFile(path: string, payload: unknown) {
 }
 
 async function readUserStorageMode() {
+  const configuredMode = configuredUserStorageMode();
+  if (configuredMode !== "") {
+    return configuredMode;
+  }
   const state = await readJsonFile<UserStorageModeState>(resolveStoragePath("user-storage-mode.json"), {});
   return typeof state === "object" && state && "mode" in state
     ? normalizeUserStorageMode(state.mode)
@@ -338,7 +339,7 @@ async function readUsers() {
 }
 
 async function writeUsers(users: StoredUser[]) {
-  await writeJsonFile(resolveStoragePath("users.json"), users);
+  await writeUsersCompat(users);
 }
 
 async function readGroups() {
@@ -453,7 +454,7 @@ async function finishChatCleanupState(state: ChatCleanupState, completedAt: numb
   };
 }
 
-export async function cleanupExpiredChatMessages(force: boolean) {
+async function cleanupExpiredChatMessagesUnlocked(force: boolean) {
   const now = Math.floor(Date.now() / 1000);
   const cutoff = Math.max(0, now - CHAT_RETENTION_SECONDS);
   const statePath = resolveStoragePath(".chat-retention-cleanup-state.json");
@@ -568,7 +569,7 @@ async function writeVideoUploadAllowlistEntries(entries: ManagedEmailEntry[]) {
   await writeJsonFile(resolveStoragePath("video-upload-allowed-emails.json"), normalizeManagedEmailEntries(entries));
 }
 
-function canAccessSettingsAdminPanel(email: string) {
+export function canAccessSettingsAdminPanel(email: string) {
   return SETTINGS_ADMIN_EMAILS.includes(normalizeEmail(email));
 }
 
@@ -628,10 +629,10 @@ async function updateUser(email: string, mutator: (user: StoredUser) => StoredUs
 
 async function verifyUserSecret(user: StoredUser, email: string, password: string, authHash: string) {
   if (authHash !== "" && user.auth_hash) {
-    return await bcrypt.compare(authHash, normalizeBcryptHash(user.auth_hash));
+    return await verifyCompatiblePasswordHash(authHash, user.auth_hash);
   }
   if (password !== "" && user.password) {
-    return await bcrypt.compare(password, normalizeBcryptHash(user.password));
+    return await verifyCompatiblePasswordHash(password, user.password);
   }
   return false;
 }
@@ -964,14 +965,15 @@ export async function switchSettingsAccountFromStorage(
   };
 }
 
-export async function updateSettingsStorageModeFromStorage(
+async function updateSettingsStorageModeUnlocked(
   cookieHeader: string | undefined,
   body: MigrationSettingsStorageModeBody
 ): Promise<MigrationSettingsStorageModeResponse> {
   await requireSettingsAdmin(cookieHeader, body.csrf_token);
   const mode = normalizeUserStorageMode(body.user_storage_mode);
-  if (mode !== "json") {
-    throw new Error("در نسخه Node فعلاً تغییر حالت ذخیره‌سازی به MariaDB از داخل پنل غیرفعال است. مسیر JSON برای پیش‌نمایش امن نگه داشته شد.");
+  const configuredMode = configuredUserStorageMode();
+  if (configuredMode !== "" && mode !== configuredMode) {
+    throw new Error("برای تغییر منبع کاربران، تنظیمات سرور و راه‌اندازی مجدد لازم است. حالت پنل باید با AFTERU_USER_STORAGE_MODE یکسان بماند.");
   }
   await writeUserStorageMode(mode);
   return {
@@ -1066,7 +1068,7 @@ export async function buildSettingsVideoUploadAllowlistFromStorage(
   };
 }
 
-export async function updateSettingsGlobalVideoUploadsFromStorage(
+async function updateSettingsGlobalVideoUploadsUnlocked(
   cookieHeader: string | undefined,
   body: MigrationSettingsGlobalVideoUploadsBody
 ) {
@@ -1084,7 +1086,7 @@ export async function updateSettingsGlobalVideoUploadsFromStorage(
   };
 }
 
-export async function updateSettingsVideoUploadAllowlistFromStorage(
+async function updateSettingsVideoUploadAllowlistUnlocked(
   cookieHeader: string | undefined,
   body: MigrationSettingsVideoUploadAllowlistActionBody
 ) {
@@ -1123,7 +1125,7 @@ export async function updateSettingsVideoUploadAllowlistFromStorage(
   throw new Error("REQUEST");
 }
 
-export async function updateSettingsProfileFromStorage(
+async function updateSettingsProfileUnlocked(
   cookieHeader: string | undefined,
   body: MigrationSettingsProfileBody
 ) {
@@ -1149,7 +1151,7 @@ export async function updateSettingsProfileFromStorage(
   };
 }
 
-export async function updateSettingsProfileFromMultipartStorage(request: FastifyRequest) {
+async function updateSettingsProfileFromMultipartUnlocked(request: FastifyRequest) {
   const formData = await parseMultipartFormDataRequest(request);
   const myEmail = await requireSettingsUser(request.headers.cookie, formData.fields.csrf_token);
   const name = normalizeName(formData.fields.name);
@@ -1186,7 +1188,7 @@ export async function updateSettingsProfileFromMultipartStorage(request: Fastify
   };
 }
 
-export async function updateSettingsPasswordFromStorage(
+async function updateSettingsPasswordUnlocked(
   cookieHeader: string | undefined,
   body: MigrationSettingsPasswordBody
 ) {
@@ -1231,16 +1233,20 @@ export async function updateSettingsPasswordFromStorage(
   }
 
   const nextAuthHash = deriveAccountAuthHash(newPassword, myEmail);
+  const [passwordHash, authHashValue] = await Promise.all([
+    hashCompatiblePassword(newPassword),
+    nextAuthHash !== "" ? hashCompatiblePassword(nextAuthHash) : Promise.resolve("")
+  ]);
   await updateUser(myEmail, (currentUser) => ({
     ...currentUser,
-    auth_hash: nextAuthHash !== "" ? bcrypt.hashSync(nextAuthHash, 10) : currentUser.auth_hash,
-    password: bcrypt.hashSync(newPassword, 10),
+    auth_hash: authHashValue || currentUser.auth_hash,
+    password: passwordHash,
     ...(privateKeyBox ? { private_key_box: privateKeyBox } : {})
   }));
   return { ok: true };
 }
 
-export async function deleteSettingsAccountFromStorage(
+async function deleteSettingsAccountUnlocked(
   cookieHeader: string | undefined,
   body: MigrationSettingsDeleteAccountBody
 ): Promise<MigrationSettingsDeleteAccountResponse> {
@@ -1270,7 +1276,7 @@ export async function deleteSettingsAccountFromStorage(
   };
 }
 
-export async function adminDeleteSettingsUserFromStorage(
+async function adminDeleteSettingsUserUnlocked(
   cookieHeader: string | undefined,
   body: MigrationSettingsAdminDeleteUserBody
 ): Promise<MigrationSettingsAdminDeleteUserResponse> {
@@ -1290,4 +1296,61 @@ export async function adminDeleteSettingsUserFromStorage(
   }
 
   return processAccountDeleteBatch(targetEmail, targetUser, users);
+}
+
+export async function cleanupExpiredChatMessages(force: boolean) {
+  return withStorageMutationLock(() => cleanupExpiredChatMessagesUnlocked(force));
+}
+
+export async function updateSettingsStorageModeFromStorage(
+  cookieHeader: string | undefined,
+  body: MigrationSettingsStorageModeBody
+): Promise<MigrationSettingsStorageModeResponse> {
+  return withStorageMutationLock(() => updateSettingsStorageModeUnlocked(cookieHeader, body));
+}
+
+export async function updateSettingsGlobalVideoUploadsFromStorage(
+  cookieHeader: string | undefined,
+  body: MigrationSettingsGlobalVideoUploadsBody
+) {
+  return withStorageMutationLock(() => updateSettingsGlobalVideoUploadsUnlocked(cookieHeader, body));
+}
+
+export async function updateSettingsVideoUploadAllowlistFromStorage(
+  cookieHeader: string | undefined,
+  body: MigrationSettingsVideoUploadAllowlistActionBody
+) {
+  return withStorageMutationLock(() => updateSettingsVideoUploadAllowlistUnlocked(cookieHeader, body));
+}
+
+export async function updateSettingsProfileFromStorage(
+  cookieHeader: string | undefined,
+  body: MigrationSettingsProfileBody
+) {
+  return withStorageMutationLock(() => updateSettingsProfileUnlocked(cookieHeader, body));
+}
+
+export async function updateSettingsProfileFromMultipartStorage(request: FastifyRequest) {
+  return withStorageMutationLock(() => updateSettingsProfileFromMultipartUnlocked(request));
+}
+
+export async function updateSettingsPasswordFromStorage(
+  cookieHeader: string | undefined,
+  body: MigrationSettingsPasswordBody
+) {
+  return withStorageMutationLock(() => updateSettingsPasswordUnlocked(cookieHeader, body));
+}
+
+export async function deleteSettingsAccountFromStorage(
+  cookieHeader: string | undefined,
+  body: MigrationSettingsDeleteAccountBody
+): Promise<MigrationSettingsDeleteAccountResponse> {
+  return withStorageMutationLock(() => deleteSettingsAccountUnlocked(cookieHeader, body));
+}
+
+export async function adminDeleteSettingsUserFromStorage(
+  cookieHeader: string | undefined,
+  body: MigrationSettingsAdminDeleteUserBody
+): Promise<MigrationSettingsAdminDeleteUserResponse> {
+  return withStorageMutationLock(() => adminDeleteSettingsUserUnlocked(cookieHeader, body));
 }

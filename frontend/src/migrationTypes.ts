@@ -249,11 +249,14 @@ declare global {
     CURRENT_USER_CRYPTO?: CurrentUserCryptoState | null;
     MY_EMAIL?: string;
     SiteNotifications?: {
+      disableNotifications?: (config: MigrationNotificationTransportContext) => Promise<boolean>;
+      enableNotifications?: (config: MigrationNotificationTransportContext) => Promise<boolean>;
       ensurePushSubscription?: (
         config: MigrationNotificationTransportContext
       ) => Promise<boolean>;
       ensureServiceWorkerRegistration?: () => Promise<ServiceWorkerRegistration | null>;
       isSupported?: () => boolean;
+      notificationsEnabled?: () => boolean;
       openPermissionSettings?: () => boolean;
       permission: () => string;
       requestPermission?: () => Promise<string>;

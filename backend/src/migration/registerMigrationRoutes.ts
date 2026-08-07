@@ -32,6 +32,7 @@ import {
   buildNotificationPushPollFromStorage,
   buildNotificationPushPublicKeyFromStorage,
   subscribeNotificationPushFromStorage,
+  unsubscribeNotificationPushFromStorage,
   testNotificationPushFromStorage
 } from "./notificationPushFromStorage";
 import { reactToMessageFromStorage } from "./reactionFromStorage";
@@ -59,7 +60,7 @@ import {
   updateSettingsVideoUploadAllowlistFromStorage
 } from "./settingsFromStorage";
 import { markVoicePlayedFromStorage } from "./voicePlayedFromStorage";
-import { buildProductionReadinessReport } from "../productionReadiness";
+import { buildProductionReadinessReport, publicProductionReadinessReport } from "../productionReadiness";
 
 function mapStorageMutationErrorToResponse(error: unknown, reply: { code: (statusCode: number) => unknown }) {
   if (error instanceof Error && error.message === "UNAUTHENTICATED") {
@@ -383,6 +384,8 @@ export async function registerMigrationRoutes(app: FastifyInstance) {
       const query = request.query as { cid?: string; gid?: string };
       return await buildMigrationDiagnosticsResponse(request.headers.cookie, query);
     } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) return mappedError;
       request.log.error({ error }, "Failed to build migration diagnostics");
       reply.code(500);
       return {
@@ -398,7 +401,7 @@ export async function registerMigrationRoutes(app: FastifyInstance) {
       ok: readiness.ok,
       service: "afteru-backend",
       phase: "production-routes",
-      readiness
+      readiness: publicProductionReadinessReport(readiness)
     };
   });
 
@@ -411,18 +414,29 @@ export async function registerMigrationRoutes(app: FastifyInstance) {
     }
   });
 
-  app.get(migrationApiRoutes.authSession, async (request) => {
-    return buildAuthSessionFromStorage(request.headers.cookie, request.headers as Record<string, unknown>);
+  app.get(migrationApiRoutes.authSession, async (request, reply) => {
+    const payload = await buildAuthSessionFromStorage(request.headers.cookie, request.headers as Record<string, unknown>);
+    if (payload.cookies) {
+      reply.header("set-cookie", payload.cookies);
+    }
+    return {
+      authenticated: payload.authenticated,
+      csrfToken: payload.csrfToken,
+      email: payload.email,
+      ok: true,
+      redirectUrl: payload.redirectUrl
+    };
   });
 
   app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.authSubmit, async (request, reply) => {
     try {
       const payload = await submitAuthFromStorage(
+        request.headers.cookie,
         request.body || {},
         request.headers as Record<string, unknown>,
         request.ip
       );
-      reply.header("set-cookie", payload.cookie);
+      reply.header("set-cookie", payload.cookies);
       return {
         csrfToken: payload.csrfToken,
         email: payload.email,
@@ -430,6 +444,14 @@ export async function registerMigrationRoutes(app: FastifyInstance) {
         redirectUrl: payload.redirectUrl
       };
     } catch (error) {
+      if (error instanceof Error && error.message === "CSRF") {
+        reply.code(403);
+        return {
+          ok: false,
+          error: "CSRF"
+        };
+      }
+
       if (error instanceof Error && error.message === "RATE_LIMIT") {
         reply.code(429);
         return {
@@ -471,13 +493,25 @@ export async function registerMigrationRoutes(app: FastifyInstance) {
     }
   });
 
-  app.post(migrationApiRoutes.recentHomeLogout, async (request, reply) => {
-    const payload = await destroyAuthSessionFromStorage(request.headers.cookie, request.headers as Record<string, unknown>);
-    reply.header("set-cookie", payload.cookie);
-    return {
-      ok: true,
-      redirectUrl: payload.redirectUrl
-    };
+  app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.recentHomeLogout, async (request, reply) => {
+    try {
+      const payload = await destroyAuthSessionFromStorage(
+        request.headers.cookie,
+        request.headers as Record<string, unknown>,
+        request.body?.csrf_token
+      );
+      reply.header("set-cookie", payload.cookies);
+      return {
+        ok: true,
+        redirectUrl: payload.redirectUrl
+      };
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) {
+        return mappedError;
+      }
+      throw error;
+    }
   });
 
   app.get(migrationApiRoutes.settingsBootstrap, async (request, reply) => {
@@ -882,6 +916,18 @@ export async function registerMigrationRoutes(app: FastifyInstance) {
         ok: false,
         error: "PUSH_SUBSCRIBE_FAILED"
       };
+    }
+  });
+
+  app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.notificationPushUnsubscribe, async (request, reply) => {
+    try {
+      return await unsubscribeNotificationPushFromStorage(request.headers.cookie, request.body || {});
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) return mappedError;
+      request.log.error({ error }, "Failed to unsubscribe push notifications from storage");
+      reply.code(500);
+      return { ok: false, error: "PUSH_UNSUBSCRIBE_FAILED" };
     }
   });
 
@@ -1452,6 +1498,10 @@ export async function registerMigrationRoutes(app: FastifyInstance) {
         return await subscribeNotificationPushFromStorage(request.headers.cookie, body, request.headers["user-agent"]);
       }
 
+      if (action === "push_unsubscribe") {
+        return await unsubscribeNotificationPushFromStorage(request.headers.cookie, body);
+      }
+
       if (action === "push_test_notification") {
         return await testNotificationPushFromStorage(request.headers.cookie, body);
       }
@@ -1520,8 +1570,12 @@ export async function registerMigrationRoutes(app: FastifyInstance) {
       }
 
       if (action === "react_logout") {
-        const payload = await destroyAuthSessionFromStorage(request.headers.cookie, request.headers as Record<string, unknown>);
-        reply.header("set-cookie", payload.cookie);
+        const payload = await destroyAuthSessionFromStorage(
+          request.headers.cookie,
+          request.headers as Record<string, unknown>,
+          body.csrf_token
+        );
+        reply.header("set-cookie", payload.cookies);
         return {
           ok: true,
           redirect_url: payload.redirectUrl,

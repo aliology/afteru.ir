@@ -1,10 +1,12 @@
 import { createReadStream } from "node:fs";
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import bcrypt from "bcryptjs";
 import type { FastifyReply } from "fastify";
+import { verifyCompatiblePasswordHash } from "./passwordHash";
 import { resolveAuthenticatedUserEmail, verifyPhpCsrfToken } from "./phpSession";
+import { withStorageMutationLock } from "./storageMutationLock";
 import { resolveStoragePath } from "./storagePaths";
+import { writeUsersCompat } from "./userStore";
 
 interface StoredProfileImage {
   token?: string;
@@ -45,11 +47,6 @@ function normalizeAuthHash(value: unknown) {
   } catch {
     return "";
   }
-}
-
-function normalizeBcryptHash(hash: unknown) {
-  const normalized = String(hash || "").trim();
-  return normalized.startsWith("$2y$") ? `$2b$${normalized.slice(4)}` : normalized;
 }
 
 function normalizeGroupId(value: unknown) {
@@ -198,7 +195,7 @@ async function updateUser(email: string, mutator: (user: StoredUser) => StoredUs
     return null;
   }
 
-  await writeJsonFile(resolveStoragePath("users.json"), nextUsers);
+  await writeUsersCompat(nextUsers);
   return updatedUser;
 }
 
@@ -213,7 +210,7 @@ async function requireValidAccountPost(cookieHeader: string | undefined, csrfTok
   return myEmail;
 }
 
-export async function submitAccountActionFromStorage(
+async function submitAccountActionUnlocked(
   cookieHeader: string | undefined,
   body: Record<string, unknown>
 ) {
@@ -233,10 +230,10 @@ export async function submitAccountActionFromStorage(
     const authHash = normalizeAuthHash(body.auth_hash);
     let verified = false;
     if (authHash !== "" && user.auth_hash) {
-      verified = await bcrypt.compare(authHash, normalizeBcryptHash(user.auth_hash));
+      verified = await verifyCompatiblePasswordHash(authHash, user.auth_hash);
     }
     if (!verified && password !== "" && user.password) {
-      verified = await bcrypt.compare(password, normalizeBcryptHash(user.password));
+      verified = await verifyCompatiblePasswordHash(password, user.password);
     }
     if (!verified) {
       throw new Error("DENIED");
@@ -290,6 +287,13 @@ export async function submitAccountActionFromStorage(
   }
 
   return "OK";
+}
+
+export async function submitAccountActionFromStorage(
+  cookieHeader: string | undefined,
+  body: Record<string, unknown>
+) {
+  return withStorageMutationLock(() => submitAccountActionUnlocked(cookieHeader, body));
 }
 
 async function streamImage(reply: FastifyReply, path: string, mime: string) {

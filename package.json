@@ -17,6 +17,7 @@
     "preflight": "npm run build && npm run preflight --workspace backend",
     "release:gate": "node scripts/release-gate.mjs",
     "smoke:production": "node scripts/production-smoke.mjs",
+    "verify:migration": "node scripts/migration-behavior.mjs",
     "start": "npm run start --workspace backend"
   }
 }
