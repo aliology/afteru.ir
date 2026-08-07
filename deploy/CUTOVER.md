@@ -8,9 +8,10 @@ This runbook assumes the TypeScript backend and React frontend are built from th
 2. Back up the production storage directory.
 3. Deploy the repository to `/opt/afteru`.
 4. Copy `deploy/afteru.env.example` to `/etc/afteru/afteru.env` and edit every path/domain.
-5. Put the server fallback key in `CHAT_ENCRYPTION_KEY_FILE`, or set `CHAT_ENCRYPTION_KEY`.
-6. Install `deploy/afteru.service` as the systemd service.
-7. Prepare the Nginx config from `deploy/nginx-afteru.conf`, but do not switch traffic yet.
+5. Set `AFTERU_USER_STORAGE_MODE` to the PHP production mode. Stop here if it is `db` or `hybrid`; those modes are not yet supported by the Node backend.
+6. Put the server fallback key in `CHAT_ENCRYPTION_KEY_FILE`, or set `CHAT_ENCRYPTION_KEY`.
+7. Install `deploy/afteru.service` as the systemd service.
+8. Prepare the Nginx config from `deploy/nginx-afteru.conf`, but do not switch traffic yet.
 
 ## Pre-Cutover Commands
 
@@ -85,4 +86,3 @@ curl -s https://afteru.ir/ready
 ```
 
 Keep the PHP deployment untouched until the first production pass is accepted.
-

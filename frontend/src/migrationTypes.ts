@@ -223,6 +223,7 @@ export interface MigrationPreviewChatCryptoRuntime {
   hasAllPeerPublicKeys: (publicKeyMap: Record<string, ChatPublicKeyJwk | null | undefined>) => boolean;
   hasPeerPublicKey: (publicKey: ChatPublicKeyJwk | null | undefined) => boolean;
   preparePrivateKeyBoxForPassword?: (newPassword: string, currentPassword?: string) => Promise<unknown>;
+  savePendingPassword?: (email: string, password: string) => void;
   savePrivateKeyBoxLocally?: (email: string, privateKeyBox: unknown) => void;
   setStatus: (message: string, isError?: boolean) => void;
   supportsRequiredCrypto: () => boolean;

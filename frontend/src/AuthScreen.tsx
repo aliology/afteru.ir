@@ -64,6 +64,7 @@ export function AuthScreen() {
     setError("");
 
     try {
+      window.ChatCrypto?.savePendingPassword?.(email, password);
       const payload = await fetchAuthJson<MigrationAuthSubmitResponse>(authRoute(migrationApiRoutes.authSubmit), {
         body: JSON.stringify({
           authMode,

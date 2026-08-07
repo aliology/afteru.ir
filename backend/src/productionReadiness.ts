@@ -98,6 +98,8 @@ async function encryptionKeyConfigured() {
 export async function buildProductionReadinessReport() {
   const config = runtimeConfig();
   const storageRoot = resolveStorageRoot();
+  const configuredUserStorageMode = String(process.env.AFTERU_USER_STORAGE_MODE || "").trim().toLowerCase();
+  const userStorageModeIsExplicit = ["json", "db", "hybrid"].includes(configuredUserStorageMode);
   const requiredStaticFiles = [
     resolve(frontendDistRoot, "index.html"),
     resolve(repoRoot, "manifest.webmanifest"),
@@ -134,6 +136,20 @@ export async function buildProductionReadinessReport() {
     ...storageDirectoryResults,
     ...writableResults,
     check("usersFileReadable", await pathIsFile(resolveStoragePath("users.json")), "error", resolveStoragePath("users.json")),
+    check(
+      "userStorageModeExplicitlyConfigured",
+      userStorageModeIsExplicit,
+      "error",
+      "Set AFTERU_USER_STORAGE_MODE to the production PHP user-storage mode (json, db, or hybrid)."
+    ),
+    check(
+      "nodeUserStorageModeSupported",
+      configuredUserStorageMode === "json",
+      "error",
+      configuredUserStorageMode === "db" || configuredUserStorageMode === "hybrid"
+        ? `The Node backend does not yet support the production ${configuredUserStorageMode} user store.`
+        : "Only json is currently supported by the Node backend."
+    ),
     check("groupsFileReadable", await pathIsFile(resolveStoragePath("groups.json")), "warning", resolveStoragePath("groups.json")),
     check("serverEncryptionKeyAvailable", hasEncryptionKey, "error", "CHAT_ENCRYPTION_KEY, CHAT_ENCRYPTION_KEY_FILE, or storage/server_fallback.key"),
     check("storageIntegrityHasNoBlockingErrors", storageIntegrity.errorCount === 0, "error", `${storageIntegrity.errorCount} errors, ${storageIntegrity.warningCount} warnings`),
@@ -155,6 +171,7 @@ export async function buildProductionReadinessReport() {
       secureCookieMode: config.secureCookieMode,
       storageRoot,
       storageRootSource: String(process.env.CHAT_STORAGE_DIR || "").trim() !== "" ? "CHAT_STORAGE_DIR" : "default",
+      userStorageMode: configuredUserStorageMode || "unconfigured",
       storageIntegrity: {
         errorCount: storageIntegrity.errorCount,
         warningCount: storageIntegrity.warningCount,

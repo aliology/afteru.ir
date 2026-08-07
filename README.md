@@ -104,6 +104,7 @@ Back up this directory before cutover. Do not expose it directly through the web
 | `AFTERU_SECURE_COOKIES` | `auto`, `always`, or `never`. Use `auto` behind a trusted HTTPS proxy, `always` for strict production |
 | `AFTERU_BODY_LIMIT_BYTES` | Maximum request body size. Default: 256 MiB, needed for voice/media uploads |
 | `CHAT_STORAGE_DIR` | Absolute path to the storage directory |
+| `AFTERU_USER_STORAGE_MODE` | Required cutover declaration matching PHP: `json`, `db`, or `hybrid`. The current Node backend supports only `json`; `db`/`hybrid` deliberately fail readiness. |
 | `CHAT_ENCRYPTION_KEY` | Production server fallback encryption key |
 | `CHAT_ENCRYPTION_KEY_FILE` | File containing the fallback encryption key |
 | `CHAT_FFMPEG_BIN` | ffmpeg binary path. Default: `ffmpeg` |
@@ -118,18 +119,19 @@ Back up this directory before cutover. Do not expose it directly through the web
 ## Deployment Checklist
 
 1. Back up the current production storage directory.
-2. Install dependencies with `npm install`.
-3. Build everything with `npm run build`.
-4. Run `CHAT_STORAGE_DIR=/absolute/path/to/storage npm run audit:storage` to scan users, groups, thread files, and media references.
-5. Run `npm run smoke:production` to boot the built server and check production routes.
-6. Run `CHAT_STORAGE_DIR=/absolute/path/to/storage npm run preflight`.
-7. Run `CHAT_STORAGE_DIR=/absolute/path/to/storage npm run release:gate`.
-8. Fix every `BLOCKER` printed by preflight, storage audit, or release gate.
-9. Install and edit `deploy/afteru.env.example`, `deploy/afteru.service`, and `deploy/nginx-afteru.conf` for the server paths/domain.
-10. Start Node with `AFTERU_REQUIRE_READY_ON_START=1`.
-11. Point the reverse proxy to the Node server.
-12. Run `AFTERU_PRODUCTION_URL=https://afteru.ir npm run check:production-url`.
-13. Complete `deploy/PRODUCTION_ACCEPTANCE.md` before disabling PHP.
+2. Confirm the PHP user-storage mode. Do not cut over a MariaDB/hybrid production until the Node user repository supports that mode.
+3. Install dependencies with `npm install`.
+4. Build everything with `npm run build`.
+5. Run `CHAT_STORAGE_DIR=/absolute/path/to/storage npm run audit:storage` to scan users, groups, thread files, and media references.
+6. Run `npm run smoke:production` to boot the built server and check production routes.
+7. Run `CHAT_STORAGE_DIR=/absolute/path/to/storage npm run preflight`.
+8. Run `CHAT_STORAGE_DIR=/absolute/path/to/storage npm run release:gate`.
+9. Fix every `BLOCKER` printed by preflight, storage audit, or release gate.
+10. Install and edit `deploy/afteru.env.example`, `deploy/afteru.service`, and `deploy/nginx-afteru.conf` for the server paths/domain.
+11. Start Node with `AFTERU_REQUIRE_READY_ON_START=1`.
+12. Point the reverse proxy to the Node server.
+13. Run `AFTERU_PRODUCTION_URL=https://afteru.ir npm run check:production-url`.
+14. Complete `deploy/PRODUCTION_ACCEPTANCE.md` before disabling PHP.
 
 ## Legacy PHP
 

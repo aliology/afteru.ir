@@ -1509,6 +1509,7 @@
         },
         isCurrentUserUnlocked: isCurrentUserUnlocked,
         preparePrivateKeyBoxForPassword: preparePrivateKeyBoxForPassword,
+        savePendingPassword: savePendingPassword,
         savePrivateKeyBoxLocally: savePrivateKeyBoxLocally,
         cryptoUnavailableMessage: cryptoUnavailableMessage,
         setStatus: setStatus,
