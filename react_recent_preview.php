@@ -54,6 +54,7 @@ window.AfteruMigrationConfig = <?=json_encode([
     'pollIntervalMs' => 12000,
 ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)?>;
 </script>
+<script src="assets/crypto.js?v=<?=filemtime(__DIR__ . '/assets/crypto.js')?>"></script>
 <?php if ($entryScriptPath !== ''): ?>
     <script type="module" src="<?=htmlspecialchars($assetBasePath . ltrim($entryScriptPath, '/'))?>"></script>
 <?php endif; ?>

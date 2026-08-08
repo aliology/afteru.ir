@@ -41,6 +41,9 @@ RewriteRule ^(home|chat|settings|api)\.php$ $1 [R=302,L]
 # these asset extensions correctly.
 RewriteRule ^assets/font/([^/]+)$ font_file.php?name=$1 [L,QSA,NC]
 
+# Keep the React crypto bootstrap URL identical on the PHP and Node stacks.
+RewriteRule ^legacy-assets/crypto\.js$ assets/crypto.js [L,NC]
+
 # Serve real files and directories as-is.
 RewriteCond %{REQUEST_FILENAME} -f [OR]
 RewriteCond %{REQUEST_FILENAME} -d
