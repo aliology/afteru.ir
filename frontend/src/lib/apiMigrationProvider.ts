@@ -44,7 +44,7 @@ function urlSearchParamsToTypedRecord<T extends object>(body: URLSearchParams): 
 function formDataToRecord(body: FormData) {
   return Array.from(body.entries()).reduce<Record<string, string>>((nextEntries, [key, value]) => {
     if (typeof value !== "string") {
-      throw new Error("API chat upload transport is not wired yet.");
+      throw new Error("This request requires multipart upload transport.");
     }
     nextEntries[key] = value;
     return nextEntries;
@@ -410,6 +410,11 @@ export function createApiChatApi(): MigrationChatApi {
     async sendMessage(url, init): Promise<MigrationChatMessageRow> {
       if (!(init?.body instanceof FormData)) {
         throw new Error("Chat send requires FormData.");
+      }
+
+      const hasBinaryValue = Array.from(init.body.values()).some((value) => typeof value !== "string");
+      if (hasBinaryValue) {
+        return sendApiChatMessageWithUploadProgress(url, init.body, 180000);
       }
 
       return rewriteApiChatMessageMediaUrls(url, (await postApiJson<MigrationChatMessageMutationResponse>(

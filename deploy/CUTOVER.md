@@ -1,30 +1,38 @@
 # Afteru PHP to Node Cutover Runbook
 
-This runbook assumes the TypeScript backend and React frontend are built from this repository, and the existing production storage directory is reused through `CHAT_STORAGE_DIR`.
+This runbook installs the TypeScript backend and React frontend in the existing PHP project root. PHP and Node therefore use the same `<project>/storage` directory automatically; no env file or data copy is required for the normal JSON deployment.
 
 ## Before The Window
 
 1. Pick a short maintenance window.
 2. Back up the production storage directory.
-3. Deploy the repository to `/opt/afteru`.
-4. Copy `deploy/afteru.env.example` to `/etc/afteru/afteru.env` and edit every path/domain.
-5. Set `AFTERU_USER_STORAGE_MODE` to the PHP production mode. For `db` or `hybrid`, also configure the `AFTERU_DB_*` variables and require the parity check to pass. Expose the same values to PHP-FPM so the untouched PHP rollback reads the same user store; `config.user-storage.php` no longer contains database credentials.
-6. Set `AFTERU_WRITER_INSTANCES=1`. Do not use Node cluster mode, PM2 multi-instance mode, or multiple application replicas while storage is file-backed.
-7. Put the server fallback key in `CHAT_ENCRYPTION_KEY_FILE`, or set `CHAT_ENCRYPTION_KEY`.
-8. Install `deploy/afteru.service` as the systemd service.
-9. Prepare the Nginx config from `deploy/nginx-afteru.conf`, but do not switch traffic yet.
+3. Save an exact copy of the currently enabled PHP web-server configuration and record the PHP-FPM service name. Do not remove the PHP application or its configuration.
+4. Deploy/build the Node application inside the existing PHP project root (shown as `/var/www/afteru` in the templates). Keep every PHP file and the existing `storage/` directory untouched as the rollback copy.
+5. Do not create an env file for the normal JSON deployment. PHP and Node both default to `<project>/storage`, JSON user mode, the existing `storage/server_fallback.key`, one writer, and FFmpeg from `PATH`.
+6. Only if PHP is actually configured for `db` or `hybrid`, provide the existing `AFTERU_DB_*` values through the service manager or an optional protected environment file and require the DB/JSON parity check to pass.
+7. Do not use Node cluster mode, PM2 multi-instance mode, or multiple application replicas while storage is file-backed.
+8. Do not generate or replace `storage/server_fallback.key`.
+9. Install FFmpeg so `ffmpeg` is available in `PATH`, or optionally override its binary path with `CHAT_FFMPEG_BIN`.
+10. Edit `deploy/afteru.service` so `User`, `Group`, and `ReadWritePaths` match the PHP-FPM pool user/group and the existing PHP storage directory, then install it. This keeps all files readable by the PHP rollback.
+11. Prepare either `deploy/nginx-afteru.conf` or `deploy/apache-afteru.conf`, matching the web server already used by PHP, but do not switch traffic yet.
 
 ## Pre-Cutover Commands
 
 Run these on the server:
 
 ```bash
-cd /opt/afteru
+cd /var/www/afteru
 npm ci
-AFTERU_ENV_FILE=/etc/afteru/afteru.env AFTERU_RUN_SMOKE=1 npm run release:gate
+AFTERU_RUN_SMOKE=1 npm run release:gate
 ```
 
 Fix every blocker before continuing. Warnings can be accepted only if they are understood and documented.
+
+For a code/package smoke test that uses isolated generated storage (never as a substitute for the real gate), run:
+
+```bash
+npm run smoke:fixture
+```
 
 ## Start Node
 
@@ -36,24 +44,38 @@ sudo systemctl status afteru --no-pager
 curl -i http://127.0.0.1:3000/ready
 ```
 
-`/ready` must return `200` before traffic is switched.
+`/ready` must return `200` before React mode is selected. Keep Node running even when PHP mode is selected; this makes the admin radio switch immediate in either direction.
 
 ## Switch Traffic
 
-1. Enable the Nginx config that proxies to Node.
-2. Test Nginx:
+1. Enable the prepared config for the web server already serving PHP: `deploy/nginx-afteru.conf` or `deploy/apache-afteru.conf`.
+2. Test that web-server configuration:
 
 ```bash
+# Nginx
 sudo nginx -t
+
+# Apache (use this instead when Apache serves PHP)
+sudo apachectl configtest
 ```
 
-3. Reload Nginx:
+3. Reload that web server:
 
 ```bash
+# Nginx
 sudo systemctl reload nginx
+
+# Apache (use this instead when Apache serves PHP)
+sudo systemctl reload apache2
 ```
 
-4. Run the external production URL check:
+4. Select React/TypeScript as the production version. This creates the same marker used by the admin settings radio:
+
+```bash
+npm run frontend:react
+```
+
+5. Run the external production URL check:
 
 ```bash
 AFTERU_PRODUCTION_URL=https://afteru.ir npm run check:production-url
@@ -72,6 +94,7 @@ Verify these manually after the automated URL check:
 7. Notification permission, test push, and installed PWA update behavior.
 8. Settings profile/password/account deletion.
 9. Admin user directory, admin user deletion, video allowlist, storage status, and cleanup actions.
+10. In admin settings, switch to PHP and back to React with the production-version radio; confirm the next page request follows the selected version.
 
 ## Monitoring During First Hour
 

@@ -1,5 +1,7 @@
 import { buildProductionReadinessReport } from "./productionReadiness";
 
+process.env.NODE_ENV ||= "production";
+
 try {
   const report = await buildProductionReadinessReport();
   const failedChecks = report.checks.filter((check) => !check.ok);

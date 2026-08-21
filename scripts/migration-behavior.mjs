@@ -44,6 +44,8 @@ for (const directory of ["cache", "messages", "push-queue", "recent", "sessions"
 
 const existingEmail = "existing@example.com";
 const argonEmail = "argon@example.com";
+const memberEmail = "member@example.com";
+const adminEmail = "admin@afteru.ir";
 await writeFile(resolve(storageRoot, "users.json"), JSON.stringify([
   {
     email: existingEmail,
@@ -54,9 +56,20 @@ await writeFile(resolve(storageRoot, "users.json"), JSON.stringify([
     email: argonEmail,
     name: "Argon",
     password: await argon2.hash("argon-password", { type: argon2.argon2id })
+  },
+  {
+    email: memberEmail,
+    name: "Member",
+    password: await bcrypt.hash("member-password", 10)
+  },
+  {
+    email: adminEmail,
+    name: "Admin",
+    password: await bcrypt.hash("admin-password", 10)
   }
 ]), "utf8");
 await writeFile(resolve(storageRoot, "groups.json"), "[]", "utf8");
+await writeFile(resolve(storageRoot, "site-flags.json"), JSON.stringify({ global_video_upload_enabled: true }), "utf8");
 await writeFile(resolve(storageRoot, "server_fallback.key"), "behavior-test-key", "utf8");
 const ffmpegStub = resolve(storageRoot, "ffmpeg-stub");
 await writeFile(ffmpegStub, "#!/bin/sh\nexit 0\n", { encoding: "utf8", mode: 0o755 });
@@ -69,6 +82,7 @@ process.env.AFTERU_TRUST_PROXY = "1";
 process.env.AFTERU_USER_STORAGE_MODE = "json";
 process.env.AFTERU_WRITER_INSTANCES = "1";
 process.env.CHAT_STORAGE_DIR = storageRoot;
+process.env.AFTERU_LEGACY_STORAGE_DIR = storageRoot;
 process.env.CHAT_FFMPEG_BIN = ffmpegStub;
 process.env.NODE_ENV = "production";
 
@@ -137,6 +151,38 @@ try {
   const argonLoginPayload = argonLogin.json();
   const argonCookieHeader = cookieHeader(responseCookies(argonLogin));
 
+  const memberSession = await app.inject({ method: "GET", url: "/api/migration/auth/session" });
+  const memberLogin = await app.inject({
+    method: "POST",
+    url: "/api/migration/auth/submit",
+    headers: { cookie: cookieHeader(responseCookies(memberSession)) },
+    payload: {
+      authMode: "login",
+      csrfToken: memberSession.json().csrfToken,
+      email: memberEmail,
+      password: "member-password"
+    }
+  });
+  assert(memberLogin.statusCode === 200, "group member login failed");
+  const memberLoginPayload = memberLogin.json();
+  const memberCookieHeader = cookieHeader(responseCookies(memberLogin));
+
+  const adminSession = await app.inject({ method: "GET", url: "/api/migration/auth/session" });
+  const adminLogin = await app.inject({
+    method: "POST",
+    url: "/api/migration/auth/submit",
+    headers: { cookie: cookieHeader(responseCookies(adminSession)) },
+    payload: {
+      authMode: "login",
+      csrfToken: adminSession.json().csrfToken,
+      email: adminEmail,
+      password: "admin-password"
+    }
+  });
+  assert(adminLogin.statusCode === 200, "settings administrator login failed");
+  const adminLoginPayload = adminLogin.json();
+  const adminCookieHeader = cookieHeader(responseCookies(adminLogin));
+
   const directCid = Buffer.from([existingEmail, argonEmail].sort().join("|"), "utf8").toString("base64");
   const searchUser = await app.inject({
     method: "POST",
@@ -146,6 +192,34 @@ try {
   });
   assert(searchUser.statusCode === 200 && searchUser.json().chatUrl.includes(encodeURIComponent(directCid)), "user search did not resolve the direct chat");
 
+  const legacySearch = await app.inject({
+    method: "GET",
+    url: `/api.php?action=search&q=${encodeURIComponent(argonEmail)}`,
+    headers: { cookie: authenticatedCookieHeader }
+  });
+  assert(legacySearch.statusCode === 200 && legacySearch.json()[0] === argonEmail, "legacy API user search compatibility failed");
+
+  const pushPublicKey = await app.inject({ method: "GET", url: "/api/migration/notification/push-public-key" });
+  assert(pushPublicKey.statusCode === 200 && pushPublicKey.json().publicKey, "push public key initialization failed");
+  const endpoint = "https://push.example.test/subscription/one";
+  const endpointHash = createHash("sha256").update(endpoint).digest("hex");
+  const pushSubscription = JSON.stringify({
+    endpoint,
+    expirationTime: null,
+    keys: { auth: "dGVzdC1hdXRo", p256dh: "dGVzdC1wMjU2ZGg" }
+  });
+  const subscribed = await app.inject({
+    method: "POST",
+    url: "/api/migration/notification/push-subscribe",
+    headers: { cookie: argonCookieHeader },
+    payload: {
+      action: "push_subscribe",
+      csrf_token: argonLoginPayload.csrfToken,
+      subscription: pushSubscription
+    }
+  });
+  assert(subscribed.statusCode === 200, "notification subscription failed");
+
   const sentDirect = await app.inject({
     method: "POST",
     url: "/api/migration/chat/send",
@@ -154,6 +228,29 @@ try {
   });
   assert(sentDirect.statusCode === 200 && sentDirect.json().message?.id, "direct message send failed");
   const directMessageId = sentDirect.json().message.id;
+
+  const queuedNotification = JSON.parse(await readFile(resolve(storageRoot, "push-queue", `${endpointHash}.json`), "utf8"));
+  const queuedNotificationId = queuedNotification.events?.[0]?.id;
+  assert(typeof queuedNotificationId === "string", "direct message notification was not queued");
+  const acknowledgedNotification = await app.inject({
+    method: "POST",
+    url: "/api/migration/notification/push-ack",
+    payload: { endpoint_hash: endpointHash, event_ids: [queuedNotificationId] }
+  });
+  assert(acknowledgedNotification.statusCode === 200 && acknowledgedNotification.json().removed === 1, "notification acknowledgement failed");
+
+  const testedNotification = await app.inject({
+    method: "POST",
+    url: "/api/migration/notification/push-test",
+    headers: { cookie: argonCookieHeader },
+    payload: { action: "push_test_notification", csrf_token: argonLoginPayload.csrfToken }
+  });
+  assert(testedNotification.statusCode === 200, "test notification enqueue failed");
+  const polledNotifications = await app.inject({
+    method: "GET",
+    url: `/api/migration/notification/push-poll?endpoint_hash=${endpointHash}`
+  });
+  assert(polledNotifications.statusCode === 200 && polledNotifications.json().events.some((event) => event.type === "test"), "notification polling failed");
 
   const fetchedDirect = await app.inject({
     method: "GET",
@@ -196,7 +293,8 @@ try {
   assert(directTexts.includes("Concurrent A") && directTexts.includes("Concurrent B"), "a concurrent direct message was lost");
 
   const attachmentFixtures = [
-    { content: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]), contentType: "image/png", fieldName: "image", filename: "fixture.png", urlField: "imageUrl" },
+    { content: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]), contentType: "image/png", fieldName: "image", filename: "fixture.png", urlField: "imageUrl" },
+    { content: Buffer.from("video-fixture", "latin1"), contentType: "video/mp4", fieldName: "video", filename: "fixture.mp4", urlField: "videoUrl" },
     { content: Buffer.from("%PDF-1.4\nfixture", "latin1"), contentType: "application/pdf", fieldName: "pdf", filename: "fixture.pdf", urlField: "pdfUrl" },
     { content: Buffer.from("ID3fixture", "latin1"), contentType: "audio/mpeg", fieldName: "audio", filename: "fixture.mp3", urlField: "audioUrl" },
     { content: Buffer.from("voice-fixture", "latin1"), contentType: "audio/webm", fieldName: "voice", filename: "fixture.webm", urlField: "voiceUrl", voiceDuration: "1000" }
@@ -227,6 +325,42 @@ try {
     });
     assert(streamed.statusCode === 200 && streamed.rawPayload.length > 0, `${fixture.fieldName} recipient streaming failed`);
   }
+
+  const invalidChatImageBody = multipartBody({ csrf_token: loginPayload.csrfToken, cid: directCid }, {
+    content: Buffer.from("not-an-image", "utf8"),
+    contentType: "image/png",
+    fieldName: "image",
+    filename: "invalid.png"
+  });
+  const invalidChatImage = await app.inject({
+    method: "POST",
+    url: "/api/migration/chat/send",
+    headers: { cookie: authenticatedCookieHeader, "content-type": invalidChatImageBody.contentType },
+    payload: invalidChatImageBody.payload
+  });
+  assert(invalidChatImage.statusCode === 400, "invalid chat image must be rejected");
+
+  const legacyMultipart = multipartBody({
+    action: "send",
+    csrf_token: loginPayload.csrfToken,
+    cid: directCid,
+    response_format: "json"
+  }, {
+    content: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]),
+    contentType: "image/png",
+    fieldName: "image",
+    filename: "legacy-fixture.png"
+  });
+  const legacyUpload = await app.inject({
+    method: "POST",
+    url: "/api.php",
+    headers: {
+      cookie: authenticatedCookieHeader,
+      "content-type": legacyMultipart.contentType
+    },
+    payload: legacyMultipart.payload
+  });
+  assert(legacyUpload.statusCode === 200 && legacyUpload.json().ok === true, "legacy multipart chat upload compatibility failed");
 
   const createdGroup = await app.inject({
     method: "POST",
@@ -264,6 +398,83 @@ try {
   });
   assert(renamedGroup.statusCode === 200, "group rename failed");
 
+  const invalidGroupAvatarBody = multipartBody({
+    action: "update_group_avatar",
+    csrf_token: loginPayload.csrfToken,
+    gid: groupId
+  }, {
+    content: Buffer.from("not-an-image", "utf8"),
+    contentType: "image/png",
+    fieldName: "group_avatar",
+    filename: "invalid.png"
+  });
+  const invalidGroupAvatar = await app.inject({
+    method: "POST",
+    url: "/api/migration/chat/group-action",
+    headers: { cookie: authenticatedCookieHeader, "content-type": invalidGroupAvatarBody.contentType },
+    payload: invalidGroupAvatarBody.payload
+  });
+  assert(invalidGroupAvatar.statusCode === 400, "invalid group avatar must be rejected");
+
+  const groupAvatarBody = multipartBody({
+    action: "update_group_avatar",
+    csrf_token: loginPayload.csrfToken,
+    gid: groupId
+  }, {
+    content: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]),
+    contentType: "image/png",
+    fieldName: "group_avatar",
+    filename: "group.png"
+  });
+  const updatedGroupAvatar = await app.inject({
+    method: "POST",
+    url: "/api/migration/chat/group-action",
+    headers: { cookie: authenticatedCookieHeader, "content-type": groupAvatarBody.contentType },
+    payload: groupAvatarBody.payload
+  });
+  assert(updatedGroupAvatar.statusCode === 200, "group avatar update failed");
+  const streamedGroupAvatar = await app.inject({
+    method: "GET",
+    url: `/api/migration/account/group-avatar?gid=${encodeURIComponent(groupId)}`
+  });
+  assert(streamedGroupAvatar.statusCode === 200 && streamedGroupAvatar.headers["content-type"] === "image/png", "group avatar streaming failed");
+
+  const addedGroupMember = await app.inject({
+    method: "POST",
+    url: "/api/migration/chat/group-action",
+    headers: { cookie: authenticatedCookieHeader },
+    payload: { action: "add_group_members", csrf_token: loginPayload.csrfToken, gid: groupId, group_members: [memberEmail] }
+  });
+  assert(addedGroupMember.statusCode === 200, "adding a group member failed");
+  const rejectedMemberRename = await app.inject({
+    method: "POST",
+    url: "/api/migration/chat/group-action",
+    headers: { cookie: memberCookieHeader },
+    payload: { action: "rename_group", csrf_token: memberLoginPayload.csrfToken, gid: groupId, group_name: "Denied Rename" }
+  });
+  assert(rejectedMemberRename.statusCode === 400, "non-admin group rename must be rejected");
+  const leftGroup = await app.inject({
+    method: "POST",
+    url: "/api/migration/chat/group-action",
+    headers: { cookie: memberCookieHeader },
+    payload: { action: "leave_group", csrf_token: memberLoginPayload.csrfToken, gid: groupId }
+  });
+  assert(leftGroup.statusCode === 200 && leftGroup.json().redirectUrl === "/home", "group leave failed");
+  const readdedGroupMember = await app.inject({
+    method: "POST",
+    url: "/api/migration/chat/group-action",
+    headers: { cookie: authenticatedCookieHeader },
+    payload: { action: "add_group_members", csrf_token: loginPayload.csrfToken, gid: groupId, group_members: [memberEmail] }
+  });
+  assert(readdedGroupMember.statusCode === 200, "re-adding a group member failed");
+  const removedGroupMember = await app.inject({
+    method: "POST",
+    url: "/api/migration/chat/group-action",
+    headers: { cookie: authenticatedCookieHeader },
+    payload: { action: "remove_group_member", csrf_token: loginPayload.csrfToken, gid: groupId, member_email: memberEmail }
+  });
+  assert(removedGroupMember.statusCode === 200, "removing a group member failed");
+
   const startedCall = await app.inject({
     method: "POST",
     url: "/api/migration/call/action",
@@ -291,6 +502,40 @@ try {
     }
   });
   assert(answeredCall.statusCode === 200 && answeredCall.json().call?.status === "active", "call answer failed");
+
+  const callAudioBody = multipartBody({
+    action: "call_audio_push",
+    cid: directCid,
+    csrf_token: loginPayload.csrfToken,
+    session_id: callSessionId,
+    voice_duration_ms: "1000"
+  }, {
+    content: Buffer.from("call-audio-fixture", "utf8"),
+    contentType: "audio/webm",
+    fieldName: "voice",
+    filename: "call.webm"
+  });
+  const pushedCallAudio = await app.inject({
+    method: "POST",
+    url: "/api.php",
+    headers: { cookie: authenticatedCookieHeader, "content-type": callAudioBody.contentType },
+    payload: callAudioBody.payload
+  });
+  assert(pushedCallAudio.statusCode === 200 && pushedCallAudio.json().chunk?.id, "legacy multipart call-audio push failed");
+  const fetchedCallAudio = await app.inject({
+    method: "GET",
+    url: `/api/migration/call/audio-fetch?cid=${encodeURIComponent(directCid)}&session_id=${callSessionId}&after_seq=0`,
+    headers: { cookie: argonCookieHeader }
+  });
+  assert(fetchedCallAudio.statusCode === 200 && fetchedCallAudio.json().chunks.length === 1, "call-audio fetch failed");
+  const callAudioStreamUrl = new URL(fetchedCallAudio.json().chunks[0].streamUrl, "https://afteru.invalid");
+  const streamedCallAudio = await app.inject({
+    method: "GET",
+    url: `${callAudioStreamUrl.pathname}${callAudioStreamUrl.search}`,
+    headers: { cookie: argonCookieHeader }
+  });
+  assert(streamedCallAudio.statusCode === 200 && streamedCallAudio.rawPayload.length > 0, "call-audio streaming failed");
+
   const endedCall = await app.inject({
     method: "POST",
     url: "/api/migration/call/action",
@@ -298,6 +543,73 @@ try {
     payload: { action: "call_end", cid: directCid, csrf_token: loginPayload.csrfToken, session_id: callSessionId }
   });
   assert(endedCall.statusCode === 200 && endedCall.json().call?.status === "ended", "call end failed");
+
+  const startedVideoCall = await app.inject({
+    method: "POST",
+    url: "/api/migration/call/action",
+    headers: { cookie: authenticatedCookieHeader },
+    payload: {
+      action: "call_start",
+      cid: directCid,
+      csrf_token: loginPayload.csrfToken,
+      media_mode: "video_relay",
+      offer: { type: "offer", sdp: "v=0" }
+    }
+  });
+  assert(startedVideoCall.statusCode === 200, "video call start failed");
+  const videoCallSessionId = startedVideoCall.json().call.sessionId;
+  const answeredVideoCall = await app.inject({
+    method: "POST",
+    url: "/api/migration/call/action",
+    headers: { cookie: argonCookieHeader },
+    payload: {
+      action: "call_answer",
+      answer: { type: "answer", sdp: "v=0" },
+      cid: directCid,
+      csrf_token: argonLoginPayload.csrfToken,
+      session_id: videoCallSessionId
+    }
+  });
+  assert(answeredVideoCall.statusCode === 200, "video call answer failed");
+  const callVideoBody = multipartBody({
+    action: "call_video_push",
+    cid: directCid,
+    csrf_token: loginPayload.csrfToken,
+    session_id: videoCallSessionId,
+    video_duration_ms: "1000"
+  }, {
+    content: Buffer.from("call-video-fixture", "utf8"),
+    contentType: "video/webm",
+    fieldName: "video",
+    filename: "call.webm"
+  });
+  const pushedCallVideo = await app.inject({
+    method: "POST",
+    url: "/api/migration/call/action",
+    headers: { cookie: authenticatedCookieHeader, "content-type": callVideoBody.contentType },
+    payload: callVideoBody.payload
+  });
+  assert(pushedCallVideo.statusCode === 200 && pushedCallVideo.json().chunk?.id, "call-video push failed");
+  const fetchedCallVideo = await app.inject({
+    method: "GET",
+    url: `/api/migration/call/video-fetch?cid=${encodeURIComponent(directCid)}&session_id=${videoCallSessionId}&after_seq=0`,
+    headers: { cookie: argonCookieHeader }
+  });
+  assert(fetchedCallVideo.statusCode === 200 && fetchedCallVideo.json().chunks.length === 1, "call-video fetch failed");
+  const callVideoStreamUrl = new URL(fetchedCallVideo.json().chunks[0].streamUrl, "https://afteru.invalid");
+  const streamedCallVideo = await app.inject({
+    method: "GET",
+    url: `${callVideoStreamUrl.pathname}${callVideoStreamUrl.search}`,
+    headers: { cookie: argonCookieHeader }
+  });
+  assert(streamedCallVideo.statusCode === 200 && streamedCallVideo.rawPayload.length > 0, "call-video streaming failed");
+  const endedVideoCall = await app.inject({
+    method: "POST",
+    url: "/api/migration/call/action",
+    headers: { cookie: authenticatedCookieHeader },
+    payload: { action: "call_end", cid: directCid, csrf_token: loginPayload.csrfToken, session_id: videoCallSessionId }
+  });
+  assert(endedVideoCall.statusCode === 200, "video call end failed");
 
   const hiddenDirect = await app.inject({
     method: "POST",
@@ -307,6 +619,14 @@ try {
   });
   assert(hiddenDirect.statusCode === 200, "delete-for-me failed");
 
+  const legacyRecentChats = await app.inject({
+    method: "GET",
+    url: "/recent-chats?format=json&limit=10&offset=0",
+    headers: { cookie: authenticatedCookieHeader }
+  });
+  assert(legacyRecentChats.statusCode === 200 && legacyRecentChats.json().ok === true, "legacy recent-chats route failed");
+  assert(typeof legacyRecentChats.json().html === "string", "legacy recent-chats HTML payload is missing");
+
   const updatedProfile = await app.inject({
     method: "POST",
     url: "/api/migration/settings/profile",
@@ -315,7 +635,153 @@ try {
   });
   assert(updatedProfile.statusCode === 200 && updatedProfile.json().name === "Updated Existing", "settings profile update failed");
 
-  const rememberOnlyCookie = loginCookies.find((cookie) => cookie.startsWith("afteru_remember="));
+  const invalidProfileImageBody = multipartBody({
+    csrf_token: loginPayload.csrfToken,
+    name: "Invalid Image"
+  }, {
+    content: Buffer.from("not-an-image", "utf8"),
+    contentType: "image/png",
+    fieldName: "profile_picture",
+    filename: "invalid.png"
+  });
+  const invalidProfileImage = await app.inject({
+    method: "POST",
+    url: "/api/migration/settings/profile",
+    headers: { cookie: authenticatedCookieHeader, "content-type": invalidProfileImageBody.contentType },
+    payload: invalidProfileImageBody.payload
+  });
+  assert(invalidProfileImage.statusCode === 400, "invalid profile image must be rejected");
+
+  const profileImageBody = multipartBody({
+    csrf_token: loginPayload.csrfToken,
+    name: "Updated Existing With Image"
+  }, {
+    content: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]),
+    contentType: "image/png",
+    fieldName: "profile_picture",
+    filename: "profile.png"
+  });
+  const updatedProfileImage = await app.inject({
+    method: "POST",
+    url: "/api/migration/settings/profile",
+    headers: { cookie: authenticatedCookieHeader, "content-type": profileImageBody.contentType },
+    payload: profileImageBody.payload
+  });
+  assert(updatedProfileImage.statusCode === 200 && updatedProfileImage.json().avatarUrl, "settings profile-image update failed");
+  const profileImageUrl = new URL(updatedProfileImage.json().avatarUrl, "https://afteru.invalid");
+  const streamedProfileImage = await app.inject({ method: "GET", url: `${profileImageUrl.pathname}${profileImageUrl.search}` });
+  assert(streamedProfileImage.statusCode === 200 && streamedProfileImage.headers["content-type"] === "image/png", "profile-image streaming failed");
+
+  const changedPassword = await app.inject({
+    method: "POST",
+    url: "/api/migration/settings/password",
+    headers: { cookie: authenticatedCookieHeader },
+    payload: {
+      confirm_password: "changed-password",
+      csrf_token: loginPayload.csrfToken,
+      current_password: "correct-password",
+      new_password: "changed-password"
+    }
+  });
+  assert(changedPassword.statusCode === 200, "settings password update failed");
+  const reloginSession = await app.inject({ method: "GET", url: "/api/migration/auth/session" });
+  const relogin = await app.inject({
+    method: "POST",
+    url: "/api/migration/auth/submit",
+    headers: { cookie: cookieHeader(responseCookies(reloginSession)) },
+    payload: {
+      authMode: "login",
+      csrfToken: reloginSession.json().csrfToken,
+      email: existingEmail,
+      password: "changed-password",
+      stayLoggedIn: true
+    }
+  });
+  assert(relogin.statusCode === 200, "login with the changed password failed");
+  const reloginCookies = responseCookies(relogin);
+
+  const adminSettings = await app.inject({
+    method: "GET",
+    url: "/api/migration/settings/bootstrap",
+    headers: { cookie: adminCookieHeader }
+  });
+  assert(adminSettings.statusCode === 200 && adminSettings.json().canViewUserDirectory === true, "administrator settings bootstrap failed");
+  assert(adminSettings.json().canManageFrontendMode === true && adminSettings.json().productionFrontendMode === "php", "production frontend mode bootstrap failed");
+  const deniedFrontendSwitch = await app.inject({
+    method: "POST",
+    url: "/api/migration/settings/frontend-mode",
+    headers: { cookie: memberCookieHeader },
+    payload: { csrf_token: memberLoginPayload.csrfToken, frontend_mode: "react" }
+  });
+  assert(deniedFrontendSwitch.statusCode === 403, "non-admin production frontend switch must be denied");
+  const enabledReactFrontend = await app.inject({
+    method: "POST",
+    url: "/api/migration/settings/frontend-mode",
+    headers: { cookie: adminCookieHeader },
+    payload: { csrf_token: adminLoginPayload.csrfToken, frontend_mode: "react" }
+  });
+  assert(enabledReactFrontend.statusCode === 200 && enabledReactFrontend.json().mode === "react", "enabling React production mode failed");
+  assert(await readFile(resolve(storageRoot, ".afteru-react-enabled"), "utf8") === "react\n", "React production marker was not persisted");
+  const reactModeSettings = await app.inject({
+    method: "GET",
+    url: "/api/migration/settings/bootstrap",
+    headers: { cookie: adminCookieHeader }
+  });
+  assert(reactModeSettings.json().productionFrontendMode === "react", "React production mode was not reported after switching");
+  const enabledPhpFrontend = await app.inject({
+    method: "POST",
+    url: "/api/migration/settings/frontend-mode",
+    headers: { cookie: adminCookieHeader },
+    payload: { csrf_token: adminLoginPayload.csrfToken, frontend_mode: "php" }
+  });
+  assert(enabledPhpFrontend.statusCode === 200 && enabledPhpFrontend.json().mode === "php", "restoring PHP production mode failed");
+  const frontendMarkerStillExists = await readFile(resolve(storageRoot, ".afteru-react-enabled")).then(() => true, () => false);
+  assert(!frontendMarkerStillExists, "PHP production mode did not remove the React marker");
+  const adminDirectory = await app.inject({
+    method: "GET",
+    url: `/api/migration/settings/user-directory?q=${encodeURIComponent(existingEmail)}&page=1`,
+    headers: { cookie: adminCookieHeader }
+  });
+  assert(adminDirectory.statusCode === 200 && adminDirectory.json().users.some((user) => user.email === existingEmail), "administrator user directory failed");
+  const disabledGlobalVideo = await app.inject({
+    method: "POST",
+    url: "/api/migration/settings/global-video-uploads",
+    headers: { cookie: adminCookieHeader },
+    payload: { csrf_token: adminLoginPayload.csrfToken, enabled: false }
+  });
+  assert(disabledGlobalVideo.statusCode === 200 && disabledGlobalVideo.json().enabled === false, "disabling global video uploads failed");
+  const enabledGlobalVideo = await app.inject({
+    method: "POST",
+    url: "/api/migration/settings/global-video-uploads",
+    headers: { cookie: adminCookieHeader },
+    payload: { csrf_token: adminLoginPayload.csrfToken, enabled: true }
+  });
+  assert(enabledGlobalVideo.statusCode === 200 && enabledGlobalVideo.json().enabled === true, "enabling global video uploads failed");
+  for (const [action, note] of [["add", "behavior"], ["update_note", "updated"], ["remove", ""]]) {
+    const allowlistAction = await app.inject({
+      method: "POST",
+      url: "/api/migration/settings/video-upload-allowlist/action",
+      headers: { cookie: adminCookieHeader },
+      payload: { action, csrf_token: adminLoginPayload.csrfToken, email: memberEmail, note }
+    });
+    assert(allowlistAction.statusCode === 200, `video allowlist ${action} failed`);
+  }
+  const storageMode = await app.inject({
+    method: "POST",
+    url: "/api/migration/settings/storage-mode",
+    headers: { cookie: adminCookieHeader },
+    payload: { csrf_token: adminLoginPayload.csrfToken, user_storage_mode: "json" }
+  });
+  assert(storageMode.statusCode === 200 && storageMode.json().mode === "json", "settings storage-mode verification failed");
+  const cleanupMessages = await app.inject({
+    method: "POST",
+    url: "/api/migration/settings/cleanup-old-messages",
+    headers: { cookie: adminCookieHeader },
+    payload: { csrf_token: adminLoginPayload.csrfToken }
+  });
+  assert(cleanupMessages.statusCode === 200 && cleanupMessages.json().ok === true, "settings message cleanup failed");
+
+  const rememberOnlyCookie = reloginCookies.find((cookie) => cookie.startsWith("afteru_remember="));
   const restored = await app.inject({
     method: "GET",
     url: "/api/migration/auth/session",
@@ -334,18 +800,13 @@ try {
   });
   assert(rejectedLogout.statusCode === 403, "logout must reject an invalid CSRF token");
 
-  const endpoint = "https://push.example.test/subscription/one";
-  const endpointHash = createHash("sha256").update(endpoint).digest("hex");
-  await writeFile(resolve(storageRoot, "push-subscriptions.json"), JSON.stringify({
-    [endpointHash]: { email: existingEmail, endpoint }
-  }), "utf8");
   const unsubscribe = await app.inject({
     method: "POST",
     url: "/api/migration/notification/push-unsubscribe",
-    headers: { cookie: authenticatedCookieHeader },
+    headers: { cookie: argonCookieHeader },
     payload: {
       action: "push_unsubscribe",
-      csrf_token: loginPayload.csrfToken,
+      csrf_token: argonLoginPayload.csrfToken,
       subscription: JSON.stringify({ endpoint })
     }
   });
@@ -404,6 +865,21 @@ try {
   assert(storedUsers.some((user) => user.email === "concurrent-1@example.com"), "first concurrent user was lost");
   assert(storedUsers.some((user) => user.email === "concurrent-2@example.com"), "second concurrent user was lost");
 
+  let adminDeleteResponse = null;
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    adminDeleteResponse = await app.inject({
+      method: "POST",
+      url: "/api/migration/settings/admin-delete-user",
+      headers: { cookie: adminCookieHeader },
+      payload: { csrf_token: adminLoginPayload.csrfToken, target_email: "concurrent-1@example.com" }
+    });
+    assert(adminDeleteResponse.statusCode === 200, "administrator account deletion failed");
+    if (adminDeleteResponse.json().completed === true) break;
+  }
+  assert(adminDeleteResponse?.json().completed === true, "administrator account deletion did not complete");
+  const usersAfterAdminDeletion = JSON.parse(await readFile(resolve(storageRoot, "users.json"), "utf8"));
+  assert(!usersAfterAdminDeletion.some((user) => user.email === "concurrent-1@example.com"), "administrator deletion left the user record behind");
+
   const deletedAccount = await app.inject({
     method: "POST",
     url: "/api/migration/settings/delete-account",
@@ -417,6 +893,23 @@ try {
   assert(deletedAccount.statusCode === 200 && deletedAccount.json().completed === true, "self account deletion did not complete");
   const usersAfterDeletion = JSON.parse(await readFile(resolve(storageRoot, "users.json"), "utf8"));
   assert(!usersAfterDeletion.some((user) => user.email === "new-user@example.com"), "self account deletion left the user record behind");
+
+  const groupsBeforeDeletion = JSON.parse(await readFile(resolve(storageRoot, "groups.json"), "utf8"));
+  const groupBeforeDeletion = groupsBeforeDeletion.find((group) => group.id === groupId);
+  assert(groupBeforeDeletion?.avatar?.token && groupBeforeDeletion?.avatar?.ext, "group avatar record was not persisted");
+  const groupAvatarPath = resolve(storageRoot, "group-profiles", `${groupBeforeDeletion.avatar.token}.${groupBeforeDeletion.avatar.ext}`);
+  const deletedGroup = await app.inject({
+    method: "POST",
+    url: "/api/migration/chat/group-action",
+    headers: { cookie: authenticatedCookieHeader },
+    payload: { action: "delete_group", csrf_token: loginPayload.csrfToken, gid: groupId }
+  });
+  assert(deletedGroup.statusCode === 200 && deletedGroup.json().redirectUrl === "/home", "group deletion failed");
+  const groupsAfterDeletion = JSON.parse(await readFile(resolve(storageRoot, "groups.json"), "utf8"));
+  assert(!groupsAfterDeletion.some((group) => group.id === groupId), "group deletion left the group record behind");
+  const groupMessageStillExists = await readFile(resolve(storageRoot, "messages", `group_${groupId}.json`)).then(() => true, () => false);
+  const groupAvatarStillExists = await readFile(groupAvatarPath).then(() => true, () => false);
+  assert(!groupMessageStillExists && !groupAvatarStillExists, "group deletion left messages or avatar media behind");
 
   console.log("Migration behavior checks passed.");
 } finally {

@@ -957,6 +957,39 @@ body {
   gap: 10px;
 }
 
+.migrationSettingsFrontendMode {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  border-radius: 8px;
+  background: rgba(14, 116, 144, 0.12);
+}
+
+.migrationSettingsRadioGroup {
+  display: grid;
+  gap: 8px;
+}
+
+.migrationSettingsRadioGroup label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 8px;
+  background: rgba(30, 41, 59, 0.72);
+  cursor: pointer;
+}
+
+.migrationSettingsRadioGroup input[type="radio"] {
+  width: 18px;
+  min-height: 18px;
+  margin: 0;
+  accent-color: #38bdf8;
+}
+
 .migrationSettingsCleanupStatus {
   display: grid;
   gap: 4px;

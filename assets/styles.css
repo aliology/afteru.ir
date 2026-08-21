@@ -6197,6 +6197,37 @@ body.chat-page::before {
     flex: 1 1 14rem;
 }
 
+.settings-admin-frontend-mode {
+    width: min(100%, 32rem);
+    margin: 0;
+    border: 1px solid rgba(56, 189, 248, 0.3);
+    background: rgba(14, 116, 144, 0.12);
+}
+
+.settings-admin-mode-radios {
+    display: grid;
+    gap: 0.65rem;
+}
+
+.settings-admin-mode-radios label {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    min-height: 46px;
+    padding: 0.55rem 0.8rem;
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 12px;
+    background: rgba(15, 23, 42, 0.62);
+    cursor: pointer;
+}
+
+.settings-admin-mode-radios input[type="radio"] {
+    width: 19px;
+    height: 19px;
+    margin: 0;
+    accent-color: #38bdf8;
+}
+
 .settings-admin-inline-form {
     margin: 0;
 }

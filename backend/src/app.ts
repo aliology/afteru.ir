@@ -1,5 +1,6 @@
 import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { readFile, stat } from "node:fs/promises";
 import { dirname, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
@@ -69,6 +70,42 @@ async function sendStaticFile(
   reply.header("content-length", String(fileStat.size));
   reply.header("cache-control", options.cacheControl || (path.endsWith("index.html") ? "no-store" : "public, max-age=31536000, immutable"));
   return reply.send(createReadStream(path));
+}
+
+interface ViteManifestEntry {
+  assets?: string[];
+  css?: string[];
+  file?: string;
+}
+
+async function sendServiceWorker(
+  reply: { header: (name: string, value: string) => unknown; send: (payload: unknown) => unknown }
+) {
+  const [serviceWorkerSource, manifestSource] = await Promise.all([
+    readFile(resolve(repoRoot, "sw.js"), "utf8"),
+    readFile(resolve(frontendDistRoot, "manifest.json"), "utf8")
+  ]);
+  const manifest = JSON.parse(manifestSource) as Record<string, ViteManifestEntry>;
+  const buildVersion = `v7-${createHash("sha256").update(manifestSource).digest("hex").slice(0, 12)}`;
+  const buildAssetUrls = Array.from(new Set(Object.values(manifest).flatMap((entry) => [
+    entry.file,
+    ...(entry.css || []),
+    ...(entry.assets || [])
+  ]).filter((path): path is string => typeof path === "string" && path.trim() !== "")))
+    .map((path) => `/${path.replace(/^\/+/, "")}`)
+    .sort();
+  const renderedSource = serviceWorkerSource
+    .replace("const BUILD_VERSION = 'v7';", `const BUILD_VERSION = ${JSON.stringify(buildVersion)};`)
+    .replace("const BUILD_ASSET_URLS = [];", `const BUILD_ASSET_URLS = ${JSON.stringify(buildAssetUrls)};`);
+  if (renderedSource === serviceWorkerSource || buildAssetUrls.length === 0) {
+    throw new Error("SERVICE_WORKER_ASSETS");
+  }
+
+  const payload = Buffer.from(renderedSource, "utf8");
+  reply.header("content-type", "text/javascript; charset=utf-8");
+  reply.header("content-length", String(payload.length));
+  reply.header("cache-control", "no-store");
+  return reply.send(payload);
 }
 
 function redirectPreservingQuery(request: FastifyRequest, reply: FastifyReply, targetPath: string) {
@@ -144,6 +181,10 @@ export function createApp() {
     return sendStaticFile(reply, resolve(frontendDistRoot, "index.html"));
   });
 
+  app.get("/react_recent_preview.php", async (request, reply) => {
+    return redirectPreservingQuery(request, reply, "/react-recent-preview");
+  });
+
   app.get("/home", async (_request, reply) => {
     return sendStaticFile(reply, resolve(frontendDistRoot, "index.html"));
   });
@@ -154,6 +195,10 @@ export function createApp() {
 
   app.get("/react-chat-preview", async (_request, reply) => {
     return sendStaticFile(reply, resolve(frontendDistRoot, "index.html"));
+  });
+
+  app.get("/react_chat_preview.php", async (request, reply) => {
+    return redirectPreservingQuery(request, reply, "/react-chat-preview");
   });
 
   app.get("/chat", async (_request, reply) => {
@@ -195,9 +240,7 @@ export function createApp() {
   });
 
   app.get("/sw.js", async (_request, reply) => {
-    return sendStaticFile(reply, resolve(repoRoot, "sw.js"), {
-      cacheControl: "no-store"
-    });
+    return sendServiceWorker(reply);
   });
 
   app.get("/app.apk", async (_request, reply) => {

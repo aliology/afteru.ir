@@ -1,17 +1,22 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type {
   MigrationChatGroupActionBody,
   MigrationChatGroupActionResponse
 } from "@afteru/shared";
+import type { FastifyRequest } from "fastify";
+import { parseMultipartFormDataRequest, type ParsedMultipartFile, type ParsedMultipartFormData } from "./multipartFormData";
 import { resolveAuthenticatedUserEmail, verifyPhpCsrfToken } from "./phpSession";
 import { withStorageMutationLock } from "./storageMutationLock";
 import { resolveStoragePath } from "./storagePaths";
 
 interface StoredMedia {
   ext?: string;
+  mime?: string;
+  size?: number;
   token?: string;
+  uploaded_at?: number;
 }
 
 interface StoredMessageRow {
@@ -33,6 +38,35 @@ interface StoredGroup {
 
 interface StoredUser {
   email?: string;
+}
+
+const GROUP_AVATAR_MAX_BYTES = 3 * 1024 * 1024;
+
+function groupAvatarExtensionForMime(mime: string) {
+  if (mime === "image/jpeg") return "jpg";
+  if (mime === "image/png") return "png";
+  if (mime === "image/webp") return "webp";
+  if (mime === "image/gif") return "gif";
+  if (mime === "image/heic") return "heic";
+  if (mime === "image/heif") return "heif";
+  return "";
+}
+
+function detectGroupAvatarMime(file: ParsedMultipartFile) {
+  const content = file.content;
+  if (content.length >= 3 && content[0] === 0xff && content[1] === 0xd8 && content[2] === 0xff) return "image/jpeg";
+  if (content.length >= 8 && content.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
+  if (content.length >= 12 && content.subarray(0, 4).toString("ascii") === "RIFF" && content.subarray(8, 12).toString("ascii") === "WEBP") return "image/webp";
+  if (content.length >= 6) {
+    const header = content.subarray(0, 6).toString("ascii");
+    if (header === "GIF87a" || header === "GIF89a") return "image/gif";
+  }
+  if (content.length >= 12 && content.subarray(4, 8).toString("ascii") === "ftyp") {
+    const brand = content.subarray(8, 12).toString("ascii").toLowerCase();
+    if (["heic", "heix", "hevc", "hevx"].includes(brand)) return "image/heic";
+    if (["heif", "heim", "heis", "mif1", "msf1"].includes(brand)) return "image/heif";
+  }
+  return "";
 }
 
 function normalizeEmail(value: unknown) {
@@ -117,6 +151,36 @@ async function deleteMediaFile(directory: string, media: StoredMedia | null | un
   }
 }
 
+async function storeGroupAvatar(file: ParsedMultipartFile | undefined) {
+  if (!file || file.filename.trim() === "" || file.content.length <= 0) {
+    throw new Error("تصویر گروه را انتخاب کنید.");
+  }
+  if (file.content.length > GROUP_AVATAR_MAX_BYTES) {
+    throw new Error("حجم تصویر گروه بیشتر از حد مجاز است.");
+  }
+
+  const mime = detectGroupAvatarMime(file);
+  const ext = groupAvatarExtensionForMime(mime);
+  if (mime === "" || ext === "") {
+    throw new Error("فرمت تصویر گروه پشتیبانی نمی‌شود.");
+  }
+
+  const token = randomBytes(16).toString("hex");
+  const path = resolveStoragePath("group-profiles", `${token}.${ext}`);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, file.content, { flag: "wx", mode: 0o600 });
+  return {
+    media: {
+      ext,
+      mime,
+      size: file.content.length,
+      token,
+      uploaded_at: Math.floor(Date.now() / 1000)
+    } satisfies StoredMedia,
+    path
+  };
+}
+
 async function deleteGroupMessagesAndMedia(groupId: string, group: StoredGroup) {
   const messages = await readJsonFile<StoredMessageRow[]>(resolveStoragePath("messages", `group_${groupId}.json`), []);
   await Promise.all((Array.isArray(messages) ? messages : []).flatMap((message) => [
@@ -180,6 +244,7 @@ async function submitGroupActionUnlocked(
   let nextGroups = rawGroups.slice();
   let redirectUrl = `chat?gid=${encodeURIComponent(groupId)}`;
   let touchedEmails = originalMembers;
+  let deletedGroup: StoredGroup | null = null;
 
   if (action === "rename_group") {
     if (!isAdmin) {
@@ -250,12 +315,15 @@ async function submitGroupActionUnlocked(
     }
     nextGroups.splice(groupIndex, 1);
     redirectUrl = "/home";
-    await deleteGroupMessagesAndMedia(groupId, group);
+    deletedGroup = group;
   } else {
     throw new Error("REQUEST");
   }
 
   await writeJsonFile(resolveStoragePath("groups.json"), nextGroups);
+  if (deletedGroup) {
+    await deleteGroupMessagesAndMedia(groupId, deletedGroup);
+  }
   await touchRecentThreadsVersions(touchedEmails);
   return {
     ok: true,
@@ -268,4 +336,61 @@ export async function submitGroupActionFromStorage(
   body: MigrationChatGroupActionBody
 ): Promise<MigrationChatGroupActionResponse> {
   return withStorageMutationLock(() => submitGroupActionUnlocked(cookieHeader, body));
+}
+
+async function updateGroupAvatarUnlocked(cookieHeader: string | undefined, parsedForm: ParsedMultipartFormData) {
+  if (String(parsedForm.fields.action || "").trim() !== "update_group_avatar") {
+    throw new Error("REQUEST");
+  }
+  const myEmail = await requireGroupActionUser(cookieHeader, parsedForm.fields.csrf_token);
+  const groupId = normalizeGroupId(parsedForm.fields.gid);
+  if (groupId === "") {
+    throw new Error("GROUP");
+  }
+
+  const groups = await readGroups();
+  const groupIndex = groups.findIndex((entry) => normalizeGroupId(entry.id) === groupId);
+  if (groupIndex < 0) {
+    throw new Error("GROUP");
+  }
+  const group = normalizedGroup(groups[groupIndex]);
+  const members = normalizeEmailList(group.members);
+  if (!members.includes(myEmail)) {
+    throw new Error("DENIED");
+  }
+  if (!normalizeEmailList(group.admins).includes(myEmail)) {
+    throw new Error("فقط مدیر گروه می‌تواند تصویر گروه را تغییر دهد.");
+  }
+
+  const storedAvatar = await storeGroupAvatar(parsedForm.files.group_avatar);
+  try {
+    groups[groupIndex] = {
+      ...groups[groupIndex],
+      avatar: storedAvatar.media,
+      updated_at: Math.floor(Date.now() / 1000)
+    };
+    await writeJsonFile(resolveStoragePath("groups.json"), groups);
+  } catch (error) {
+    await rm(storedAvatar.path, { force: true }).catch(() => undefined);
+    throw error;
+  }
+
+  await deleteMediaFile("group-profiles", group.avatar);
+  await touchRecentThreadsVersions(members);
+  return {
+    ok: true,
+    redirectUrl: `/chat?gid=${encodeURIComponent(groupId)}`
+  } satisfies MigrationChatGroupActionResponse;
+}
+
+export async function updateParsedGroupAvatarFromStorage(
+  cookieHeader: string | undefined,
+  parsedForm: ParsedMultipartFormData
+) {
+  return withStorageMutationLock(() => updateGroupAvatarUnlocked(cookieHeader, parsedForm));
+}
+
+export async function updateGroupAvatarFromStorage(request: FastifyRequest) {
+  const parsedForm = await parseMultipartFormDataRequest(request);
+  return updateParsedGroupAvatarFromStorage(request.headers.cookie, parsedForm);
 }

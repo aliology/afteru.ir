@@ -14,6 +14,7 @@ export const migrationApiRoutes = {
   settingsPassword: "/api/migration/settings/password",
   settingsDeleteAccount: "/api/migration/settings/delete-account",
   settingsSwitchAccount: "/api/migration/settings/switch-account",
+  settingsFrontendMode: "/api/migration/settings/frontend-mode",
   settingsStorageMode: "/api/migration/settings/storage-mode",
   settingsCleanupOldMessages: "/api/migration/settings/cleanup-old-messages",
   settingsAdminDeleteUser: "/api/migration/settings/admin-delete-user",
@@ -214,6 +215,7 @@ export interface MigrationSettingsBootstrapResponse extends MigrationOkResponse 
   currentUserCrypto: CurrentUserCryptoState | null;
   canManageVideoUploads: boolean;
   canManageStorage: boolean;
+  canManageFrontendMode: boolean;
   canSwitchAccount: boolean;
   canViewUserDirectory: boolean;
   canViewWebsiteStats: boolean;
@@ -221,6 +223,7 @@ export interface MigrationSettingsBootstrapResponse extends MigrationOkResponse 
   displayWebsiteUserCount: number;
   currentUserStorageMode: string;
   currentUserStorageModeLabel: string;
+  productionFrontendMode: "react" | "php";
   chatCleanupStatus: MigrationSettingsChatCleanupStatus | null;
   globalVideoUploadsEnabled: boolean;
   recentUrl: string;
@@ -340,6 +343,16 @@ export interface MigrationSettingsStorageModeBody {
 export interface MigrationSettingsStorageModeResponse extends MigrationOkResponse {
   mode: string;
   label: string;
+}
+
+export interface MigrationSettingsFrontendModeBody {
+  csrf_token: string;
+  frontend_mode: "react" | "php" | string;
+}
+
+export interface MigrationSettingsFrontendModeResponse extends MigrationOkResponse {
+  mode: "react" | "php";
+  redirectUrl: string;
 }
 
 export interface MigrationSettingsChatCleanupSummary {
@@ -647,7 +660,7 @@ export interface MigrationChatBootstrapResponse {
 }
 
 export interface MigrationChatGroupActionBody {
-  action: "rename_group" | "add_group_members" | "remove_group_member" | "leave_group" | "delete_group" | string;
+  action: "rename_group" | "update_group_avatar" | "add_group_members" | "remove_group_member" | "leave_group" | "delete_group" | string;
   csrf_token: string;
   gid: string;
   group_name?: string;

@@ -11,6 +11,8 @@ import type {
   MigrationSettingsDeleteAccountBody,
   MigrationSettingsDeleteAccountResponse,
   MigrationSettingsGlobalVideoUploadsBody,
+  MigrationSettingsFrontendModeBody,
+  MigrationSettingsFrontendModeResponse,
   MigrationSettingsPasswordBody,
   MigrationSettingsProfileBody,
   MigrationSettingsSwitchAccountBody,
@@ -29,6 +31,8 @@ import { buildSiteNoticePayload } from "./siteNoticeFromStorage";
 import { withStorageMutationLock } from "./storageMutationLock";
 import { resolveStoragePath } from "./storagePaths";
 import { configuredUserStorageMode, writeUsersCompat } from "./userStore";
+import { readProductionFrontendMode, writeProductionFrontendMode } from "./frontendModeFromStorage";
+import { buildProductionReadinessReport } from "../productionReadiness";
 
 const PASSWORD_MIN_LENGTH = 6;
 const PROFILE_IMAGE_MAX_BYTES = 3 * 1024 * 1024;
@@ -194,11 +198,6 @@ function profileImageExtensionForMime(mime: string) {
 }
 
 function detectProfileImageMime(file: ParsedMultipartFile) {
-  const contentType = String(file.contentType || "").toLowerCase();
-  if (profileImageExtensionForMime(contentType) !== "") {
-    return contentType;
-  }
-
   const content = file.content;
   if (content.length >= 3 && content[0] === 0xff && content[1] === 0xd8 && content[2] === 0xff) {
     return "image/jpeg";
@@ -908,6 +907,7 @@ export async function buildSettingsBootstrapFromStorage(
   const flags = await readSiteFlags();
   const canAccessAdmin = canAccessSettingsAdminPanel(myEmail);
   const currentUserStorageMode = canAccessAdmin ? await readUserStorageMode() : "json";
+  const productionFrontendMode = canAccessAdmin ? await readProductionFrontendMode() : "php";
   const chatCleanupStatus = canAccessAdmin ? await readChatCleanupStatus() : null;
   const switchTargetEmail = canAccessAdmin ? switchAccountTargetEmail(myEmail, users) : "";
   const websiteUserCount = canAccessAdmin
@@ -926,6 +926,7 @@ export async function buildSettingsBootstrapFromStorage(
     displayName,
     email: myEmail,
     canManageStorage: canAccessAdmin,
+    canManageFrontendMode: canAccessAdmin,
     canManageVideoUploads: canAccessAdmin,
     canSwitchAccount: canAccessAdmin && switchTargetEmail !== "",
     canViewUserDirectory: canAccessAdmin,
@@ -933,6 +934,7 @@ export async function buildSettingsBootstrapFromStorage(
     chatCleanupStatus,
     currentUserStorageMode,
     currentUserStorageModeLabel: userStorageModeLabel(currentUserStorageMode),
+    productionFrontendMode,
     displayWebsiteUserCount: websiteUserCount > 0 ? Math.round(websiteUserCount * 21.53) : 0,
     globalVideoUploadsEnabled: flags.global_video_upload_enabled === true,
     hasAuthHash: !!user.auth_hash,
@@ -1307,6 +1309,28 @@ export async function updateSettingsStorageModeFromStorage(
   body: MigrationSettingsStorageModeBody
 ): Promise<MigrationSettingsStorageModeResponse> {
   return withStorageMutationLock(() => updateSettingsStorageModeUnlocked(cookieHeader, body));
+}
+
+export async function updateSettingsFrontendModeFromStorage(
+  cookieHeader: string | undefined,
+  body: MigrationSettingsFrontendModeBody
+): Promise<MigrationSettingsFrontendModeResponse> {
+  return withStorageMutationLock(async () => {
+    await requireSettingsAdmin(cookieHeader, body.csrf_token);
+    const requestedMode = String(body.frontend_mode || "").trim().toLowerCase();
+    if (requestedMode !== "react" && requestedMode !== "php") {
+      throw new Error("REQUEST");
+    }
+    if (requestedMode === "react" && !(await buildProductionReadinessReport()).ok) {
+      throw new Error("بک‌اند Node هنوز آماده نیست و نسخه React فعال نشد.");
+    }
+    const mode = await writeProductionFrontendMode(requestedMode);
+    return {
+      mode,
+      ok: true,
+      redirectUrl: "/settings"
+    };
+  });
 }
 
 export async function updateSettingsGlobalVideoUploadsFromStorage(

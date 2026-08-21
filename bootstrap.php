@@ -844,6 +844,70 @@ function app_preview_chat_url($params = []) {
     return app_url('react-chat-preview', $params);
 }
 
+function app_production_frontend_mode_marker_path() {
+    return APP_STORAGE_DIR . '/.afteru-react-enabled';
+}
+
+function app_production_frontend_mode() {
+    return is_file(app_production_frontend_mode_marker_path()) ? 'react' : 'php';
+}
+
+function app_set_production_frontend_mode($mode) {
+    $mode = strtolower(trim((string) $mode));
+    if ($mode === 'php') {
+        $path = app_production_frontend_mode_marker_path();
+        if (is_file($path) && !@unlink($path)) {
+            return false;
+        }
+        clearstatcache(true, $path);
+        return true;
+    }
+
+    if ($mode !== 'react') {
+        return false;
+    }
+
+    json_write_file(app_production_frontend_mode_marker_path(), [
+        'mode' => 'react',
+        'updated_at' => time(),
+    ]);
+    clearstatcache(true, app_production_frontend_mode_marker_path());
+    return is_file(app_production_frontend_mode_marker_path());
+}
+
+function app_node_production_is_ready() {
+    $url = 'http://127.0.0.1:3000/ready';
+    $payload = false;
+
+    if (function_exists('curl_init')) {
+        $curl = curl_init($url);
+        if ($curl !== false) {
+            curl_setopt_array($curl, [
+                CURLOPT_CONNECTTIMEOUT_MS => 800,
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT_MS => 1800,
+            ]);
+            $payload = curl_exec($curl);
+            $statusCode = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+            curl_close($curl);
+            if ($statusCode !== 200) {
+                $payload = false;
+            }
+        }
+    } elseif ((bool) ini_get('allow_url_fopen')) {
+        $context = stream_context_create([
+            'http' => [
+                'ignore_errors' => true,
+                'timeout' => 1.8,
+            ],
+        ]);
+        $payload = @file_get_contents($url, false, $context);
+    }
+
+    $decoded = is_string($payload) ? json_decode($payload, true) : null;
+    return is_array($decoded) && ($decoded['ok'] ?? false) === true;
+}
+
 function app_legacy_chat_url($params = []) {
     $params = is_array($params) ? $params : [];
     $params['legacy'] = '1';

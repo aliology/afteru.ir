@@ -1,0 +1,87 @@
+import { readFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+const scriptsRoot = dirname(fileURLToPath(import.meta.url));
+const repoRoot = resolve(scriptsRoot, "..");
+const expectedStorageRoot = resolve(repoRoot, "storage");
+const bootstrapSource = await readFile(resolve(repoRoot, "bootstrap.php"), "utf8");
+const apacheRoutingSource = await readFile(resolve(repoRoot, ".htaccess"), "utf8");
+
+assert(
+  bootstrapSource.includes("getenv('CHAT_STORAGE_DIR') ?: (__DIR__ . '/storage')"),
+  "PHP APP_STORAGE_DIR no longer uses the expected <project>/storage default"
+);
+assert(bootstrapSource.includes("APP_STORAGE_DIR . '/.afteru-react-enabled'"), "PHP production frontend marker path changed");
+assert(apacheRoutingSource.includes("storage/.afteru-react-enabled -f"), "Apache production frontend switch is missing");
+assert(apacheRoutingSource.includes("http://127.0.0.1:3000%{REQUEST_URI}"), "Apache React-mode Node proxy is missing");
+
+for (const variable of [
+  "AFTERU_LEGACY_STORAGE_DIR",
+  "AFTERU_PUBLIC_ORIGIN",
+  "AFTERU_REQUIRE_READY_ON_START",
+  "AFTERU_TRUST_PROXY",
+  "AFTERU_USER_STORAGE_MODE",
+  "AFTERU_WRITER_INSTANCES",
+  "CHAT_ENCRYPTION_KEY",
+  "CHAT_ENCRYPTION_KEY_FILE",
+  "CHAT_STORAGE_DIR"
+]) {
+  delete process.env[variable];
+}
+process.env.NODE_ENV = "production";
+
+const [{ resolveLegacyStorageRoot, resolveStoragePath, resolveStorageRoot }, { configuredUserStorageMode }, frontendMode, runtime] = await Promise.all([
+  import("../backend/dist/migration/storagePaths.js"),
+  import("../backend/dist/migration/userStore.js"),
+  import("../backend/dist/migration/frontendModeFromStorage.js"),
+  import("../backend/dist/runtimeConfig.js")
+]);
+
+assert(resolveStorageRoot() === expectedStorageRoot, "Node storage root does not match PHP <project>/storage");
+assert(resolveLegacyStorageRoot() === expectedStorageRoot, "Node legacy storage root does not match PHP <project>/storage");
+for (const relativePath of [
+  "users.json",
+  "groups.json",
+  "site-flags.json",
+  "video-upload-allowed-emails.json",
+  "messages",
+  "recent",
+  "read",
+  "visibility",
+  "sessions",
+  "remember-tokens.json",
+  "push-subscriptions.json",
+  "push-vapid.json",
+  "push-queue",
+  "uploads",
+  "videos",
+  "pdfs",
+  "audios",
+  "voices",
+  "profiles",
+  "group-profiles",
+  "calls",
+  "call-audio",
+  "call-video",
+  "server_fallback.key"
+]) {
+  assert(
+    resolveStoragePath(relativePath) === resolve(expectedStorageRoot, relativePath),
+    `${relativePath} path differs from PHP`
+  );
+}
+assert(configuredUserStorageMode() === "json", "Node default user mode does not match PHP json default");
+assert(frontendMode.productionFrontendModeMarkerPath() === resolve(expectedStorageRoot, ".afteru-react-enabled"), "Node production frontend marker differs from PHP");
+
+const config = runtime.runtimeConfig();
+assert(config.host === "127.0.0.1" && config.port === 3000, "production listen defaults changed");
+assert(config.publicOrigin === "https://afteru.ir", "production public origin default changed");
+assert(config.trustProxy === true, "production reverse-proxy trust must default on");
+assert(runtime.startupReadinessRequired() === true, "production startup readiness must default on");
+
+console.log("PHP/Node shared storage contract checks passed.");

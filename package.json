@@ -14,10 +14,14 @@
     "check:production-url": "node scripts/check-production-url.mjs",
     "dev:frontend": "npm run dev --workspace frontend",
     "dev:backend": "npm run dev --workspace backend",
+    "frontend:php": "node scripts/frontend-mode.mjs php",
+    "frontend:react": "node scripts/frontend-mode.mjs react",
     "preflight": "npm run build && npm run preflight --workspace backend",
     "release:gate": "node scripts/release-gate.mjs",
+    "smoke:fixture": "node scripts/production-smoke-fixture.mjs",
     "smoke:production": "node scripts/production-smoke.mjs",
     "verify:migration": "node scripts/migration-behavior.mjs",
+    "verify:storage-contract": "node scripts/php-storage-contract.mjs",
     "start": "npm run start --workspace backend"
   }
 }

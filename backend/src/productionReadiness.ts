@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process";
 import { constants } from "node:fs";
-import { access, mkdir, stat, writeFile, rm } from "node:fs/promises";
+import { access, mkdir, realpath, stat, writeFile, rm } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveStoragePath, resolveStorageRoot } from "./migration/storagePaths";
-import { runtimeConfig } from "./runtimeConfig";
+import { resolveLegacyStorageRoot, resolveStoragePath, resolveStorageRoot } from "./migration/storagePaths";
+import { runtimeConfig, startupReadinessRequired } from "./runtimeConfig";
 import { buildStorageIntegrityReport } from "./storageIntegrity";
 import { auditCompatibleUserStore } from "./migration/userStore";
 
@@ -78,6 +78,18 @@ async function commandRuns(command: string, args: string[]) {
   });
 }
 
+async function pathsResolveToSameDirectory(leftPath: string, rightPath: string) {
+  if (leftPath.trim() === "" || rightPath.trim() === "") {
+    return false;
+  }
+  try {
+    const [left, right] = await Promise.all([realpath(leftPath), realpath(rightPath)]);
+    return left === right && await pathIsDirectory(left);
+  } catch {
+    return false;
+  }
+}
+
 function ffmpegBinary() {
   return String(process.env.CHAT_FFMPEG_BIN || "ffmpeg").trim() || "ffmpeg";
 }
@@ -98,10 +110,10 @@ async function encryptionKeyConfigured() {
 
 export async function buildProductionReadinessReport() {
   const config = runtimeConfig();
-  const writerInstances = String(process.env.AFTERU_WRITER_INSTANCES || "").trim();
-  const storageRootConfigured = String(process.env.CHAT_STORAGE_DIR || "").trim() !== "";
-  const requireReadyOnStart = String(process.env.AFTERU_REQUIRE_READY_ON_START || "").trim() === "1";
+  const writerInstances = String(process.env.AFTERU_WRITER_INSTANCES || "1").trim();
+  const requireReadyOnStart = startupReadinessRequired();
   const storageRoot = resolveStorageRoot();
+  const legacyStorageRoot = resolveLegacyStorageRoot();
   const requiredStaticFiles = [
     resolve(frontendDistRoot, "index.html"),
     resolve(repoRoot, "manifest.webmanifest"),
@@ -135,7 +147,12 @@ export async function buildProductionReadinessReport() {
 
   const checks: ProductionReadinessCheck[] = [
     check("nodeEnvironmentIsProduction", process.env.NODE_ENV === "production", "error", "NODE_ENV=production"),
-    check("storageRootExplicitlyConfigured", storageRootConfigured, "error", "Set CHAT_STORAGE_DIR to the complete production storage tree."),
+    check(
+      "nodeAndPhpUseSameStorageRoot",
+      await pathsResolveToSameDirectory(storageRoot, legacyStorageRoot),
+      "error",
+      "The Node and PHP storage roots must resolve to the same physical directory."
+    ),
     check("startupReadinessGateEnabled", requireReadyOnStart, "error", "AFTERU_REQUIRE_READY_ON_START=1"),
     check("storageRootReadable", await pathIsDirectory(storageRoot), "error", storageRoot),
     ...staticResults,
@@ -143,10 +160,10 @@ export async function buildProductionReadinessReport() {
     ...writableResults,
     check("usersFileReadable", await pathIsFile(resolveStoragePath("users.json")), "error", resolveStoragePath("users.json")),
     check(
-      "userStorageModeExplicitlyConfigured",
+      "userStorageModeResolved",
       userStorage.mode !== "unconfigured",
       "error",
-      "Set AFTERU_USER_STORAGE_MODE to the production PHP user-storage mode (json, db, or hybrid)."
+      "The PHP-compatible user-storage mode must resolve to json, db, or hybrid."
     ),
     check(
       "userStorageBackendReady",
@@ -180,7 +197,7 @@ export async function buildProductionReadinessReport() {
       publicOrigin: config.publicOrigin,
       secureCookieMode: config.secureCookieMode,
       storageRoot,
-      storageRootSource: String(process.env.CHAT_STORAGE_DIR || "").trim() !== "" ? "CHAT_STORAGE_DIR" : "default",
+      storageRootSource: String(process.env.CHAT_STORAGE_DIR || "").trim() !== "" ? "CHAT_STORAGE_DIR" : "php-compatible-default",
       writerInstances,
       userStorage: {
         databaseCount: userStorage.databaseCount,

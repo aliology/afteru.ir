@@ -1,11 +1,15 @@
 import { createApp } from "./app";
 import { startProductionMaintenance } from "./maintenance";
 import { buildProductionReadinessReport } from "./productionReadiness";
-import { runtimeConfig } from "./runtimeConfig";
+import { runtimeConfig, startupReadinessRequired } from "./runtimeConfig";
+
+// `npm start` and the systemd ExecStart are production entrypoints. The
+// dedicated development scripts explicitly set NODE_ENV=development.
+process.env.NODE_ENV ||= "production";
 
 const config = runtimeConfig();
 const app = createApp();
-const requireReadyOnStart = String(process.env.AFTERU_REQUIRE_READY_ON_START || "").trim() === "1";
+const requireReadyOnStart = startupReadinessRequired();
 
 if (requireReadyOnStart) {
   const readiness = await buildProductionReadinessReport();

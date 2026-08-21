@@ -6,7 +6,7 @@ import { migrationApiRoutes } from "@afteru/shared";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { MigrationCallMediaChunksResponse } from "@afteru/shared";
 import type { ParsedMultipartFile } from "./multipartFormData";
-import { parseMultipartFormDataRequest } from "./multipartFormData";
+import { parseMultipartFormDataRequest, type ParsedMultipartFormData } from "./multipartFormData";
 import { resolveAuthenticatedUserEmail, verifyPhpCsrfToken } from "./phpSession";
 import { withStorageMutationLock } from "./storageMutationLock";
 import { resolveStoragePath } from "./storagePaths";
@@ -315,18 +315,17 @@ async function writeCallChunk(kind: CallMediaKind, sessionId: string, senderEmai
   return chunk;
 }
 
-async function pushCallMediaChunkUnlocked(request: FastifyRequest) {
-  const parsedForm = await parseMultipartFormDataRequest(request);
+async function pushCallMediaChunkUnlocked(cookieHeader: string | undefined, parsedForm: ParsedMultipartFormData) {
   const action = String(parsedForm.fields.action || "").trim();
   const kind: CallMediaKind = action === "call_video_push" ? "video" : "audio";
   if (action !== "call_audio_push" && action !== "call_video_push") {
     throw new Error("REQUEST");
   }
-  const myEmail = await resolveAuthenticatedUserEmail(request.headers.cookie);
+  const myEmail = await resolveAuthenticatedUserEmail(cookieHeader);
   if (myEmail === "") {
     throw new Error("UNAUTHENTICATED");
   }
-  if (!await verifyPhpCsrfToken(request.headers.cookie, parsedForm.fields.csrf_token)) {
+  if (!await verifyPhpCsrfToken(cookieHeader, parsedForm.fields.csrf_token)) {
     throw new Error("CSRF");
   }
 
@@ -354,7 +353,15 @@ async function pushCallMediaChunkUnlocked(request: FastifyRequest) {
 }
 
 export async function pushCallMediaChunkFromStorage(request: FastifyRequest) {
-  return withStorageMutationLock(() => pushCallMediaChunkUnlocked(request));
+  const parsedForm = await parseMultipartFormDataRequest(request);
+  return pushParsedCallMediaChunkFromStorage(request.headers.cookie, parsedForm);
+}
+
+export async function pushParsedCallMediaChunkFromStorage(
+  cookieHeader: string | undefined,
+  parsedForm: ParsedMultipartFormData
+) {
+  return withStorageMutationLock(() => pushCallMediaChunkUnlocked(cookieHeader, parsedForm));
 }
 
 export async function buildCallMediaChunksResponse(

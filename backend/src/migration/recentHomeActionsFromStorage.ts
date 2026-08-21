@@ -132,6 +132,18 @@ export async function searchRecentHomeUserFromStorage(
   };
 }
 
+export async function searchLegacyUserFromStorage(cookieHeader: string | undefined, query: unknown) {
+  const myEmail = await resolveAuthenticatedUserEmail(cookieHeader);
+  if (myEmail === "") {
+    throw new Error("UNAUTHENTICATED");
+  }
+  const searchEmail = normalizeEmail(query);
+  if (searchEmail === "" || searchEmail === myEmail) {
+    return [];
+  }
+  return (await readUsers()).has(searchEmail) ? [searchEmail] : [];
+}
+
 async function createRecentHomeGroupUnlocked(
   cookieHeader: string | undefined,
   body: Record<string, unknown>

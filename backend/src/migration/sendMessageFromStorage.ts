@@ -7,7 +7,7 @@ import { buildChatMessageRowFromStorage } from "./chatFetchFromStorage";
 import type { StoredMessageRow } from "./chatFetchFromStorage";
 import { storeUploadedMessageAttachments } from "./mediaAttachmentsFromStorage";
 import type { StoredMessageAttachments } from "./mediaAttachmentsFromStorage";
-import { parseMultipartFormDataRequest } from "./multipartFormData";
+import { parseMultipartFormDataRequest, type ParsedMultipartFormData } from "./multipartFormData";
 import {
   queueDirectMessageNotificationFromStorage,
   queueGroupMessageNotificationsFromStorage
@@ -518,8 +518,13 @@ export async function sendMessageFromStorage(
 export async function sendMultipartMessageFromStorage(
   request: FastifyRequest
 ): Promise<MigrationChatMessageMutationResponse> {
-  return withStorageMutationLock(async () => {
-    const parsedForm = await parseMultipartFormDataRequest(request);
-    return sendMessageFromStorageFields(request.headers.cookie, parsedForm.fields, parsedForm.files);
-  });
+  const parsedForm = await parseMultipartFormDataRequest(request);
+  return sendParsedMultipartMessageFromStorage(request.headers.cookie, parsedForm);
+}
+
+export async function sendParsedMultipartMessageFromStorage(
+  cookieHeader: string | undefined,
+  parsedForm: ParsedMultipartFormData
+): Promise<MigrationChatMessageMutationResponse> {
+  return withStorageMutationLock(() => sendMessageFromStorageFields(cookieHeader, parsedForm.fields, parsedForm.files));
 }

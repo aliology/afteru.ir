@@ -1,15 +1,21 @@
 # Afteru Rollback Runbook
 
-Rollback keeps the existing storage backup and returns traffic to the PHP deployment.
+Rollback keeps the existing storage backup and returns traffic to the untouched PHP deployment. The PHP web root and its previously enabled web-server configuration must be retained throughout the first Node production window.
 
-## Immediate Rollback
+## Immediate Application Rollback
 
-1. Stop Node:
+When the settings page is reachable, select `PHP قدیمی (پشتیبان)` in the admin production-version radio. For emergency rollback over SSH, run:
 
 ```bash
-sudo systemctl stop afteru
+cd /var/www/afteru
+npm run frontend:php
 ```
 
+The next request is served by PHP. Keep Node running so React can be selected again from PHP settings after the issue is corrected.
+
+Only if the switchable proxy configuration itself is broken:
+
+1. Stop Node.
 2. Restore the previous Nginx/Apache config that served PHP.
 3. Test web server config:
 

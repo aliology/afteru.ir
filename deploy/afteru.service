@@ -4,15 +4,18 @@ After=network.target
 
 [Service]
 Type=simple
-WorkingDirectory=/opt/afteru
-EnvironmentFile=/etc/afteru/afteru.env
-ExecStart=/usr/bin/node /opt/afteru/backend/dist/server.js
+# Install the Node build in the existing PHP project root. Both stacks then
+# resolve the same <project>/storage directory without an environment file.
+WorkingDirectory=/var/www/afteru
+ExecStart=/usr/bin/node backend/dist/server.js
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=30
 KillSignal=SIGTERM
-User=afteru
-Group=afteru
+# Use the same Unix user/group as the PHP-FPM pool so both the live Node
+# process and the untouched PHP rollback can read and write the shared files.
+User=www-data
+Group=www-data
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
@@ -23,7 +26,8 @@ ProtectKernelModules=true
 ProtectControlGroups=true
 RestrictSUIDSGID=true
 UMask=0077
-ReadWritePaths=/var/lib/afteru
+# Change both /var/www/afteru paths if the current PHP project root differs.
+ReadWritePaths=/var/www/afteru/storage
 
 [Install]
 WantedBy=multi-user.target

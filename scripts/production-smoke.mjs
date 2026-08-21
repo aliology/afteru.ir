@@ -113,10 +113,34 @@ async function runSmokeChecks() {
 
   await Promise.all([
     checkStaticRoute("/manifest.webmanifest", "application/manifest+json; charset=utf-8"),
-    checkStaticRoute("/sw.js", "text/javascript; charset=utf-8"),
     checkStaticRoute("/icon.png", "image/png"),
     checkStaticRoute("/legacy-assets/crypto.js", "text/javascript; charset=utf-8")
   ]);
+
+  const viteManifestResponse = await request("/assets/../manifest.json", { method: "GET" });
+  if (viteManifestResponse.status !== 404) {
+    fail("frontend build manifest must not be publicly reachable through the assets route");
+  }
+
+  const serviceWorkerResponse = await request("/sw.js", { method: "GET" });
+  expectStatus(serviceWorkerResponse, 200, "/sw.js");
+  expectHeader(serviceWorkerResponse, "content-type", "text/javascript; charset=utf-8", "/sw.js");
+  expectHeader(serviceWorkerResponse, "cache-control", "no-store", "/sw.js");
+  const serviceWorkerSource = await serviceWorkerResponse.text();
+  if (!/const BUILD_VERSION = "v7-[a-f0-9]{12}";/u.test(serviceWorkerSource)) {
+    fail("/sw.js: expected a build-specific cache version for stale-cache eviction");
+  }
+  const indexResponse = await request("/", { method: "GET" });
+  const indexSource = await indexResponse.text();
+  const buildAssetUrls = Array.from(indexSource.matchAll(/(?:src|href)="(\.\/assets\/[^"]+)"/gu))
+    .map((match) => match[1].replace(/^\./u, ""));
+  if (buildAssetUrls.length < 2 || buildAssetUrls.some((assetUrl) => !serviceWorkerSource.includes(JSON.stringify(assetUrl)))) {
+    fail("/sw.js: expected every hashed React JS/CSS asset from the HTML shell to be pre-cached");
+  }
+  await Promise.all(buildAssetUrls.map(async (assetUrl) => {
+    const assetResponse = await request(assetUrl, { method: "HEAD" });
+    expectStatus(assetResponse, 200, assetUrl);
+  }));
 
   const settingsBootstrap = await request("/api/migration/settings/bootstrap", { method: "HEAD" });
   expectStatus(settingsBootstrap, 403, "unauthenticated settings bootstrap");

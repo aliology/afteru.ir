@@ -7,6 +7,7 @@ import type {
   MigrationSettingsCleanupOldMessagesResponse,
   MigrationSettingsDeleteAccountResponse,
   MigrationSettingsGlobalVideoUploadsResponse,
+  MigrationSettingsFrontendModeResponse,
   MigrationSettingsProfileResponse,
   MigrationSettingsSwitchAccountResponse,
   MigrationSettingsStorageModeResponse,
@@ -127,6 +128,7 @@ export function SettingsScreen() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [deletePassword, setDeletePassword] = useState("");
   const [globalVideoUploadsEnabled, setGlobalVideoUploadsEnabled] = useState(false);
+  const [frontendMode, setFrontendMode] = useState<"react" | "php">("react");
   const [storageMode, setStorageMode] = useState("json");
   const [storageModeLabel, setStorageModeLabel] = useState("JSON");
   const [cleanupStatus, setCleanupStatus] = useState<MigrationSettingsChatCleanupStatus | null>(null);
@@ -162,6 +164,7 @@ export function SettingsScreen() {
         setSettings(payload);
         setName(payload.name);
         setGlobalVideoUploadsEnabled(payload.globalVideoUploadsEnabled);
+        setFrontendMode(payload.productionFrontendMode);
         setStorageMode(payload.currentUserStorageMode);
         setStorageModeLabel(payload.currentUserStorageModeLabel);
         setCleanupStatus(payload.chatCleanupStatus);
@@ -639,6 +642,32 @@ export function SettingsScreen() {
     }
   }
 
+  async function updateFrontendMode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!settings) {
+      return;
+    }
+    setIsSubmitting(true);
+    setNotice("");
+    setError("");
+    try {
+      const payload = await fetchSettingsJson<MigrationSettingsFrontendModeResponse>(
+        settingsRoute(migrationApiRoutes.settingsFrontendMode),
+        {
+          body: JSON.stringify({
+            csrf_token: settings.csrfToken,
+            frontend_mode: frontendMode
+          }),
+          method: "POST"
+        }
+      );
+      window.location.assign(payload.redirectUrl || "/settings");
+    } catch (modeError) {
+      setError(modeError instanceof Error ? modeError.message : "تغییر نسخه اصلی سایت انجام نشد.");
+      setIsSubmitting(false);
+    }
+  }
+
   async function cleanupOldMessages() {
     if (!settings) {
       return;
@@ -920,6 +949,39 @@ export function SettingsScreen() {
               <button type="button" className="migrationHomePrimaryButton" disabled={isSubmitting} onClick={() => void switchAdminAccount()}>
                 ورود سریع به {settings.switchTargetEmail}
               </button>
+            ) : null}
+
+            {settings.canManageFrontendMode ? (
+              <form className="migrationSettingsFrontendMode" onSubmit={updateFrontendMode}>
+                <div className="migrationSettingsNote">
+                  نسخه انتخاب‌شده برای همه کاربران: <strong>{frontendMode === "react" ? "React / TypeScript" : "PHP قدیمی"}</strong>
+                </div>
+                <div className="migrationSettingsRadioGroup" role="radiogroup" aria-label="نسخه اصلی سایت">
+                  <label>
+                    <input
+                      type="radio"
+                      name="frontend_mode"
+                      value="react"
+                      checked={frontendMode === "react"}
+                      onChange={() => setFrontendMode("react")}
+                    />
+                    <span>React / TypeScript</span>
+                  </label>
+                  <label>
+                    <input
+                      type="radio"
+                      name="frontend_mode"
+                      value="php"
+                      checked={frontendMode === "php"}
+                      onChange={() => setFrontendMode("php")}
+                    />
+                    <span>PHP قدیمی (پشتیبان)</span>
+                  </label>
+                </div>
+                <button type="submit" className="migrationHomePrimaryButton" disabled={isSubmitting}>
+                  اعمال نسخه انتخاب‌شده
+                </button>
+              </form>
             ) : null}
 
             {settings.canManageStorage ? (

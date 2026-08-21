@@ -52,6 +52,14 @@ const steps = [
     name: "migration behavior"
   },
   {
+    command: ["npm", "run", "verify:storage-contract"],
+    name: "PHP/Node shared storage contract"
+  },
+  {
+    command: ["npm", "run", "smoke:fixture"],
+    name: "synthetic production smoke"
+  },
+  {
     command: ["npm", "audit", "--omit=dev"],
     name: "production dependency audit"
   },

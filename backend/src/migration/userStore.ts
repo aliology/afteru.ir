@@ -47,7 +47,8 @@ function normalizeMode(value: unknown): UserStorageMode | "" {
 }
 
 export function configuredUserStorageMode() {
-  return normalizeMode(process.env.AFTERU_USER_STORAGE_MODE);
+  // PHP config.user-storage.php uses json when no override is configured.
+  return normalizeMode(process.env.AFTERU_USER_STORAGE_MODE || "json");
 }
 
 function databaseConfig() {

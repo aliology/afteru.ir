@@ -6,16 +6,13 @@ import type {
 import { migrationApiRoutes } from "@afteru/shared";
 import type { MigrationRuntimeConfig } from "../migrationTypes";
 
-async function postGroupAction(config: MigrationRuntimeConfig, body: Record<string, unknown>) {
+async function postGroupAction(config: MigrationRuntimeConfig, body: Record<string, unknown> | FormData) {
+  const isMultipart = body instanceof FormData;
   const response = await fetch(`${window.location.origin}${migrationApiRoutes.chatGroupAction}`, {
-    body: JSON.stringify({
-      csrf_token: config.csrfToken,
-      gid: config.gid,
-      ...body
-    }),
+    body: isMultipart ? body : JSON.stringify({ csrf_token: config.csrfToken, gid: config.gid, ...body }),
     cache: "no-store",
     credentials: "include",
-    headers: {
+    headers: isMultipart ? undefined : {
       "content-type": "application/json"
     },
     method: "POST"
@@ -66,6 +63,7 @@ export function GroupInfoPanel({
   onClose: () => void;
 }) {
   const [groupName, setGroupName] = useState(config.threadTitle);
+  const [groupAvatarFile, setGroupAvatarFile] = useState<File | null>(null);
   const [memberEmail, setMemberEmail] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -75,13 +73,14 @@ export function GroupInfoPanel({
     return null;
   }
 
-  async function runAction(body: Record<string, unknown>, successMessage: string) {
+  async function runAction(body: Record<string, unknown> | FormData, successMessage: string) {
     setError("");
     setMessage("");
     setIsBusy(true);
     try {
       const payload = await postGroupAction(config, body);
-      if (payload.redirectUrl && (body.action === "delete_group" || body.action === "leave_group")) {
+      const action = body instanceof FormData ? String(body.get("action") || "") : String(body.action || "");
+      if (payload.redirectUrl && (action === "delete_group" || action === "leave_group")) {
         window.location.assign(payload.redirectUrl);
         return;
       }
@@ -109,6 +108,20 @@ export function GroupInfoPanel({
       action: "add_group_members",
       group_members: [memberEmail]
     }, "عضو جدید اضافه شد.");
+  }
+
+  function submitGroupAvatar(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!groupAvatarFile) {
+      setError("تصویر گروه را انتخاب کنید.");
+      return;
+    }
+    const body = new FormData();
+    body.set("action", "update_group_avatar");
+    body.set("csrf_token", config.csrfToken);
+    body.set("gid", config.gid);
+    body.set("group_avatar", groupAvatarFile);
+    void runAction(body, "تصویر گروه بروزرسانی شد.");
   }
 
   function removeMember(email: string) {
@@ -175,6 +188,16 @@ export function GroupInfoPanel({
                 <label htmlFor="group-panel-name">نام گروه</label>
                 <input id="group-panel-name" type="text" value={groupName} onChange={(event) => setGroupName(event.target.value)} />
                 <button type="submit" disabled={isBusy}>ذخیره نام گروه</button>
+              </form>
+              <form className="groupPanelForm" onSubmit={submitGroupAvatar}>
+                <label htmlFor="group-panel-avatar">تصویر گروه</label>
+                <input
+                  id="group-panel-avatar"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif"
+                  onChange={(event) => setGroupAvatarFile(event.target.files?.[0] || null)}
+                />
+                <button type="submit" disabled={isBusy || !groupAvatarFile}>ذخیره تصویر گروه</button>
               </form>
               <button type="button" className="groupDangerButton" disabled={isBusy} onClick={deleteGroup}>حذف گروه</button>
             </details>

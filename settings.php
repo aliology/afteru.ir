@@ -20,6 +20,7 @@ $switchAccountError = '';
 $globalVideoUploadError = '';
 $videoUploadAllowlistError = '';
 $userStorageError = '';
+$frontendModeError = '';
 $chatCleanupError = '';
 $adminDeleteUserError = '';
 $successMessage = app_flash_pull('settings_notice', '');
@@ -46,6 +47,8 @@ $canUseAccountSwitcher = $canAccessAdminPanel;
 $canManageGlobalVideoUploads = $canAccessAdminPanel;
 $canManageVideoUploadAllowlist = $canAccessAdminPanel;
 $canViewUserDirectory = $canAccessAdminPanel;
+$canManageFrontendMode = $canAccessAdminPanel;
+$productionFrontendMode = app_production_frontend_mode();
 $currentUserStorageMode = app_user_storage_mode();
 $globalVideoUploadsEnabled = app_global_video_upload_enabled();
 $switchTargetEmail = '';
@@ -334,6 +337,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
+    if ($action === 'switch_production_frontend') {
+        $requestedFrontendMode = strtolower(trim((string) ($_POST['frontend_mode'] ?? '')));
+        if (!$canManageFrontendMode) {
+            $frontendModeError = 'تغییر نسخه اصلی سایت فقط برای ادمین فعال است.';
+        } elseif (!in_array($requestedFrontendMode, ['react', 'php'], true)) {
+            $frontendModeError = 'نسخه انتخاب‌شده معتبر نیست.';
+        } elseif ($requestedFrontendMode === 'react' && !app_node_production_is_ready()) {
+            $frontendModeError = 'بک‌اند Node هنوز آماده نیست. سرویس Node را اجرا کنید و دوباره تلاش کنید.';
+        } elseif (!app_set_production_frontend_mode($requestedFrontendMode)) {
+            $frontendModeError = 'ذخیره نسخه انتخاب‌شده انجام نشد. دسترسی نوشتن پوشه storage را بررسی کنید.';
+        } else {
+            app_flash_set('settings_notice', $requestedFrontendMode === 'react'
+                ? 'نسخه React / TypeScript برای همه کاربران فعال شد.'
+                : 'نسخه PHP پشتیبان برای همه کاربران فعال شد.');
+            app_redirect('settings');
+        }
+    }
+
     if ($action === 'cleanup_old_messages') {
         if (!$canAccessAdminPanel) {
             $chatCleanupError = 'پاکسازی پیام‌های قدیمی فقط برای ادمین فعال است.';
@@ -384,6 +405,7 @@ $websiteUserCount = 0;
 $displayWebsiteUserCount = 0;
 $globalVideoUploadsEnabled = app_global_video_upload_enabled();
 $currentUserStorageMode = app_user_storage_mode();
+$productionFrontendMode = app_production_frontend_mode();
 $chatCleanupStatus = $canAccessAdminPanel ? app_chat_retention_cleanup_status() : [];
 $legacyHomeUrl = app_url('home');
 $reactPreviewHomeUrl = app_preview_recent_url();
@@ -516,10 +538,10 @@ if ($canViewWebsiteStats) {
                 <?php if ($canUseReactPreview): ?>
                     <div class="settings-form settings-admin-preview-actions">
                         <div class="settings-muted">
-                            از این بخش فقط برای بررسی نسخه آزمایشی استفاده کنید. نسخه اصلی سایت همچنان همان نسخه فعلی است.
+                            پیش از تغییر نسخه اصلی می‌توانید React را در یک صفحه جدا بررسی کنید. انتخاب عمومی سایت از کنترل زیر انجام می‌شود.
                         </div>
                         <div class="settings-admin-preview-links">
-                            <a href="<?=htmlspecialchars($legacyHomeUrl)?>" class="settings-link-button">باز کردن نسخه فعلی</a>
+                            <a href="<?=htmlspecialchars($legacyHomeUrl)?>" class="settings-link-button">باز کردن نسخه PHP</a>
                             <a href="<?=htmlspecialchars($reactPreviewHomeUrl)?>" class="settings-link-button" target="_blank" rel="noopener noreferrer">باز کردن نسخه آزمایشی ری‌اکت</a>
                             <?php if ($canUseMigrationApiPreview): ?>
                                 <a href="<?=htmlspecialchars($reactApiPreviewHomeUrl)?>" class="settings-link-button" target="_blank" rel="noopener noreferrer">باز کردن ری‌اکت با بک‌اند Node</a>
@@ -527,6 +549,30 @@ if ($canViewWebsiteStats) {
                             <?php endif; ?>
                         </div>
                     </div>
+                <?php endif; ?>
+                <?php if ($canManageFrontendMode): ?>
+                    <form method="POST" class="settings-form settings-admin-frontend-mode" style="max-width:32rem;">
+                        <input type="hidden" name="csrf_token" value="<?=htmlspecialchars(csrf_token())?>">
+                        <input type="hidden" name="action" value="switch_production_frontend">
+                        <div class="settings-muted">
+                            نسخه اصلی انتخاب‌شده برای همه کاربران:
+                            <strong><?=htmlspecialchars($productionFrontendMode === 'react' ? 'React / TypeScript' : 'PHP قدیمی')?></strong>
+                        </div>
+                        <div class="settings-admin-mode-radios" role="radiogroup" aria-label="نسخه اصلی سایت">
+                            <label>
+                                <input type="radio" name="frontend_mode" value="react"<?= $productionFrontendMode === 'react' ? ' checked' : '' ?>>
+                                <span>React / TypeScript</span>
+                            </label>
+                            <label>
+                                <input type="radio" name="frontend_mode" value="php"<?= $productionFrontendMode === 'php' ? ' checked' : '' ?>>
+                                <span>PHP قدیمی (پشتیبان)</span>
+                            </label>
+                        </div>
+                        <?php if ($frontendModeError !== ''): ?>
+                            <div class="settings-message error-message"><?=htmlspecialchars($frontendModeError)?></div>
+                        <?php endif; ?>
+                        <button type="submit">اعمال نسخه انتخاب‌شده</button>
+                    </form>
                 <?php endif; ?>
                 <?php if ($canManageGlobalVideoUploads): ?>
                     <form method="POST" class="settings-form">

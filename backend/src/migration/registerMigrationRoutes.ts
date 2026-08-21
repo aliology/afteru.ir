@@ -13,12 +13,17 @@ import {
 import { submitCallActionFromStorage } from "./callActionFromStorage";
 import {
   buildCallMediaChunksResponse,
+  pushParsedCallMediaChunkFromStorage,
   pushCallMediaChunkFromStorage,
   streamCallMediaChunkFromStorage
 } from "./callMediaFromStorage";
 import { clearChatForMeFromStorage, deleteMessageForMeFromStorage } from "./chatVisibilityMutationsFromStorage";
 import { editOwnMessageFromStorage } from "./editOwnMessageFromStorage";
-import { submitGroupActionFromStorage } from "./groupActionsFromStorage";
+import {
+  submitGroupActionFromStorage,
+  updateGroupAvatarFromStorage,
+  updateParsedGroupAvatarFromStorage
+} from "./groupActionsFromStorage";
 import {
   buildChatBootstrapResponse,
   buildRecentBootstrapResponse
@@ -38,11 +43,17 @@ import {
 import { reactToMessageFromStorage } from "./reactionFromStorage";
 import {
   createRecentHomeGroupFromStorage,
+  searchLegacyUserFromStorage,
   searchRecentHomeUserFromStorage
 } from "./recentHomeActionsFromStorage";
 import { buildReadStateResponse } from "./readStateFromStorage";
 import { buildRecentThreadsResponse } from "./recentThreadsFromStorage";
-import { sendMessageFromStorage, sendMultipartMessageFromStorage } from "./sendMessageFromStorage";
+import {
+  sendMessageFromStorage,
+  sendMultipartMessageFromStorage,
+  sendParsedMultipartMessageFromStorage
+} from "./sendMessageFromStorage";
+import { parseMultipartFormDataRequest } from "./multipartFormData";
 import { streamSiteNoticeAdminAvatar } from "./siteNoticeFromStorage";
 import {
   buildSettingsBootstrapFromStorage,
@@ -53,6 +64,7 @@ import {
   deleteSettingsAccountFromStorage,
   switchSettingsAccountFromStorage,
   updateSettingsGlobalVideoUploadsFromStorage,
+  updateSettingsFrontendModeFromStorage,
   updateSettingsPasswordFromStorage,
   updateSettingsProfileFromMultipartStorage,
   updateSettingsProfileFromStorage,
@@ -262,6 +274,31 @@ function legacyRecentThreadsPayload(payload: unknown) {
     version: record.version ?? 0,
     threads: Array.isArray(record.threads) ? record.threads.map(legacyRecentThreadPayload) : []
   };
+}
+
+function escapeLegacyHtml(value: unknown) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}
+
+function legacyRecentThreadsHtml(threads: Array<Record<string, unknown>>) {
+  return threads.map((thread) => {
+    const type = String(thread.type || "") === "group" ? "group" : "direct";
+    const unread = Math.max(0, Number(thread.unread || 0));
+    const hasReaction = unread === 0 && thread.hasUnseenReaction === true;
+    const avatarUrl = String(thread.avatarUrl || "");
+    const avatar = avatarUrl !== ""
+      ? `<span class="app-avatar recent-chat-thread-avatar" aria-hidden="true"><img src="${escapeLegacyHtml(avatarUrl)}" alt="" class="app-avatar-image"></span>`
+      : `<span class="app-avatar app-avatar-placeholder recent-chat-thread-avatar" aria-hidden="true">${escapeLegacyHtml(thread.avatarInitial || "؟")}</span>`;
+    const badge = unread > 0
+      ? `<span class="unread-badge">${unread}</span>`
+      : hasReaction ? '<span class="reaction-badge" aria-label="واکنش جدید">❤</span>' : "";
+    return `<li style="position:relative;"><a href="${escapeLegacyHtml(thread.url)}" class="start-chat-btn recent-chat-thread${type === "group" ? " recent-chat-thread-group" : ""}${unread > 0 ? " recent-chat-thread-unread" : ""}${hasReaction ? " recent-chat-thread-reacted" : ""}"><span class="recent-chat-thread-content">${avatar}<span class="recent-chat-thread-label">${escapeLegacyHtml(thread.label)}</span></span>${type === "group" ? '<span class="recent-chat-thread-kind">گروه</span>' : ""}${badge}</a></li>`;
+  }).join("");
 }
 
 function legacyIncomingCallPayload(call: unknown) {
@@ -708,6 +745,23 @@ export async function registerMigrationRoutes(app: FastifyInstance) {
     }
   });
 
+  app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.settingsFrontendMode, async (request, reply) => {
+    try {
+      return await updateSettingsFrontendModeFromStorage(request.headers.cookie, (request.body || {}) as never);
+    } catch (error) {
+      const mappedError = mapStorageMutationErrorToResponse(error, reply);
+      if (mappedError) {
+        return mappedError;
+      }
+      request.log.error({ error }, "Failed to update production frontend mode");
+      reply.code(500);
+      return {
+        ok: false,
+        error: "SETTINGS_FRONTEND_MODE_FAILED"
+      };
+    }
+  });
+
   app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.settingsCleanupOldMessages, async (request, reply) => {
     try {
       return await cleanupSettingsOldMessagesFromStorage(request.headers.cookie, (request.body || {}) as never);
@@ -768,6 +822,10 @@ export async function registerMigrationRoutes(app: FastifyInstance) {
 
   app.post<{ Body: Record<string, unknown> }>(migrationApiRoutes.chatGroupAction, async (request, reply) => {
     try {
+      const contentType = String(request.headers["content-type"] || "").toLowerCase();
+      if (contentType.includes("multipart/form-data")) {
+        return await updateGroupAvatarFromStorage(request);
+      }
       return await submitGroupActionFromStorage(request.headers.cookie, (request.body || {}) as never);
     } catch (error) {
       const mappedError = mapStorageMutationErrorToResponse(error, reply);
@@ -981,6 +1039,50 @@ export async function registerMigrationRoutes(app: FastifyInstance) {
       };
     }
   });
+
+  for (const legacyRecentPath of ["/recent-chats", "/recent_chats.php"]) {
+    app.get(legacyRecentPath, async (request, reply) => {
+      try {
+        const query = request.query as { format?: string; limit?: string; offset?: string; since?: string };
+        const since = Math.max(0, Number(query.since || 0));
+        const limit = Math.max(1, Math.min(50, Number(query.limit || 10)));
+        const offset = Math.max(0, Number(query.offset || 0));
+        const payload = await buildRecentThreadsResponse(request.headers.cookie, since, limit, offset);
+        reply.header("x-recent-threads-version", String(payload.version));
+        if (payload.unchanged && offset === 0) {
+          return reply.code(204).send();
+        }
+
+        const html = legacyRecentThreadsHtml(payload.threads as unknown as Array<Record<string, unknown>>);
+        if (String(query.format || "") === "json") {
+          return {
+            has_more: payload.hasMore,
+            html,
+            limit: payload.limit,
+            offset: payload.offset,
+            ok: true,
+            returned: payload.threads.length,
+            total: payload.total,
+            version: payload.version
+          };
+        }
+
+        reply.header("content-type", "text/html; charset=utf-8");
+        if (payload.total <= 0) {
+          return "";
+        }
+        return `<div style="margin:18px 0 0;text-align:center;"><b class="recent-chats">گفتگوهای اخیر شما:</b><ul class="user-list">${html}</ul>${payload.hasMore ? '<button type="button" class="recent-chats-load-more" data-recent-chats-load-more>نمایش گفتگوهای بیشتر</button>' : ""}</div>`;
+      } catch (error) {
+        const mappedError = mapStorageMutationErrorToResponse(error, reply);
+        if (mappedError) {
+          return mappedError;
+        }
+        request.log.error({ error }, "Failed to build legacy recent chats from storage");
+        reply.code(500);
+        return { ok: false, error: "RECENT_CHATS_FAILED" };
+      }
+    });
+  }
 
   app.get(migrationApiRoutes.recentMessageNotifications, async (request, reply) => {
     try {
@@ -1473,10 +1575,14 @@ export async function registerMigrationRoutes(app: FastifyInstance) {
   async function handleLegacyApiAction(request: FastifyRequest, reply: FastifyReply) {
     const contentType = String(request.headers["content-type"] || "").toLowerCase();
     const query = (request.query || {}) as Record<string, unknown>;
-    const body = (request.body || {}) as Record<string, unknown>;
-    const action = String((request.method === "GET" ? query.action : body.action) || query.action || body.action || "").trim();
+    let action = "";
 
     try {
+      const parsedMultipart = contentType.includes("multipart/form-data")
+        ? await parseMultipartFormDataRequest(request)
+        : null;
+      const body = (parsedMultipart?.fields || request.body || {}) as Record<string, unknown>;
+      action = String((request.method === "GET" ? query.action : body.action) || query.action || body.action || "").trim();
       if (action === "push_public_key") {
         const payload = await buildNotificationPushPublicKeyFromStorage();
         return {
@@ -1565,6 +1671,10 @@ export async function registerMigrationRoutes(app: FastifyInstance) {
         return await searchRecentHomeUserFromStorage(request.headers.cookie, body);
       }
 
+      if (action === "search") {
+        return await searchLegacyUserFromStorage(request.headers.cookie, query.q);
+      }
+
       if (action === "react_home_create_group") {
         return await createRecentHomeGroupFromStorage(request.headers.cookie, body);
       }
@@ -1588,10 +1698,14 @@ export async function registerMigrationRoutes(app: FastifyInstance) {
       }
 
       if (action === "send") {
-        const payload = contentType.includes("multipart/form-data")
-          ? await sendMultipartMessageFromStorage(request)
+        const payload = parsedMultipart
+          ? await sendParsedMultipartMessageFromStorage(request.headers.cookie, parsedMultipart)
           : await sendMessageFromStorage(request.headers.cookie, body);
         return legacyMessageMutationPayload(payload);
+      }
+
+      if (action === "update_group_avatar" && parsedMultipart) {
+        return await updateParsedGroupAvatarFromStorage(request.headers.cookie, parsedMultipart);
       }
 
       if (action === "delete_own_message" || action === "delete_message_for_me") {
@@ -1619,7 +1733,10 @@ export async function registerMigrationRoutes(app: FastifyInstance) {
       }
 
       if (action === "call_audio_push" || action === "call_video_push") {
-        return await pushCallMediaChunkFromStorage(request);
+        if (!parsedMultipart) {
+          throw new Error("REQUEST");
+        }
+        return await pushParsedCallMediaChunkFromStorage(request.headers.cookie, parsedMultipart);
       }
 
       if (action === "call_audio_fetch") {

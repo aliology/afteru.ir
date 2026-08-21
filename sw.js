@@ -1,6 +1,10 @@
 // Bump version when caching strategy changes so stale entries are evicted.
-const STATIC_CACHE = 'afteru-static-v7';
+const BUILD_VERSION = 'v7';
+const STATIC_CACHE = 'afteru-static-' + BUILD_VERSION;
 const STATIC_CACHE_PREFIX = 'afteru-static-';
+// The Node server replaces this empty build-time list with the exact hashed
+// Vite assets from frontend/dist/manifest.json before serving this file.
+const BUILD_ASSET_URLS = [];
 const PRECACHE_URLS = [
     '/',
     '/home',
@@ -11,6 +15,7 @@ const PRECACHE_URLS = [
     '/icon-512.png',
     '/apple-touch-icon.png',
     '/legacy-assets/crypto.js',
+    ...BUILD_ASSET_URLS,
 ];
 
 self.addEventListener('install', function(event) {

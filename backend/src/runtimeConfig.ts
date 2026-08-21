@@ -38,14 +38,24 @@ function normalizeSecureCookieMode(value: unknown): SecureCookieMode {
 }
 
 export function runtimeConfig(): RuntimeConfig {
+  const production = process.env.NODE_ENV === "production";
+  const configuredPublicOrigin = String(process.env.AFTERU_PUBLIC_ORIGIN || "").trim().replace(/\/+$/u, "");
+  const configuredTrustProxy = process.env.AFTERU_TRUST_PROXY;
   return {
     bodyLimitBytes: normalizePositiveInteger(process.env.AFTERU_BODY_LIMIT_BYTES, DEFAULT_BODY_LIMIT_BYTES),
     host: String(process.env.HOST || "127.0.0.1").trim() || "127.0.0.1",
     port: normalizePort(process.env.PORT),
-    publicOrigin: String(process.env.AFTERU_PUBLIC_ORIGIN || "").trim().replace(/\/+$/u, ""),
+    publicOrigin: configuredPublicOrigin || (production ? "https://afteru.ir" : ""),
     secureCookieMode: normalizeSecureCookieMode(process.env.AFTERU_SECURE_COOKIES),
-    trustProxy: normalizeBoolean(process.env.AFTERU_TRUST_PROXY)
+    trustProxy: configuredTrustProxy === undefined ? production : normalizeBoolean(configuredTrustProxy)
   };
+}
+
+export function startupReadinessRequired() {
+  const configured = process.env.AFTERU_REQUIRE_READY_ON_START;
+  return configured === undefined
+    ? process.env.NODE_ENV === "production"
+    : normalizeBoolean(configured);
 }
 
 export function requestIsHttps(headers: Record<string, unknown>) {
