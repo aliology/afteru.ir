@@ -1,6 +1,6 @@
 # PHP to Node/React Migration Audit
 
-Audit date: 2026-08-07
+Audit date: 2026-08-08
 
 ## Decision
 
@@ -17,14 +17,16 @@ Do not switch production traffic from this checkout yet. The application code no
 - Node sends the stricter CSP, frame, referrer, permissions, and cross-origin headers used for the replacement surface.
 - Read-modify-write mutations are serialized within the Node process. Read-state and voice-seen updates re-read under the lock. Readiness requires `AFTERU_WRITER_INSTANCES=1`; clustered/multi-replica operation remains intentionally unsupported while storage is file-backed.
 - The PHP fallback and Node server now take database credentials from environment variables. No current source file contains the removed database password.
-- The automated behavior check covers the React shell/security headers, anonymous session issuance, CSRF rejection, login, persistent-session restoration/rotation, notification unsubscribe, logout, registration, and concurrent registrations without a lost write.
+- The automated behavior check covers the React shell/security headers, anonymous session issuance, CSRF rejection, bcrypt/Argon2 login, persistent-session restoration/rotation, direct and group messages, image/PDF/audio/voice upload and recipient streaming, edit/reaction/delete, concurrent sends, group creation/rename, call start/answer/end, profile update, notification unsubscribe, logout, registration, concurrent registrations, and self-account deletion.
+- Maintenance starts only after the startup readiness gate and listening socket succeed. Production smoke and external checks now require `/ready` HTTP 200 with `ok=true`.
+- Readiness blocks non-production runtime, implicit storage, disabled startup gating, missing public origin/proxy cookie safety, missing FFmpeg, or more than one file writer.
 - Production dependencies report zero known vulnerabilities with `npm audit --omit=dev`.
 
 ## Remaining Release Blockers
 
 ### 1. The storage copy in this checkout is incomplete
 
-The current audit finds 822 valid users, but no `messages/`, `recent/`, or `groups.json`, and 36 referenced profile images are absent. It therefore cannot prove historical messages, groups, recents, media, calls, or deletion behavior. Missing referenced media is a blocking integrity error because the React replacement must render the same user data as PHP.
+The current audit finds 822 valid users, but no `messages/`, `recent/`, or `groups.json`, and 35 referenced profile images are absent. It therefore cannot prove historical messages, groups, recents, media, calls, or deletion behavior. Missing referenced media is a blocking integrity error because the React replacement must render the same user data as PHP.
 
 Required on the server or a consistent staging clone:
 
@@ -44,7 +46,7 @@ Automated checks cannot establish visual parity, real push delivery, browser med
 
 ### 4. This workspace has no production deployment access
 
-The replacement Nginx and systemd files are prepared, but no server/SSH deployment target is configured in this workspace. Traffic must not be changed until the server-side gate returns green and a fresh backup exists.
+The replacement Nginx and systemd files are prepared, but no server/SSH deployment target is configured in this workspace. Traffic must not be changed until the server-side gate returns green, FFmpeg is installed at the configured path, and a fresh backup exists.
 
 ## Current Gate Result
 
@@ -53,8 +55,8 @@ The replacement Nginx and systemd files are prepared, but no server/SSH deployme
 - Migration behavior: PASS
 - Production dependency audit: PASS (zero known production vulnerabilities)
 - Storage audit on checked-in copy: FAIL (missing storage tree and referenced profiles)
-- Production preflight on checked-in copy: FAIL (`messages/`, `recent/`, `groups.json`, and storage integrity)
-- External Node production check: not run; the public site remains on PHP
+- Production preflight on checked-in copy: FAIL (`messages/`, `recent/`, `groups.json`, storage integrity, and no FFmpeg at the configured local path)
+- External Node production check: FAIL as expected; the public site still redirects protected PHP routes and is not serving the Node readiness endpoints
 
 ## Cutover Rule
 

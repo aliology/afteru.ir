@@ -16,7 +16,7 @@ Routes served by the new version:
 | `/settings` | Settings/admin screen |
 | `/api` and `/api.php` | Legacy-compatible API bridge |
 | `/api/migration/*` | New migration API |
-| `/health` | Liveness and readiness details |
+| `/health` | Process liveness |
 | `/ready` | Production readiness gate; returns `503` when blocking checks fail |
 
 Build and preflight before switching traffic:
@@ -30,27 +30,21 @@ npm run preflight
 npm run release:gate
 ```
 
-Start the production server:
+Start the production server only with the fail-closed production settings:
 
 ```bash
+NODE_ENV=production \
 HOST=127.0.0.1 \
 PORT=3000 \
 CHAT_STORAGE_DIR=/absolute/path/to/storage \
+CHAT_ENCRYPTION_KEY_FILE=/absolute/path/to/server_fallback.key \
+CHAT_FFMPEG_BIN=/usr/bin/ffmpeg \
+AFTERU_USER_STORAGE_MODE=json \
+AFTERU_WRITER_INSTANCES=1 \
 AFTERU_PUBLIC_ORIGIN=https://afteru.ir \
 AFTERU_TRUST_PROXY=1 \
 AFTERU_SECURE_COOKIES=auto \
-npm start
-```
-
-For stricter deployment, make the server refuse to boot unless blocking readiness checks pass:
-
-```bash
 AFTERU_REQUIRE_READY_ON_START=1 \
-HOST=127.0.0.1 \
-PORT=3000 \
-CHAT_STORAGE_DIR=/absolute/path/to/storage \
-AFTERU_PUBLIC_ORIGIN=https://afteru.ir \
-AFTERU_TRUST_PROXY=1 \
 npm start
 ```
 
@@ -71,7 +65,7 @@ Deployment templates are included under `deploy/`:
 - npm workspaces
 - Existing `storage/` data from the current platform
 - HTTPS in front of the Node server for production
-- `ffmpeg` recommended for reliable voice streaming/transcoding
+- `ffmpeg` required for voice streaming/transcoding
 
 ## Storage
 
@@ -112,6 +106,7 @@ Back up this directory before cutover. Do not expose it directly through the web
 | `CHAT_FFMPEG_BIN` | ffmpeg binary path. Default: `ffmpeg` |
 | `LEGACY_WEB_BASE_URL` | Optional legacy/PHP base URL for fallback links during migration |
 | `AFTERU_REQUIRE_READY_ON_START` | Set to `1` to fail startup when `/ready` would fail |
+| `AFTERU_ENV_FILE` | Release-gate-only path to the production environment file, normally `/etc/afteru/afteru.env` |
 | `AFTERU_MAINTENANCE_DISABLED` | Set to `1` to disable background cleanup loops |
 | `AFTERU_MAINTENANCE_INTERVAL_MS` | Default maintenance loop interval |
 | `AFTERU_UPLOAD_CLEANUP_INTERVAL_SECONDS` | Expired upload cleanup interval |

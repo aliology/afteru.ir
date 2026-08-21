@@ -21,7 +21,7 @@ Run these on the server:
 ```bash
 cd /opt/afteru
 npm ci
-AFTERU_RUN_SMOKE=1 npm run release:gate
+AFTERU_ENV_FILE=/etc/afteru/afteru.env AFTERU_RUN_SMOKE=1 npm run release:gate
 ```
 
 Fix every blocker before continuing. Warnings can be accepted only if they are understood and documented.

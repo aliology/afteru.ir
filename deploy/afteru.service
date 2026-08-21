@@ -6,7 +6,7 @@ After=network.target
 Type=simple
 WorkingDirectory=/opt/afteru
 EnvironmentFile=/etc/afteru/afteru.env
-ExecStart=/usr/bin/npm start
+ExecStart=/usr/bin/node /opt/afteru/backend/dist/server.js
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=30
@@ -17,7 +17,13 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
 ProtectHome=true
-ReadWritePaths=/var/lib/afteru /opt/afteru
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+UMask=0077
+ReadWritePaths=/var/lib/afteru
 
 [Install]
 WantedBy=multi-user.target

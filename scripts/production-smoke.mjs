@@ -129,12 +129,10 @@ async function runSmokeChecks() {
   }
 
   const ready = await request("/ready", { method: "GET" });
-  if (ready.status !== 200 && ready.status !== 503) {
-    fail(`/ready: expected HTTP 200 or 503, got ${ready.status}`);
-  }
+  expectStatus(ready, 200, "/ready");
   const readyPayload = await ready.json();
-  if (!readyPayload || !Array.isArray(readyPayload.checks)) {
-    fail("/ready: expected readiness payload with checks[]");
+  if (!readyPayload || readyPayload.ok !== true || !Array.isArray(readyPayload.checks)) {
+    fail("/ready: expected ok=true readiness payload with checks[]");
   }
 }
 

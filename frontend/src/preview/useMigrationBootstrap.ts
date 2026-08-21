@@ -53,7 +53,14 @@ export function useMigrationBootstrap() {
           return;
         }
 
-        setBootstrapError(error instanceof Error ? error.message : "راه‌اندازی اولیه برنامه انجام نشد.");
+        const message = error instanceof Error ? error.message : "راه‌اندازی اولیه برنامه انجام نشد.";
+
+        if (message === "UNAUTHENTICATED") {
+          window.location.assign("/");
+          return;
+        }
+
+        setBootstrapError(message);
       } finally {
         if (!isDisposed) {
           setIsBootstrapping(false);

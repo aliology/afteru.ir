@@ -1,4 +1,39 @@
 import { spawn } from "node:child_process";
+import { readFile } from "node:fs/promises";
+
+function parseEnvironmentFile(payload) {
+  const values = {};
+  for (const [index, rawLine] of payload.split(/\r?\n/u).entries()) {
+    const line = rawLine.trim();
+    if (line === "" || line.startsWith("#")) continue;
+    const separator = line.indexOf("=");
+    const key = separator > 0 ? line.slice(0, separator).trim() : "";
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(key)) {
+      throw new Error(`invalid environment assignment on line ${index + 1}`);
+    }
+    let value = line.slice(separator + 1).trim();
+    let quote = "";
+    if ((value.startsWith("\"") && value.endsWith("\"")) || (value.startsWith("'") && value.endsWith("'"))) {
+      quote = value[0];
+      value = value.slice(1, -1);
+    }
+    values[key] = quote === "'" ? value : value.replace(/\\([\\"'$`])/gu, "$1");
+  }
+  return values;
+}
+
+const environmentFile = String(process.env.AFTERU_ENV_FILE || "").trim();
+if (environmentFile !== "") {
+  try {
+    const fileValues = parseEnvironmentFile(await readFile(environmentFile, "utf8"));
+    for (const [key, value] of Object.entries(fileValues)) {
+      if (process.env[key] === undefined) process.env[key] = value;
+    }
+  } catch (error) {
+    console.error(`Unable to load AFTERU_ENV_FILE: ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
+  }
+}
 
 const runSmoke = String(process.env.AFTERU_RUN_SMOKE || "").trim() === "1";
 const productionUrl = String(process.env.AFTERU_PRODUCTION_URL || "").trim();

@@ -7,13 +7,13 @@ This is the final signoff checklist for replacing the PHP application with the T
 Run this first:
 
 ```bash
-CHAT_STORAGE_DIR=/var/lib/afteru/storage npm run release:gate
+AFTERU_ENV_FILE=/etc/afteru/afteru.env npm run release:gate
 ```
 
 Optional full gate after Node can bind a local port and the public URL is routed:
 
 ```bash
-CHAT_STORAGE_DIR=/var/lib/afteru/storage \
+AFTERU_ENV_FILE=/etc/afteru/afteru.env \
 AFTERU_RUN_SMOKE=1 \
 AFTERU_PRODUCTION_URL=https://afteru.ir \
 npm run release:gate
@@ -25,7 +25,7 @@ Every automated gate must pass before production traffic is accepted:
 |---|---|---|
 | Build | `npm run build` | Pass |
 | Typecheck | `npm run check` | Pass |
-| Migration behavior | `npm run verify:migration` | Pass, including concurrent user writes |
+| Migration behavior | `npm run verify:migration` | Pass, including auth, direct/group chat, media/voice transport, calls, settings, account deletion, and concurrent writes |
 | Production dependency audit | `npm audit --omit=dev` | Zero vulnerabilities |
 | Storage audit | `npm run audit:storage` | Pass, or only accepted warnings |
 | Preflight | `npm run preflight` | Pass |

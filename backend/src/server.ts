@@ -1,4 +1,5 @@
 import { createApp } from "./app";
+import { startProductionMaintenance } from "./maintenance";
 import { buildProductionReadinessReport } from "./productionReadiness";
 import { runtimeConfig } from "./runtimeConfig";
 
@@ -28,6 +29,7 @@ const listenAddress = await app
   });
 
 app.log.info({ address: listenAddress }, "Afteru production server is ready");
+startProductionMaintenance(app.log);
 
 let shutdownStarted = false;
 

@@ -99,6 +99,8 @@ async function encryptionKeyConfigured() {
 export async function buildProductionReadinessReport() {
   const config = runtimeConfig();
   const writerInstances = String(process.env.AFTERU_WRITER_INSTANCES || "").trim();
+  const storageRootConfigured = String(process.env.CHAT_STORAGE_DIR || "").trim() !== "";
+  const requireReadyOnStart = String(process.env.AFTERU_REQUIRE_READY_ON_START || "").trim() === "1";
   const storageRoot = resolveStorageRoot();
   const requiredStaticFiles = [
     resolve(frontendDistRoot, "index.html"),
@@ -132,6 +134,9 @@ export async function buildProductionReadinessReport() {
   ]);
 
   const checks: ProductionReadinessCheck[] = [
+    check("nodeEnvironmentIsProduction", process.env.NODE_ENV === "production", "error", "NODE_ENV=production"),
+    check("storageRootExplicitlyConfigured", storageRootConfigured, "error", "Set CHAT_STORAGE_DIR to the complete production storage tree."),
+    check("startupReadinessGateEnabled", requireReadyOnStart, "error", "AFTERU_REQUIRE_READY_ON_START=1"),
     check("storageRootReadable", await pathIsDirectory(storageRoot), "error", storageRoot),
     ...staticResults,
     ...storageDirectoryResults,
@@ -159,9 +164,9 @@ export async function buildProductionReadinessReport() {
     check("serverEncryptionKeyAvailable", hasEncryptionKey, "error", "CHAT_ENCRYPTION_KEY, CHAT_ENCRYPTION_KEY_FILE, or storage/server_fallback.key"),
     check("storageIntegrityHasNoBlockingErrors", storageIntegrity.errorCount === 0, "error", `${storageIntegrity.errorCount} errors, ${storageIntegrity.warningCount} warnings`),
     check("bodyLimitAllowsVoiceAndMediaUploads", config.bodyLimitBytes >= 32 * 1024 * 1024, "error", `${config.bodyLimitBytes} bytes`),
-    check("publicOriginConfigured", config.publicOrigin !== "", "warning", "AFTERU_PUBLIC_ORIGIN"),
-    check("proxyTrustConfiguredForHttpsCookies", config.trustProxy || config.secureCookieMode === "always", "warning", "AFTERU_TRUST_PROXY=1 or AFTERU_SECURE_COOKIES=always behind HTTPS"),
-    check("ffmpegAvailableForVoiceStreaming", hasFfmpeg, "warning", ffmpegBinary())
+    check("publicOriginConfigured", config.publicOrigin !== "", "error", "AFTERU_PUBLIC_ORIGIN"),
+    check("proxyTrustConfiguredForHttpsCookies", config.trustProxy || config.secureCookieMode === "always", "error", "AFTERU_TRUST_PROXY=1 or AFTERU_SECURE_COOKIES=always behind HTTPS"),
+    check("ffmpegAvailableForVoiceStreaming", hasFfmpeg, "error", ffmpegBinary())
   ];
 
   const blockingFailures = checks.filter((entry) => !entry.ok && entry.severity === "error");

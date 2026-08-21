@@ -104,10 +104,18 @@ try {
 
   await Promise.all([
     checkJson("/health", [200]),
-    checkJson("/ready", [200, 503]),
-    checkJson("/api/migration/health", [200]),
     checkJson("/api/migration/settings/bootstrap", [401, 403])
   ]);
+
+  for (const path of ["/ready", "/api/migration/health"]) {
+    const response = await request(path, { method: "GET" });
+    expectStatus(response, 200, path);
+    expectHeader(response, "content-type", /application\/json/iu, path);
+    const payload = await response.json();
+    if (!payload || payload.ok !== true) {
+      fail(`${path}: expected ok=true`);
+    }
+  }
 
   console.log(`Production URL checks passed for ${baseUrl.toString().replace(/\/$/u, "")}`);
 } catch (error) {

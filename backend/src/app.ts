@@ -4,7 +4,6 @@ import { dirname, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { startProductionMaintenance } from "./maintenance";
 import { registerMigrationRoutes } from "./migration/registerMigrationRoutes";
 import { buildProductionReadinessReport, publicProductionReadinessReport } from "./productionReadiness";
 import { runtimeConfig } from "./runtimeConfig";
@@ -86,8 +85,6 @@ export function createApp() {
     logger: true,
     trustProxy: config.trustProxy
   });
-
-  startProductionMaintenance(app.log);
 
   app.addHook("onRequest", async (_request, reply) => {
     reply.header("x-content-type-options", "nosniff");
