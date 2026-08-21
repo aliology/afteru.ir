@@ -47,6 +47,7 @@ Deployment templates are included under `deploy/`:
 | `deploy/ROLLBACK.md` | Emergency rollback runbook |
 | `deploy/afteru.env.example` | Optional production overrides, mainly for external storage or MariaDB |
 | `deploy/afteru.service` | systemd service template for the Node server |
+| `deploy/install-afteru-service.sh` | Detects the deployed project/Node paths, verifies readiness as the storage owner, and installs/starts the systemd service |
 | `deploy/nginx-afteru.conf` | Nginx HTTPS reverse-proxy template |
 | `deploy/apache-afteru.conf` | Apache HTTPS reverse-proxy template |
 
@@ -132,6 +133,17 @@ npm run frontend:php
 12. Point the reverse proxy to the Node server.
 13. Run `AFTERU_PRODUCTION_URL=https://afteru.ir npm run check:production-url`.
 14. Complete `deploy/PRODUCTION_ACCEPTANCE.md` before disabling PHP.
+
+Uploading the built files does not start a Node process. On a Linux server using
+systemd, the following installs and starts the persistent service after the build:
+
+```bash
+sudo bash deploy/install-afteru-service.sh
+```
+
+The installer defaults to the Unix owner/group of the existing `storage/`
+directory. If PHP-FPM runs under a different identity, pass it explicitly, for
+example `sudo bash deploy/install-afteru-service.sh www-data www-data`.
 
 ## Legacy PHP
 

@@ -344,7 +344,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif (!in_array($requestedFrontendMode, ['react', 'php'], true)) {
             $frontendModeError = 'نسخه انتخاب‌شده معتبر نیست.';
         } elseif ($requestedFrontendMode === 'react' && !app_node_production_is_ready()) {
-            $frontendModeError = 'بک‌اند Node هنوز آماده نیست. سرویس Node را اجرا کنید و دوباره تلاش کنید.';
+            $frontendModeError = app_node_production_readiness_error_message();
         } elseif (!app_set_production_frontend_mode($requestedFrontendMode)) {
             $frontendModeError = 'ذخیره نسخه انتخاب‌شده انجام نشد. دسترسی نوشتن پوشه storage را بررسی کنید.';
         } else {

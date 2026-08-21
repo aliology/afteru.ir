@@ -36,6 +36,19 @@ npm run smoke:fixture
 
 ## Start Node
 
+Uploading or extracting the code does not start the Node backend. The checked-in
+service template can be installed manually as described below, or the installer
+can detect the current project path, Node binary, and storage owner and do it:
+
+```bash
+sudo bash deploy/install-afteru-service.sh
+```
+
+If the PHP-FPM identity differs from the owner of `storage/`, pass it explicitly,
+for example `sudo bash deploy/install-afteru-service.sh www-data www-data`.
+
+For a manual installation of the service template, run:
+
 ```bash
 sudo systemctl daemon-reload
 sudo systemctl enable afteru

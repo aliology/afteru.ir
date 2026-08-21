@@ -875,9 +875,16 @@ function app_set_production_frontend_mode($mode) {
     return is_file(app_production_frontend_mode_marker_path());
 }
 
-function app_node_production_is_ready() {
+function app_node_production_readiness_status() {
+    static $cached = null;
+    if (is_array($cached)) {
+        return $cached;
+    }
+
     $url = 'http://127.0.0.1:3000/ready';
     $payload = false;
+    $statusCode = 0;
+    $transportError = '';
 
     if (function_exists('curl_init')) {
         $curl = curl_init($url);
@@ -889,10 +896,10 @@ function app_node_production_is_ready() {
             ]);
             $payload = curl_exec($curl);
             $statusCode = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
-            curl_close($curl);
-            if ($statusCode !== 200) {
-                $payload = false;
+            if ($payload === false) {
+                $transportError = trim((string) curl_error($curl));
             }
+            curl_close($curl);
         }
     } elseif ((bool) ini_get('allow_url_fopen')) {
         $context = stream_context_create([
@@ -902,10 +909,94 @@ function app_node_production_is_ready() {
             ],
         ]);
         $payload = @file_get_contents($url, false, $context);
+        $responseHeaders = isset($http_response_header) && is_array($http_response_header)
+            ? $http_response_header
+            : [];
+        foreach ($responseHeaders as $responseHeader) {
+            if (preg_match('/^HTTP\/\S+\s+(\d{3})\b/i', (string) $responseHeader, $matches)) {
+                $statusCode = (int) $matches[1];
+                break;
+            }
+        }
+        if ($payload === false) {
+            $transportError = 'Node readiness endpoint is unreachable.';
+        }
+    } else {
+        $transportError = 'PHP has neither cURL nor allow_url_fopen enabled.';
     }
 
     $decoded = is_string($payload) ? json_decode($payload, true) : null;
-    return is_array($decoded) && ($decoded['ok'] ?? false) === true;
+    $blockingFailures = [];
+    if (is_array($decoded) && isset($decoded['blockingFailures']) && is_array($decoded['blockingFailures'])) {
+        foreach ($decoded['blockingFailures'] as $failure) {
+            $failure = trim((string) $failure);
+            if ($failure !== '' && preg_match('/^[A-Za-z0-9_.:\/-]+$/', $failure)) {
+                $blockingFailures[] = $failure;
+            }
+        }
+    }
+
+    $cached = [
+        'ready' => $statusCode === 200 && is_array($decoded) && ($decoded['ok'] ?? false) === true,
+        'reachable' => $statusCode > 0 || is_array($decoded),
+        'status_code' => $statusCode,
+        'blocking_failures' => array_values(array_unique($blockingFailures)),
+        'transport_error' => $transportError,
+    ];
+    return $cached;
+}
+
+function app_node_production_is_ready() {
+    $status = app_node_production_readiness_status();
+    return ($status['ready'] ?? false) === true;
+}
+
+function app_node_production_readiness_error_message() {
+    $status = app_node_production_readiness_status();
+    if (($status['ready'] ?? false) === true) {
+        return '';
+    }
+
+    if (($status['reachable'] ?? false) !== true) {
+        return 'سرویس Node روی پورت 3000 اجرا نیست. پس از build، سرویس afteru را با systemd نصب و اجرا کنید؛ سپس دوباره تلاش کنید.';
+    }
+
+    $failureLabels = [
+        'nodeEnvironmentIsProduction' => 'حالت production برای Node',
+        'nodeAndPhpUseSameStorageRoot' => 'یکسان بودن پوشه storage در PHP و Node',
+        'startupReadinessGateEnabled' => 'فعال بودن کنترل آماده‌سازی هنگام شروع',
+        'storageRootReadable' => 'دسترسی خواندن پوشه storage',
+        'usersFileReadable' => 'فایل users.json',
+        'userStorageModeResolved' => 'تنظیم حالت ذخیره‌سازی کاربران',
+        'userStorageBackendReady' => 'آماده بودن منبع کاربران',
+        'singleFlatFileWriterConfigured' => 'اجرای تنها یک نمونه Node',
+        'groupsFileReadable' => 'فایل groups.json',
+        'serverEncryptionKeyAvailable' => 'کلید رمزنگاری سرور',
+        'storageIntegrityHasNoBlockingErrors' => 'سلامت فایل‌های فعلی گفتگو',
+        'bodyLimitAllowsVoiceAndMediaUploads' => 'حد مجاز آپلود رسانه',
+        'publicOriginConfigured' => 'آدرس عمومی سایت',
+        'proxyTrustConfiguredForHttpsCookies' => 'تنظیم پراکسی و کوکی امن',
+        'ffmpegAvailableForVoiceStreaming' => 'نصب و دسترسی FFmpeg',
+    ];
+    $labels = [];
+    foreach (($status['blocking_failures'] ?? []) as $failure) {
+        if (strpos($failure, 'static:') === 0) {
+            $labels[] = 'فایل‌های build شده React';
+        } elseif (strpos($failure, 'storage:') === 0 || strpos($failure, 'writable:') === 0) {
+            $labels[] = 'پوشه‌های لازم و قابل‌نوشتن storage';
+        } else {
+            $labels[] = $failureLabels[$failure] ?? $failure;
+        }
+    }
+    $labels = array_values(array_unique($labels));
+    if (!empty($labels)) {
+        return 'سرویس Node اجرا شده اما هنوز آماده نیست. موارد مسدودکننده: ' . implode('، ', $labels) . '.';
+    }
+
+    $statusCode = (int) ($status['status_code'] ?? 0);
+    return $statusCode > 0
+        ? 'سرویس Node پاسخ نامعتبر با کد HTTP ' . $statusCode . ' برگرداند. گزارش سرویس afteru را بررسی کنید.'
+        : 'سرویس Node هنوز آماده نیست. گزارش سرویس afteru را بررسی کنید.';
 }
 
 function app_legacy_chat_url($params = []) {
