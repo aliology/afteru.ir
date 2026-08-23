@@ -977,11 +977,13 @@ function app_node_production_autostart() {
     $disabledFunctions = array_filter(array_map('trim', explode(',', (string) ini_get('disable_functions'))));
     $canShellExec = function_exists('shell_exec') && !in_array('shell_exec', $disabledFunctions, true);
     $canExec = function_exists('exec') && !in_array('exec', $disabledFunctions, true);
-    if (!$canShellExec && !$canExec) {
+    $canProcOpen = function_exists('proc_open') && !in_array('proc_open', $disabledFunctions, true);
+    $canPopen = function_exists('popen') && !in_array('popen', $disabledFunctions, true);
+    if (!$canShellExec && !$canExec && !$canProcOpen && !$canPopen) {
         return [
             'started' => false,
             'ready' => false,
-            'error' => 'امکان اجرای پردازش Node توسط PHP روی این سرور غیرفعال شده است (shell_exec/exec).',
+            'error' => 'میزبان اجرای هر نوع پردازش پس‌زمینه را در PHP غیرفعال کرده است.',
         ];
     }
 
@@ -1010,11 +1012,32 @@ function app_node_production_autostart() {
     $output = '';
     if ($canShellExec) {
         $output = (string) @shell_exec($command);
-    } else {
+    } elseif ($canExec) {
         $outputLines = [];
         $exitCode = 1;
         @exec($command, $outputLines, $exitCode);
         $output = implode("\n", $outputLines);
+    } elseif ($canProcOpen) {
+        $descriptorSpec = [
+            0 => ['file', '/dev/null', 'r'],
+            1 => ['pipe', 'w'],
+            2 => ['file', $logPath, 'a'],
+        ];
+        $pipes = [];
+        $process = @proc_open([$bashPath, '-c', $command], $descriptorSpec, $pipes, __DIR__);
+        if (is_resource($process)) {
+            if (isset($pipes[1]) && is_resource($pipes[1])) {
+                $output = (string) stream_get_contents($pipes[1]);
+                fclose($pipes[1]);
+            }
+            @proc_close($process);
+        }
+    } elseif ($canPopen) {
+        $pipe = @popen($command, 'r');
+        if (is_resource($pipe)) {
+            $output = (string) stream_get_contents($pipe);
+            @pclose($pipe);
+        }
     }
     $pid = trim((string) $output);
     if ($pid === '' || !ctype_digit($pid)) {

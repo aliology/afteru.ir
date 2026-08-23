@@ -22,6 +22,7 @@ assert(bootstrapSource.includes("APP_STORAGE_DIR . '/.afteru-react-enabled'"), "
 assert(apacheRoutingSource.includes("storage/.afteru-react-enabled -f"), "Apache production frontend switch is missing");
 assert(apacheRoutingSource.includes("http://127.0.0.1:3000%{REQUEST_URI}"), "Apache React-mode Node proxy is missing");
 assert(bootstrapSource.includes("function app_node_production_autostart()"), "PHP Node autostart helper is missing");
+assert(bootstrapSource.includes("function_exists('proc_open')"), "PHP Node autostart lost its shell_exec-disabled fallback");
 assert(settingsSource.includes("app_node_production_autostart()"), "Admin React switch no longer starts Node automatically");
 assert(nodeLauncherSource.includes("export PORT=3000"), "Automatic Node launcher and Apache proxy ports differ");
 assert(nodeLauncherSource.includes(".afteru-react-enabled"), "Automatic Node launcher does not activate React mode after readiness");
