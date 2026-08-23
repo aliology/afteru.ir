@@ -788,6 +788,22 @@ try {
     payload: { csrf_token: adminLoginPayload.csrfToken, user_storage_mode: "json" }
   });
   assert(storageMode.statusCode === 200 && storageMode.json().mode === "json", "settings storage-mode verification failed");
+  delete process.env.AFTERU_USER_STORAGE_MODE;
+  const hybridStorageMode = await app.inject({
+    method: "POST",
+    url: "/api/migration/settings/storage-mode",
+    headers: { cookie: adminCookieHeader },
+    payload: { csrf_token: adminLoginPayload.csrfToken, user_storage_mode: "hybrid" }
+  });
+  assert(hybridStorageMode.statusCode === 200 && hybridStorageMode.json().mode === "hybrid", "settings hybrid storage-mode selection failed");
+  const restoredJsonStorageMode = await app.inject({
+    method: "POST",
+    url: "/api/migration/settings/storage-mode",
+    headers: { cookie: adminCookieHeader },
+    payload: { csrf_token: adminLoginPayload.csrfToken, user_storage_mode: "json" }
+  });
+  assert(restoredJsonStorageMode.statusCode === 200 && restoredJsonStorageMode.json().mode === "json", "settings JSON storage-mode restoration failed");
+  process.env.AFTERU_USER_STORAGE_MODE = "json";
   const cleanupMessages = await app.inject({
     method: "POST",
     url: "/api/migration/settings/cleanup-old-messages",

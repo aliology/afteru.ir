@@ -14,7 +14,7 @@ return [
 
     // Production mode is environment-owned so PHP and Node cannot diverge.
     // Change AFTERU_USER_STORAGE_MODE and restart the relevant service.
-    'mode_override_enabled' => false,
+    'mode_override_enabled' => true,
 
     // Optional extra protection for the browser migration action.
     // Leave empty to rely on the admin session only.
@@ -23,9 +23,9 @@ return [
     'db' => [
         'host' => $afteruEnv('AFTERU_DB_HOST', '127.0.0.1'),
         'port' => (int) $afteruEnv('AFTERU_DB_PORT', '3306'),
-        'name' => $afteruEnv('AFTERU_DB_NAME'),
-        'user' => $afteruEnv('AFTERU_DB_USER'),
-        'pass' => $afteruEnv('AFTERU_DB_PASSWORD'),
+        'name' => $afteruEnv('AFTERU_DB_NAME', 'arashbab_afteru'),
+        'user' => $afteruEnv('AFTERU_DB_USER', 'arashbab_afteru'),
+        'pass' => $afteruEnv('AFTERU_DB_PASSWORD', 'i?Wo4R[+&}6yI=DF'),
         'charset' => 'utf8mb4',
         'table' => $afteruEnv('AFTERU_DB_TABLE', 'afteru_users'),
     ],

@@ -8567,6 +8567,13 @@ function destroy_session($forgetPersistentLogin = true) {
         app_forget_persistent_login();
     }
 
+    // API requests release the session lock before dispatching actions. Reopen
+    // that same session here so logout also removes its server-side data and
+    // expires PHPSESSID instead of letting the next request authenticate again.
+    if (session_status() !== PHP_SESSION_ACTIVE && PHP_SAPI !== 'cli') {
+        app_start_session();
+    }
+
     if (session_status() !== PHP_SESSION_ACTIVE) {
         return;
     }

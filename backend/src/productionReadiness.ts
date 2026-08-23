@@ -161,7 +161,7 @@ export async function buildProductionReadinessReport() {
     check("usersFileReadable", await pathIsFile(resolveStoragePath("users.json")), "error", resolveStoragePath("users.json")),
     check(
       "userStorageModeResolved",
-      userStorage.mode !== "unconfigured",
+      ["json", "db", "hybrid"].includes(userStorage.mode),
       "error",
       "The PHP-compatible user-storage mode must resolve to json, db, or hybrid."
     ),

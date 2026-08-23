@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import mysql from "mysql2/promise";
@@ -47,8 +48,26 @@ function normalizeMode(value: unknown): UserStorageMode | "" {
 }
 
 export function configuredUserStorageMode() {
-  // PHP config.user-storage.php uses json when no override is configured.
-  return normalizeMode(process.env.AFTERU_USER_STORAGE_MODE || "json");
+  const environmentMode = normalizeMode(process.env.AFTERU_USER_STORAGE_MODE);
+  if (environmentMode !== "") {
+    return environmentMode;
+  }
+
+  try {
+    const state = JSON.parse(readFileSync(resolveStoragePath("user-storage-mode.json"), "utf8")) as { mode?: unknown };
+    const stateMode = normalizeMode(state.mode);
+    if (stateMode !== "") {
+      return stateMode;
+    }
+  } catch {
+    // PHP also falls back to the code-configured JSON mode when no state exists.
+  }
+
+  return "json";
+}
+
+export function userStorageModeIsEnvironmentLocked() {
+  return normalizeMode(process.env.AFTERU_USER_STORAGE_MODE) !== "";
 }
 
 function databaseConfig() {
@@ -283,9 +302,6 @@ async function synchronizeDatabaseUsers(
 
 async function performCompatibleWrite(nextUsers: CompatibleStoredUser[]) {
   const mode = configuredUserStorageMode();
-  if (mode === "") {
-    throw new Error("USER_STORAGE_MODE_NOT_CONFIGURED");
-  }
 
   const previousUsers = await readJsonUsers();
   if (mode === "json") {
@@ -327,15 +343,6 @@ export async function writeUsersCompat<T extends object>(users: T[]) {
 export async function auditCompatibleUserStore() {
   const mode = configuredUserStorageMode();
   const jsonUsers = await readJsonUsers();
-  if (mode === "") {
-    return {
-      ok: false,
-      mode: "unconfigured",
-      detail: "AFTERU_USER_STORAGE_MODE must be json, db, or hybrid.",
-      jsonCount: validUserMap(jsonUsers).size,
-      databaseCount: 0
-    };
-  }
   if (mode === "json") {
     return {
       ok: true,

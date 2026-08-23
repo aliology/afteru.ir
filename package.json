@@ -21,6 +21,7 @@
     "smoke:fixture": "node scripts/production-smoke-fixture.mjs",
     "smoke:production": "node scripts/production-smoke.mjs",
     "verify:migration": "node scripts/migration-behavior.mjs",
+    "verify:php-logout": "node scripts/php-logout-behavior.mjs",
     "verify:storage-contract": "node scripts/php-storage-contract.mjs",
     "start": "npm run start --workspace backend"
   }

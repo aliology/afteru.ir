@@ -3646,7 +3646,7 @@ if ($action === 'react_logout') {
     destroy_session();
     echo json_encode([
         'ok' => true,
-        'redirect_url' => app_url('index'),
+        'redirect_url' => '/',
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
 }

@@ -112,6 +112,30 @@ export HOST=127.0.0.1
 export PORT=3000
 export AFTERU_WRITER_INSTANCES=1
 
+# Keep Node on the same code-managed MariaDB connection as PHP. Environment
+# values, when supplied by the host, retain precedence over these defaults.
+php_bin="$(command -v php || true)"
+if [[ -n "${php_bin}" && -f "${project_root}/config.user-storage.php" ]]; then
+  afteru_db_values=()
+  while IFS= read -r afteru_db_value; do
+    afteru_db_values+=("${afteru_db_value}")
+  done < <("${php_bin}" -r '
+    $config = require $argv[1];
+    $db = is_array($config["db"] ?? null) ? $config["db"] : [];
+    foreach (["host", "port", "name", "user", "pass", "table"] as $key) {
+        echo str_replace(["\r", "\n"], "", (string) ($db[$key] ?? "")), PHP_EOL;
+    }
+  ' "${project_root}/config.user-storage.php")
+  if [[ "${#afteru_db_values[@]}" -ge 6 ]]; then
+    export AFTERU_DB_HOST="${AFTERU_DB_HOST:-${afteru_db_values[0]}}"
+    export AFTERU_DB_PORT="${AFTERU_DB_PORT:-${afteru_db_values[1]}}"
+    export AFTERU_DB_NAME="${AFTERU_DB_NAME:-${afteru_db_values[2]}}"
+    export AFTERU_DB_USER="${AFTERU_DB_USER:-${afteru_db_values[3]}}"
+    export AFTERU_DB_PASSWORD="${AFTERU_DB_PASSWORD:-${afteru_db_values[4]}}"
+    export AFTERU_DB_TABLE="${AFTERU_DB_TABLE:-${afteru_db_values[5]}}"
+  fi
+fi
+
 "${node_bin}" "${project_root}/backend/dist/server.js" &
 node_pid=$!
 

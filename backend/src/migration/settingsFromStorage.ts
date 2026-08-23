@@ -30,7 +30,7 @@ import { resolveAuthenticatedUserEmail, resolvePhpSessionValues, rewritePhpSessi
 import { buildSiteNoticePayload } from "./siteNoticeFromStorage";
 import { withStorageMutationLock } from "./storageMutationLock";
 import { resolveStoragePath } from "./storagePaths";
-import { configuredUserStorageMode, writeUsersCompat } from "./userStore";
+import { configuredUserStorageMode, userStorageModeIsEnvironmentLocked, writeUsersCompat } from "./userStore";
 import { readProductionFrontendMode, writeProductionFrontendMode } from "./frontendModeFromStorage";
 import { buildProductionReadinessReport } from "../productionReadiness";
 
@@ -95,11 +95,6 @@ interface ManagedEmailEntry {
 
 interface SiteFlags {
   global_video_upload_enabled?: boolean;
-}
-
-interface UserStorageModeState {
-  mode?: string;
-  updated_at?: number;
 }
 
 interface ChatCleanupState {
@@ -315,14 +310,7 @@ async function writeJsonFile(path: string, payload: unknown) {
 }
 
 async function readUserStorageMode() {
-  const configuredMode = configuredUserStorageMode();
-  if (configuredMode !== "") {
-    return configuredMode;
-  }
-  const state = await readJsonFile<UserStorageModeState>(resolveStoragePath("user-storage-mode.json"), {});
-  return typeof state === "object" && state && "mode" in state
-    ? normalizeUserStorageMode(state.mode)
-    : "json";
+  return configuredUserStorageMode();
 }
 
 async function writeUserStorageMode(mode: string) {
@@ -974,7 +962,7 @@ async function updateSettingsStorageModeUnlocked(
   await requireSettingsAdmin(cookieHeader, body.csrf_token);
   const mode = normalizeUserStorageMode(body.user_storage_mode);
   const configuredMode = configuredUserStorageMode();
-  if (configuredMode !== "" && mode !== configuredMode) {
+  if (userStorageModeIsEnvironmentLocked() && mode !== configuredMode) {
     throw new Error("برای تغییر منبع کاربران، تنظیمات سرور و راه‌اندازی مجدد لازم است. حالت پنل باید با AFTERU_USER_STORAGE_MODE یکسان بماند.");
   }
   await writeUserStorageMode(mode);
