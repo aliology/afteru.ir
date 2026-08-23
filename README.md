@@ -81,7 +81,7 @@ Back up this directory before cutover. Do not expose it directly through the web
 
 ## Production frontend switch
 
-The administrator settings page contains a global radio control for `React / TypeScript` and `PHP old backup`. Both implementations update `storage/.afteru-react-enabled`. Apache/Nginx checks that marker on every request, so switching does not require moving data, changing an env file, or restarting either backend. Node remains running while PHP mode is selected so React can be re-enabled immediately.
+The administrator settings page contains a global radio control for `React / TypeScript` and `PHP old backup`. `storage/.afteru-react-enabled` selects the React interface. The separate `storage/.afteru-node-proxy-enabled` marker is created only after Node passes readiness and is the marker checked by Apache/Nginx. If the host prevents PHP from launching background processes, React still runs through the PHP-compatible migration bridge instead of rejecting the switch or sending users to an unavailable proxy.
 
 The same operation is available from the project root:
 

@@ -19,12 +19,15 @@ $entryScriptPath = (string) ($frontendEntry['script_path'] ?? '');
 $entryStylePaths = is_array($frontendEntry['style_paths'] ?? null) ? $frontendEntry['style_paths'] : [];
 $nonce = app_csp_nonce();
 $migrationBackendConfig = app_migration_page_backend_config();
+$isProductionReactFallback = app_production_frontend_mode() === 'react'
+    && !app_production_node_proxy_enabled()
+    && (string) ($_GET['legacy'] ?? '') !== '1';
 ?>
 <!DOCTYPE html>
 <html lang="fa" class="chat-page">
 <head>
     <meta charset="utf-8">
-    <title>گفت‌وگوی آزمایشی Afteru</title>
+    <title><?=htmlspecialchars($isProductionReactFallback ? 'گفت‌وگو - Afteru' : 'گفت‌وگوی آزمایشی Afteru')?></title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <?=app_render_pwa_head_tags()?>
     <link rel="stylesheet" href="assets/styles.css?v=<?=filemtime(__DIR__ . '/assets/styles.css')?>">
@@ -33,7 +36,7 @@ $migrationBackendConfig = app_migration_page_backend_config();
     <?php endforeach; ?>
 </head>
 <body class="chat-page">
-<?=app_render_page_loader('در حال بارگذاری گفت‌وگوی آزمایشی...')?>
+<?=app_render_page_loader($isProductionReactFallback ? 'در حال بارگذاری گفت‌وگو...' : 'در حال بارگذاری گفت‌وگوی آزمایشی...')?>
 <div id="root">
     <?php if ($entryScriptPath === ''): ?>
         <main style="min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box;">
@@ -52,11 +55,11 @@ window.CHAT_CRYPTO_AUTO_INIT = false;
 window.AfteruMigrationConfig = <?=json_encode([
     'backendKind' => $migrationBackendConfig['backendKind'],
     'backendApiUrl' => $migrationBackendConfig['backendApiUrl'],
-    'pageTitle' => 'گفت‌وگوی آزمایشی Afteru',
+    'pageTitle' => $isProductionReactFallback ? 'Afteru' : 'گفت‌وگوی آزمایشی Afteru',
     'pageKind' => 'chatPreview',
     'bootstrapApiUrl' => app_url('api'),
-    'reactChatPreviewUrl' => app_preview_chat_url(),
-    'reactRecentPreviewUrl' => app_preview_recent_url(),
+    'reactChatPreviewUrl' => $isProductionReactFallback ? app_react_chat_url() : app_preview_chat_url(),
+    'reactRecentPreviewUrl' => $isProductionReactFallback ? app_url('home') : app_preview_recent_url(),
     'legacyChatUrl' => app_legacy_chat_url($threadParams),
     'pollIntervalMs' => 8000,
     'cid' => $chatCid,

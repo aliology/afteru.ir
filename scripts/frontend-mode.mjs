@@ -13,10 +13,11 @@ const projectRoot = resolve(scriptsRoot, "..");
 const configuredStorageRoot = String(process.env.CHAT_STORAGE_DIR || "").trim();
 const storageRoot = configuredStorageRoot !== "" ? resolve(configuredStorageRoot) : resolve(projectRoot, "storage");
 const markerPath = resolve(storageRoot, ".afteru-react-enabled");
+const nodeProxyMarkerPath = resolve(storageRoot, ".afteru-node-proxy-enabled");
 
 if (mode === "php") {
-  await rm(markerPath, { force: true });
-  console.log(`PHP backup mode selected (${markerPath} removed).`);
+  await Promise.all([rm(markerPath, { force: true }), rm(nodeProxyMarkerPath, { force: true })]);
+  console.log(`PHP backup mode selected (${markerPath} and ${nodeProxyMarkerPath} removed).`);
   process.exit(0);
 }
 
@@ -34,7 +35,9 @@ try {
 }
 
 await mkdir(storageRoot, { recursive: true });
-const temporaryPath = `${markerPath}.${process.pid}.${Date.now()}.tmp`;
-await writeFile(temporaryPath, "react\n", { encoding: "utf8", mode: 0o600 });
-await rename(temporaryPath, markerPath);
-console.log(`React/TypeScript production mode selected (${markerPath} created).`);
+for (const [path, payload] of [[markerPath, "react\n"], [nodeProxyMarkerPath, "node\n"]]) {
+  const temporaryPath = `${path}.${process.pid}.${Date.now()}.tmp`;
+  await writeFile(temporaryPath, payload, { encoding: "utf8", mode: 0o600 });
+  await rename(temporaryPath, path);
+}
+console.log(`React/TypeScript production mode selected (${markerPath} and ${nodeProxyMarkerPath} created).`);

@@ -722,6 +722,7 @@ try {
   });
   assert(enabledReactFrontend.statusCode === 200 && enabledReactFrontend.json().mode === "react", "enabling React production mode failed");
   assert(await readFile(resolve(storageRoot, ".afteru-react-enabled"), "utf8") === "react\n", "React production marker was not persisted");
+  assert(await readFile(resolve(storageRoot, ".afteru-node-proxy-enabled"), "utf8") === "node\n", "Node proxy marker was not persisted");
   const reactModeSettings = await app.inject({
     method: "GET",
     url: "/api/migration/settings/bootstrap",
@@ -736,7 +737,9 @@ try {
   });
   assert(enabledPhpFrontend.statusCode === 200 && enabledPhpFrontend.json().mode === "php", "restoring PHP production mode failed");
   const frontendMarkerStillExists = await readFile(resolve(storageRoot, ".afteru-react-enabled")).then(() => true, () => false);
+  const nodeProxyMarkerStillExists = await readFile(resolve(storageRoot, ".afteru-node-proxy-enabled")).then(() => true, () => false);
   assert(!frontendMarkerStillExists, "PHP production mode did not remove the React marker");
+  assert(!nodeProxyMarkerStillExists, "PHP production mode did not remove the Node proxy marker");
   const adminDirectory = await app.inject({
     method: "GET",
     url: `/api/migration/settings/user-directory?q=${encodeURIComponent(existingEmail)}&page=1`,

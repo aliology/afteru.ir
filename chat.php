@@ -1,6 +1,13 @@
 <?php
 require_once __DIR__ . '/bootstrap.php';
 
+if (app_production_frontend_mode() === 'react'
+    && !app_production_node_proxy_enabled()
+    && (string) ($_GET['legacy'] ?? '') !== '1') {
+    require __DIR__ . '/react_chat_preview.php';
+    exit;
+}
+
 app_bootstrap_session();
 $myEmail = require_logged_in_user_or_redirect();
 $groupError = '';

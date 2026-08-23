@@ -11,13 +11,16 @@ $entryScriptPath = (string) ($frontendEntry['script_path'] ?? '');
 $entryStylePaths = is_array($frontendEntry['style_paths'] ?? null) ? $frontendEntry['style_paths'] : [];
 $nonce = app_csp_nonce();
 $migrationBackendConfig = app_migration_page_backend_config();
+$isProductionReactFallback = app_production_frontend_mode() === 'react'
+    && !app_production_node_proxy_enabled()
+    && (string) ($_GET['legacy'] ?? '') !== '1';
 ?>
 <!DOCTYPE html>
 <html lang="fa" class="home-page">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>نسخه آزمایشی Afteru</title>
+    <title><?=htmlspecialchars($isProductionReactFallback ? 'Afteru' : 'نسخه آزمایشی Afteru')?></title>
     <?=app_render_pwa_head_tags()?>
     <link rel="stylesheet" href="assets/styles.css?v=<?=filemtime(__DIR__ . '/assets/styles.css')?>">
     <?php foreach ($entryStylePaths as $stylePath): ?>
@@ -27,7 +30,7 @@ $migrationBackendConfig = app_migration_page_backend_config();
     <?php endforeach; ?>
 </head>
 <body class="home-page">
-<?=app_render_page_loader('در حال بارگذاری نسخه آزمایشی...')?>
+<?=app_render_page_loader($isProductionReactFallback ? 'در حال بارگذاری Afteru...' : 'در حال بارگذاری نسخه آزمایشی...')?>
 <div id="root">
     <?php if ($entryScriptPath === ''): ?>
         <main style="min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box;">
@@ -45,11 +48,11 @@ $migrationBackendConfig = app_migration_page_backend_config();
 window.AfteruMigrationConfig = <?=json_encode([
     'backendKind' => $migrationBackendConfig['backendKind'],
     'backendApiUrl' => $migrationBackendConfig['backendApiUrl'],
-    'pageTitle' => 'نسخه آزمایشی Afteru',
+    'pageTitle' => $isProductionReactFallback ? 'Afteru' : 'نسخه آزمایشی Afteru',
     'pageKind' => 'recentThreads',
     'bootstrapApiUrl' => app_url('api'),
-    'reactChatPreviewUrl' => app_preview_chat_url(),
-    'reactRecentPreviewUrl' => app_preview_recent_url(),
+    'reactChatPreviewUrl' => $isProductionReactFallback ? app_react_chat_url() : app_preview_chat_url(),
+    'reactRecentPreviewUrl' => $isProductionReactFallback ? app_url('home') : app_preview_recent_url(),
     'legacyHomeUrl' => app_legacy_home_url(),
     'pollIntervalMs' => 12000,
 ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)?>;

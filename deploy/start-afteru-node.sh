@@ -7,6 +7,7 @@ storage_root="${project_root}/storage"
 log_dir="${storage_root}/logs"
 process_lock="${storage_root}/.afteru-node-process.lock"
 react_marker="${storage_root}/.afteru-react-enabled"
+node_proxy_marker="${storage_root}/.afteru-node-proxy-enabled"
 build_stamp="${storage_root}/.afteru-node-build.stamp"
 fallback_lock_dir=""
 activated_by_launcher=0
@@ -16,7 +17,7 @@ mkdir -p -- "${log_dir}"
 
 cleanup() {
   if [[ "${activated_by_launcher}" -eq 1 ]]; then
-    rm -f -- "${react_marker}"
+    rm -f -- "${node_proxy_marker}"
   fi
   if [[ -n "${node_pid}" ]] && kill -0 "${node_pid}" 2>/dev/null; then
     kill "${node_pid}" 2>/dev/null || true
@@ -123,9 +124,13 @@ for attempt in $(seq 1 120); do
 
   if command -v curl >/dev/null 2>&1 && curl --fail --silent --max-time 2 http://127.0.0.1:3000/ready >/dev/null; then
     marker_tmp="${react_marker}.tmp.$$"
+    proxy_marker_tmp="${node_proxy_marker}.tmp.$$"
     printf '{"mode":"react","started_automatically":true,"updated_at":%s}\n' "$(date +%s)" >"${marker_tmp}"
+    printf '{"enabled":true,"started_automatically":true,"updated_at":%s}\n' "$(date +%s)" >"${proxy_marker_tmp}"
     chmod 0600 "${marker_tmp}"
+    chmod 0600 "${proxy_marker_tmp}"
     mv -f -- "${marker_tmp}" "${react_marker}"
+    mv -f -- "${proxy_marker_tmp}" "${node_proxy_marker}"
     activated_by_launcher=1
     echo "Afteru Node is ready; React production mode was activated."
     wait "${node_pid}"

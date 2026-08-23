@@ -344,21 +344,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif (!in_array($requestedFrontendMode, ['react', 'php'], true)) {
             $frontendModeError = 'نسخه انتخاب‌شده معتبر نیست.';
         } else {
-            if ($requestedFrontendMode === 'react' && !app_node_production_is_ready()) {
+            $nodeReadyForSwitch = $requestedFrontendMode === 'react' && app_node_production_is_ready();
+            if ($requestedFrontendMode === 'react' && !$nodeReadyForSwitch) {
                 $nodeAutostart = app_node_production_autostart();
-                if (($nodeAutostart['ready'] ?? false) !== true) {
-                    $frontendModeError = (string) ($nodeAutostart['error'] ?? app_node_production_readiness_error_message());
-                }
+                $nodeReadyForSwitch = ($nodeAutostart['ready'] ?? false) === true;
             }
 
             if ($frontendModeError === '') {
-                if (!app_set_production_frontend_mode($requestedFrontendMode)) {
+                if (!app_set_production_frontend_mode($requestedFrontendMode, $nodeReadyForSwitch)) {
                     $frontendModeError = 'ذخیره نسخه انتخاب‌شده انجام نشد. دسترسی نوشتن پوشه storage را بررسی کنید.';
                 } else {
-                    app_flash_set('settings_notice', $requestedFrontendMode === 'react'
-                        ? 'نسخه React / TypeScript برای همه کاربران فعال شد.'
-                        : 'نسخه PHP پشتیبان برای همه کاربران فعال شد.');
-                    app_redirect('settings');
+                    if ($requestedFrontendMode === 'react') {
+                        app_flash_set('settings_notice', $nodeReadyForSwitch
+                            ? 'نسخه React / TypeScript برای همه کاربران فعال شد.'
+                            : 'رابط React برای همه کاربران فعال شد و تا آماده‌شدن Node از پل سازگار فعلی استفاده می‌کند.');
+                    } else {
+                        app_flash_set('settings_notice', 'نسخه PHP پشتیبان برای همه کاربران فعال شد.');
+                    }
+                    app_redirect($requestedFrontendMode === 'react' ? 'home' : 'settings');
                 }
             }
         }
@@ -416,7 +419,7 @@ $globalVideoUploadsEnabled = app_global_video_upload_enabled();
 $currentUserStorageMode = app_user_storage_mode();
 $productionFrontendMode = app_production_frontend_mode();
 $chatCleanupStatus = $canAccessAdminPanel ? app_chat_retention_cleanup_status() : [];
-$legacyHomeUrl = app_url('home');
+$legacyHomeUrl = app_legacy_home_url();
 $reactPreviewHomeUrl = app_preview_recent_url();
 $canUseMigrationApiPreview = app_migration_backend_api_url() !== '';
 $reactApiPreviewHomeUrl = app_preview_recent_url(['backend' => 'api']);

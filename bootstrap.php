@@ -848,18 +848,27 @@ function app_production_frontend_mode_marker_path() {
     return APP_STORAGE_DIR . '/.afteru-react-enabled';
 }
 
+function app_production_node_proxy_marker_path() {
+    return APP_STORAGE_DIR . '/.afteru-node-proxy-enabled';
+}
+
+function app_production_node_proxy_enabled() {
+    return is_file(app_production_node_proxy_marker_path());
+}
+
 function app_production_frontend_mode() {
     return is_file(app_production_frontend_mode_marker_path()) ? 'react' : 'php';
 }
 
-function app_set_production_frontend_mode($mode) {
+function app_set_production_frontend_mode($mode, $enableNodeProxy = false) {
     $mode = strtolower(trim((string) $mode));
     if ($mode === 'php') {
-        $path = app_production_frontend_mode_marker_path();
-        if (is_file($path) && !@unlink($path)) {
-            return false;
+        foreach ([app_production_frontend_mode_marker_path(), app_production_node_proxy_marker_path()] as $path) {
+            if (is_file($path) && !@unlink($path)) {
+                return false;
+            }
+            clearstatcache(true, $path);
         }
-        clearstatcache(true, $path);
         return true;
     }
 
@@ -872,7 +881,25 @@ function app_set_production_frontend_mode($mode) {
         'updated_at' => time(),
     ]);
     clearstatcache(true, app_production_frontend_mode_marker_path());
-    return is_file(app_production_frontend_mode_marker_path());
+    if (!is_file(app_production_frontend_mode_marker_path())) {
+        return false;
+    }
+
+    $proxyPath = app_production_node_proxy_marker_path();
+    if ($enableNodeProxy) {
+        json_write_file($proxyPath, [
+            'enabled' => true,
+            'updated_at' => time(),
+        ]);
+        clearstatcache(true, $proxyPath);
+        return is_file($proxyPath);
+    }
+
+    if (is_file($proxyPath) && !@unlink($proxyPath)) {
+        return false;
+    }
+    clearstatcache(true, $proxyPath);
+    return true;
 }
 
 function app_node_production_readiness_status($forceRefresh = false) {

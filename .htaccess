@@ -22,11 +22,11 @@ RewriteCond %{HTTP:X-Forwarded-Proto} !https [NC]
 RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
 
 # Global admin-controlled production switch. The PHP and Node settings pages
-# create/remove this marker in the shared storage directory. When it exists,
+# create/remove the Node proxy marker in the shared storage directory. When it exists,
 # every application request is handled by the Node/React server; removing it
 # immediately restores the untouched PHP routes. Keep ACME renewal local.
 <IfModule proxy_http_module>
-    RewriteCond %{DOCUMENT_ROOT}/storage/.afteru-react-enabled -f
+    RewriteCond %{DOCUMENT_ROOT}/storage/.afteru-node-proxy-enabled -f
     RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/ [NC]
     RewriteRule ^ http://127.0.0.1:3000%{REQUEST_URI} [P,L,NE]
 </IfModule>
