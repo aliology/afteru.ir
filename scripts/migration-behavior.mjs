@@ -142,6 +142,7 @@ try {
   });
   const recentBootstrapPayload = recentBootstrap.json();
   assert(recentBootstrap.statusCode === 200 && recentBootstrapPayload.ok === true, "recent bootstrap failed");
+  assert(recentBootstrapPayload.pageTitle === "صفحه اصلی", "recent page title must match production");
   assert(recentBootstrapPayload.siteNotice?.primaryText?.startsWith("این پلتفرم از اولین روز"), "site notice primary text is missing");
   assert(recentBootstrapPayload.siteNotice?.items?.length === 3, "site notice must retain the three production items");
   assert(recentBootstrapPayload.siteNotice.items[0].includes("در ۳ مرحله رمزنگاری می‌شوند"), "site notice security text was shortened");

@@ -55,7 +55,7 @@ export function readMigrationPageConfig(): MigrationPageConfig | null {
     return {
       backendKind: "api",
       backendApiUrl: window.location.origin,
-      pageTitle: "Afteru",
+      pageTitle: isChatPreviewPath ? "Afteru" : "صفحه اصلی",
       pageKind: isChatPreviewPath ? "chatPreview" : "recentThreads",
       bootstrapApiUrl: "api",
       reactChatPreviewUrl: "/chat",
@@ -69,11 +69,13 @@ export function readMigrationPageConfig(): MigrationPageConfig | null {
     };
   }
 
+  const pageKind = runtimeConfig.pageKind === "chatPreview" ? "chatPreview" : "recentThreads";
+
   return {
     backendKind: runtimeConfig.backendKind === "api" ? "api" : "php",
     backendApiUrl: normalizeString(runtimeConfig.backendApiUrl),
-    pageTitle: normalizeString(runtimeConfig.pageTitle) || "Afteru",
-    pageKind: runtimeConfig.pageKind === "chatPreview" ? "chatPreview" : "recentThreads",
+    pageTitle: normalizeString(runtimeConfig.pageTitle) || (pageKind === "chatPreview" ? "Afteru" : "صفحه اصلی"),
+    pageKind,
     bootstrapApiUrl: normalizeString(runtimeConfig.bootstrapApiUrl) || "api",
     reactChatPreviewUrl: normalizeString(runtimeConfig.reactChatPreviewUrl) || "/chat",
     reactRecentPreviewUrl: normalizeString(runtimeConfig.reactRecentPreviewUrl) || "/home",

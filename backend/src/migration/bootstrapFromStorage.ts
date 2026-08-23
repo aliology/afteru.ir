@@ -332,7 +332,7 @@ export async function buildRecentBootstrapResponse(
     logoutApiUrl: migrationApiRoutes.recentHomeLogout,
     noticeAdminChatUrl: `chat?cid=${encodeURIComponent(buildCid(myEmail, "admin@afteru.ir"))}`,
     ok: true,
-    pageTitle: "Afteru",
+    pageTitle: "صفحه اصلی",
     pollIntervalMs: 12000,
     recentThreadsApiUrl: migrationApiRoutes.recentThreads,
     settingsUrl: "/settings",

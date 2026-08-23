@@ -20,7 +20,7 @@ $isProductionReactFallback = app_production_frontend_mode() === 'react'
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title><?=htmlspecialchars($isProductionReactFallback ? 'Afteru' : 'نسخه آزمایشی Afteru')?></title>
+    <title><?=htmlspecialchars($isProductionReactFallback ? 'صفحه اصلی' : 'نسخه آزمایشی Afteru')?></title>
     <?=app_render_pwa_head_tags()?>
     <link rel="stylesheet" href="assets/styles.css?v=<?=filemtime(__DIR__ . '/assets/styles.css')?>">
     <?php foreach ($entryStylePaths as $stylePath): ?>
@@ -48,7 +48,7 @@ $isProductionReactFallback = app_production_frontend_mode() === 'react'
 window.AfteruMigrationConfig = <?=json_encode([
     'backendKind' => $migrationBackendConfig['backendKind'],
     'backendApiUrl' => $migrationBackendConfig['backendApiUrl'],
-    'pageTitle' => $isProductionReactFallback ? 'Afteru' : 'نسخه آزمایشی Afteru',
+    'pageTitle' => $isProductionReactFallback ? 'صفحه اصلی' : 'نسخه آزمایشی Afteru',
     'pageKind' => 'recentThreads',
     'bootstrapApiUrl' => app_url('api'),
     'reactChatPreviewUrl' => $isProductionReactFallback ? app_react_chat_url() : app_preview_chat_url(),

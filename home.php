@@ -116,7 +116,7 @@ app_close_session_readonly();
 <html lang="fa" class="home-page<?= $isEmbeddedApp ? ' app-embedded' : '' ?>">
 <head>
     <meta charset="utf-8">
-    <title>صفحه اصلی چت</title>
+    <title>صفحه اصلی</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <?=app_render_pwa_head_tags()?>
     <link rel="stylesheet" href="assets/styles.css?v=<?=filemtime(__DIR__.'/assets/styles.css')?>">

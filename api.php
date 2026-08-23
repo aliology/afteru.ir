@@ -3490,7 +3490,7 @@ if ($action === 'react_recent_preview_bootstrap') {
 
     echo json_encode([
         'ok' => true,
-        'page_title' => 'Afteru',
+        'page_title' => 'صفحه اصلی',
         'recent_threads_api_url' => app_url('api'),
         'current_user_email' => $myEmail,
         'csrf_token' => csrf_token(),

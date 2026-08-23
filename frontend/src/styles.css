@@ -3429,3 +3429,27 @@ body {
     flex-wrap: wrap;
   }
 }
+
+@media (max-width: 980px) {
+  .app-guide-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .app-guide-hero {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 14px;
+  }
+
+  .app-guide-hero-copy {
+    order: 1;
+  }
+
+  .app-guide-hero-tags {
+    order: 2;
+    width: 100%;
+    max-width: none;
+    justify-content: flex-start;
+  }
+}
