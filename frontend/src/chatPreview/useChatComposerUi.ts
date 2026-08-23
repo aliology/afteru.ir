@@ -13,7 +13,6 @@ interface UseChatComposerUiParams {
   closeActionSheet: () => void;
   composerText: string;
   config: MigrationRuntimeConfig;
-  errorMessage: string;
   isLoading: boolean;
   setComposerError: Dispatch<SetStateAction<string>>;
   setComposerText: Dispatch<SetStateAction<string>>;
@@ -23,7 +22,6 @@ export function useChatComposerUi({
   closeActionSheet,
   composerText,
   config,
-  errorMessage,
   isLoading,
   setComposerError,
   setComposerText
@@ -86,7 +84,7 @@ export function useChatComposerUi({
   }
 
   function toggleStickerPicker() {
-    if (isLoading || !!errorMessage) {
+    if (isLoading) {
       return;
     }
 
@@ -110,7 +108,7 @@ export function useChatComposerUi({
   }
 
   function handleAttachmentButtonClick() {
-    if (isLoading || !!errorMessage) {
+    if (isLoading) {
       return;
     }
 

@@ -41,7 +41,6 @@ interface UseChatComposerSubmitParams {
   composerText: string;
   config: MigrationRuntimeConfig;
   editingMessageId: string;
-  errorMessage: string;
   focusComposer: () => void;
   isLoading: boolean;
   lastCursorTimeRef: MutableRefObject<number>;
@@ -62,7 +61,6 @@ export function useChatComposerSubmit({
   composerText,
   config,
   editingMessageId,
-  errorMessage,
   focusComposer,
   isLoading,
   lastCursorTimeRef,
@@ -97,8 +95,7 @@ export function useChatComposerSubmit({
     if (
       ((editingMessageId === "" && !messageText && !selectedAttachment) || (editingMessageId !== "" && !messageText)) ||
       isSending ||
-      isLoading ||
-      !!errorMessage
+      isLoading
     ) {
       return;
     }

@@ -17,7 +17,6 @@ interface UseChatComposerParams {
   closeActionSheet: () => void;
   config: MigrationRuntimeConfig;
   editingMessageId: string;
-  errorMessage: string;
   isLoading: boolean;
   lastCursorTimeRef: MutableRefObject<number>;
   replyingToMessage: ReplyTargetMessage | null;
@@ -31,7 +30,6 @@ export function useChatComposer({
   closeActionSheet,
   config,
   editingMessageId,
-  errorMessage,
   isLoading,
   lastCursorTimeRef,
   replyingToMessage,
@@ -62,7 +60,6 @@ export function useChatComposer({
     closeActionSheet,
     composerText,
     config,
-    errorMessage,
     isLoading,
     setComposerError,
     setComposerText
@@ -85,7 +82,6 @@ export function useChatComposer({
     composerText,
     config,
     editingMessageId,
-    errorMessage,
     focusComposer,
     isLoading,
     lastCursorTimeRef,
@@ -110,7 +106,6 @@ export function useChatComposer({
     composerText,
     config,
     editingMessageId,
-    errorMessage,
     focusComposer,
     isLoading,
     isSending,
@@ -138,8 +133,7 @@ export function useChatComposer({
     !selectedAttachment &&
     composerText.trim() === "" &&
     !isComposerBusy &&
-    !isLoading &&
-    !errorMessage;
+    !isLoading;
 
   function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key !== "Enter" || event.shiftKey) {
@@ -150,8 +144,7 @@ export function useChatComposer({
     if (
       ((editingMessageId === "" && !composerText.trim() && !selectedAttachment) || (editingMessageId !== "" && !composerText.trim())) ||
       isComposerBusy ||
-      isLoading ||
-      !!errorMessage
+      isLoading
     ) {
       return;
     }

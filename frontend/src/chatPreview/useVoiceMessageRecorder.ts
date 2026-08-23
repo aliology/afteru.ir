@@ -27,7 +27,6 @@ interface UseVoiceMessageRecorderParams {
   composerText: string;
   config: MigrationRuntimeConfig;
   editingMessageId: string;
-  errorMessage: string;
   focusComposer: () => void;
   isLoading: boolean;
   isSending: boolean;
@@ -46,7 +45,6 @@ export function useVoiceMessageRecorder({
   composerText,
   config,
   editingMessageId,
-  errorMessage,
   focusComposer,
   isLoading,
   isSending,
@@ -119,7 +117,6 @@ export function useVoiceMessageRecorder({
       isRecordingVoice ||
       isSending ||
       isLoading ||
-      !!errorMessage ||
       editingMessageId !== "" ||
       !!selectedAttachment ||
       composerText.trim() !== ""

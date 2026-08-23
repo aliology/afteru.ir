@@ -26,7 +26,6 @@ interface ChatPreviewComposerProps {
   composer: ChatComposerController;
   config: MigrationRuntimeConfig;
   editingMessageId: string;
-  errorMessage: string;
   isLoading: boolean;
   onCancelEdit: () => void;
   onCancelReply: () => void;
@@ -37,7 +36,6 @@ export function ChatPreviewComposer({
   composer,
   config,
   editingMessageId,
-  errorMessage,
   isLoading,
   onCancelEdit,
   onCancelReply,
@@ -48,23 +46,26 @@ export function ChatPreviewComposer({
       className={`chat-form migrationChatForm${(editingMessageId !== "" || replyingToMessage !== null || composer.selectedAttachment !== null || composer.isRecordingVoice || composer.isAutoSendingVoice) ? " has-composer-overlay" : ""}`}
       onSubmit={composer.handleComposerSubmit}
     >
-      <div className="chat-voice-modal" hidden={!composer.isRecordingVoice && !composer.isAutoSendingVoice}>
-        <div className="chat-voice-modal-backdrop" />
-        <div className="chat-voice-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="migration-voice-modal-title">
-          <div className="chat-voice-modal-eyebrow">ضبط پیام صوتی</div>
-          <div className="chat-voice-modal-status" id="migration-voice-modal-title">
+      <div
+        className={`chat-voice-modal migrationVoiceModal${composer.isRecordingVoice || composer.isAutoSendingVoice ? " is-open" : ""}`}
+        hidden={!composer.isRecordingVoice && !composer.isAutoSendingVoice}
+      >
+        <div className="chat-voice-modal-backdrop migrationVoiceModalBackdrop" />
+        <div className="chat-voice-modal-dialog migrationVoiceModalDialog" role="dialog" aria-modal="true" aria-labelledby="migration-voice-modal-title">
+          <div className="chat-voice-modal-eyebrow migrationVoiceModalEyebrow">ضبط پیام صوتی</div>
+          <div className="chat-voice-modal-status migrationVoiceModalStatus" id="migration-voice-modal-title">
             {composer.isAutoSendingVoice ? "زمان ضبط به پایان رسید. پیام در حال ارسال است..." : "در حال ضبط پیام صوتی..."}
           </div>
-          <div className="chat-voice-modal-timer">{formatVoiceDuration(composer.recordingDurationMs)}</div>
-          <div className="chat-voice-modal-note">
+          <div className="chat-voice-modal-timer migrationVoiceModalTimer">{formatVoiceDuration(composer.recordingDurationMs)}</div>
+          <div className="chat-voice-modal-note migrationVoiceModalNote">
             {composer.isAutoSendingVoice
               ? "ضبط به سقف زمانی رسید و پیام صوتی به‌صورت خودکار در حال ارسال است."
               : "بعد از پایان ضبط، روی «ارسال» بزنید. اگر منصرف شدید، «لغو» را انتخاب کنید."}
           </div>
-          <div className="chat-voice-modal-actions" hidden={composer.isAutoSendingVoice}>
+          <div className="chat-voice-modal-actions migrationVoiceModalActions" hidden={composer.isAutoSendingVoice}>
             <button
               type="button"
-              className="chat-voice-modal-button is-cancel"
+              className="chat-voice-modal-button migrationVoiceModalButton is-cancel"
               onClick={() => {
                 void composer.finishVoiceRecording({ discard: true });
               }}
@@ -73,7 +74,7 @@ export function ChatPreviewComposer({
             </button>
             <button
               type="button"
-              className="chat-voice-modal-button is-send"
+              className="chat-voice-modal-button migrationVoiceModalButton is-send"
               onClick={() => {
                 void composer.finishVoiceRecording();
               }}
@@ -84,34 +85,34 @@ export function ChatPreviewComposer({
         </div>
       </div>
       <div
-        className={`chat-sticker-backdrop${composer.isStickerPickerOpen ? " is-open" : ""}`}
+        className={`chat-sticker-backdrop migrationStickerBackdrop${composer.isStickerPickerOpen ? " is-open" : ""}`}
         hidden={!composer.isStickerPickerOpen}
         onClick={composer.closeStickerPicker}
       />
-      <div className={`chat-sticker-picker${composer.isStickerPickerOpen ? " is-open" : ""}`} hidden={!composer.isStickerPickerOpen}>
-        <div className="chat-sticker-picker-handle" />
-        <div className="chat-sticker-picker-header">
-          <span className="chat-sticker-picker-title">ایموجی‌ها</span>
-          <button type="button" className="chat-sticker-picker-close" onClick={composer.closeStickerPicker} aria-label="بستن ایموجی‌ها">
+      <div className={`chat-sticker-picker migrationStickerPicker${composer.isStickerPickerOpen ? " is-open" : ""}`} hidden={!composer.isStickerPickerOpen}>
+        <div className="chat-sticker-picker-handle migrationStickerPickerHandle" />
+        <div className="chat-sticker-picker-header migrationStickerPickerHeader">
+          <span className="chat-sticker-picker-title migrationStickerPickerTitle">ایموجی‌ها</span>
+          <button type="button" className="chat-sticker-picker-close migrationStickerPickerClose" onClick={composer.closeStickerPicker} aria-label="بستن ایموجی‌ها">
             ×
           </button>
         </div>
-        <div className="chat-sticker-grid">
+        <div className="chat-sticker-grid migrationStickerGrid">
           {stickerPack.map((sticker) => (
             <button
               key={`${sticker.emoji}-${sticker.label}`}
               type="button"
-              className="chat-sticker-item"
+              className="chat-sticker-item migrationStickerItem"
               aria-label={sticker.label}
               title={sticker.label}
               onClick={() => composer.insertStickerAtCursor(sticker.emoji)}
             >
-              <span className="chat-sticker-item-glyph" aria-hidden="true">{sticker.emoji}</span>
+              <span className="chat-sticker-item-glyph migrationStickerGlyph" aria-hidden="true">{sticker.emoji}</span>
             </button>
           ))}
         </div>
       </div>
-      <div className="chat-edit-bar" hidden={editingMessageId === ""}>
+      <div className="chat-edit-bar migrationComposerOverlay" hidden={editingMessageId === ""}>
         <span className="chat-edit-label">ویرایش پیام</span>
         <button
           type="button"
@@ -122,14 +123,14 @@ export function ChatPreviewComposer({
           لغو
         </button>
       </div>
-      <div className="chat-reply-bar" hidden={!replyingToMessage}>
+      <div className="chat-reply-bar migrationComposerOverlay" hidden={!replyingToMessage}>
         <div className="chat-reply-meta">
           <span className="chat-reply-label">در حال پاسخ به {replyAuthorLabel(config, replyingToMessage)}</span>
           <span className="chat-reply-text">{buildReplyPreviewText(replyingToMessage)}</span>
         </div>
         <button type="button" className="chat-reply-cancel" onClick={onCancelReply} disabled={composer.isComposerBusy}>لغو</button>
       </div>
-      <div className="chat-attachment-preview" hidden={!composer.selectedAttachment}>
+      <div className="chat-attachment-preview migrationComposerOverlay" hidden={!composer.selectedAttachment}>
         {composer.selectedAttachment && looksLikeImageFile(composer.selectedAttachment) ? (
           <img
             className="chat-attachment-thumb"
@@ -161,7 +162,7 @@ export function ChatPreviewComposer({
           ×
         </button>
       </div>
-      <div id="chat-bar">
+      <div id="chat-bar" className="migrationChatComposer">
         <input
           ref={composer.attachmentInputRef}
           type="file"
@@ -172,11 +173,11 @@ export function ChatPreviewComposer({
         <button
           type="button"
           id="chat-sticker-button"
-          className={`chat-attach-button chat-sticker-button${composer.isStickerPickerOpen ? " is-active" : ""}`}
+          className={`chat-attach-button chat-sticker-button migrationComposerButton${composer.isStickerPickerOpen ? " is-active" : ""}`}
           aria-label="باز کردن انتخاب‌گر ایموجی"
           title="باز کردن انتخاب‌گر ایموجی"
           onClick={composer.toggleStickerPicker}
-          disabled={composer.isComposerBusy || isLoading || !!errorMessage}
+          disabled={composer.isComposerBusy || isLoading}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20Zm-3.25-12a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5Zm6.5 0a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5ZM8.8 14.8a1 1 0 1 0-1.6 1.2A6.16 6.16 0 0 0 12 18.3c1.92 0 3.71-.87 4.8-2.3a1 1 0 1 0-1.6-1.2A4.14 4.14 0 0 1 12 16.3a4.14 4.14 0 0 1-3.2-1.5Z" />
@@ -184,6 +185,7 @@ export function ChatPreviewComposer({
         </button>
         <textarea
           id="msg"
+          className="migrationComposerInput"
           ref={composer.composerRef}
           placeholder={
             composer.isOptimizingImage
@@ -202,16 +204,16 @@ export function ChatPreviewComposer({
           value={composer.composerText}
           onChange={(event) => composer.setComposerText(event.target.value)}
           onKeyDown={composer.handleComposerKeyDown}
-          disabled={composer.isComposerBusy || isLoading || !!errorMessage}
+          disabled={composer.isComposerBusy || isLoading}
         />
         <button
           type="button"
           id="attach-image-button"
-          className="chat-attach-button"
+          className="chat-attach-button migrationComposerButton"
           aria-label="افزودن فایل"
           title={config.uploadLimits.enableVideoUploads ? "افزودن تصویر، ویدیو، فایل صوتی یا PDF" : "افزودن تصویر، فایل صوتی یا PDF"}
           onClick={composer.handleAttachmentButtonClick}
-          disabled={editingMessageId !== "" || composer.isComposerBusy || isLoading || !!errorMessage}
+          disabled={editingMessageId !== "" || composer.isComposerBusy || isLoading}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M16.5 6.5v8.75a4.25 4.25 0 1 1-8.5 0v-9.5a2.75 2.75 0 1 1 5.5 0v8.5a1.25 1.25 0 1 1-2.5 0V7.5h1.5v6.75a.25.25 0 1 0 .5 0v-8.5a1.25 1.25 0 1 0-2.5 0v9.5a2.75 2.75 0 1 0 5.5 0V6.5h1.5z" />
@@ -220,7 +222,7 @@ export function ChatPreviewComposer({
         <button
           type="button"
           id="send-btn"
-          className={composer.shouldShowVoiceRecorderTrigger ? "is-mic-mode" : ""}
+          className={`migrationComposerSendButton${composer.shouldShowVoiceRecorderTrigger ? " is-mic-mode" : ""}`}
           aria-label={
             composer.shouldShowVoiceRecorderTrigger
               ? "ضبط پیام صوتی"
@@ -242,7 +244,7 @@ export function ChatPreviewComposer({
               (editingMessageId === "" && !composer.composerText.trim() && !composer.selectedAttachment) ||
               (editingMessageId !== "" && !composer.composerText.trim())
             )
-          ) || composer.isComposerBusy || isLoading || !!errorMessage}
+          ) || composer.isComposerBusy || isLoading}
         >
           <span className="chat-send-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24">

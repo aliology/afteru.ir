@@ -2261,6 +2261,13 @@ body {
   pointer-events: auto;
 }
 
+.migrationVoiceModal[hidden],
+.migrationStickerBackdrop[hidden],
+.migrationStickerPicker[hidden],
+.migrationComposerOverlay[hidden] {
+  display: none;
+}
+
 .migrationVoiceModalBackdrop {
   position: absolute;
   inset: 0;
@@ -2535,7 +2542,47 @@ body {
 }
 
 .migrationComposerSendButton {
+  position: relative;
+  overflow: hidden;
   background: linear-gradient(135deg, rgba(37, 99, 235, 0.72), rgba(14, 116, 144, 0.78));
+}
+
+.migrationComposerButton svg,
+.migrationComposerSendButton svg {
+  width: 1.4rem;
+  height: 1.4rem;
+  fill: currentColor;
+}
+
+.migrationComposerSendButton .chat-send-icon,
+.migrationComposerSendButton .chat-mic-icon {
+  position: absolute;
+  inset: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.migrationComposerSendButton .chat-send-icon {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.migrationComposerSendButton .chat-mic-icon {
+  opacity: 0;
+  transform: scale(0.72);
+}
+
+.migrationComposerSendButton.is-mic-mode .chat-send-icon {
+  opacity: 0;
+  transform: scale(0.72);
+}
+
+.migrationComposerSendButton.is-mic-mode .chat-mic-icon {
+  opacity: 1;
+  transform: scale(1);
 }
 
 .migrationComposerInput {
@@ -2550,6 +2597,7 @@ body {
   background: rgba(255, 255, 255, 0.08);
   color: #f8fafc;
   font: inherit;
+  direction: rtl;
   line-height: 1.5;
   opacity: 0.95;
 }

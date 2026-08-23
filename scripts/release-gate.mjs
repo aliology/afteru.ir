@@ -52,6 +52,10 @@ const steps = [
     name: "migration behavior"
   },
   {
+    command: ["npm", "run", "verify:react-composer"],
+    name: "React composer interaction contract"
+  },
+  {
     command: ["npm", "run", "verify:storage-contract"],
     name: "PHP/Node shared storage contract"
   },

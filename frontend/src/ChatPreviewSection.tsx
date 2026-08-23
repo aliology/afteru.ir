@@ -162,7 +162,6 @@ export function ChatPreviewSection({ config }: { config: MigrationRuntimeConfig 
         composer={composer}
         config={config}
         editingMessageId={thread.editingMessageId}
-        errorMessage={thread.errorMessage}
         isLoading={thread.isLoading}
         onCancelEdit={() => {
           thread.clearEditingState();

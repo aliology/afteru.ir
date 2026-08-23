@@ -43,7 +43,6 @@ export function useChatPreviewScreen(config: MigrationRuntimeConfig): ChatPrevie
     closeActionSheet: thread.closeActionSheet,
     config,
     editingMessageId: thread.editingMessageId,
-    errorMessage: thread.errorMessage,
     isLoading: thread.isLoading,
     lastCursorTimeRef: thread.lastCursorTimeRef,
     replyingToMessage: thread.replyingToMessage,
