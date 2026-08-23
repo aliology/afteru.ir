@@ -343,15 +343,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $frontendModeError = 'تغییر نسخه اصلی سایت فقط برای ادمین فعال است.';
         } elseif (!in_array($requestedFrontendMode, ['react', 'php'], true)) {
             $frontendModeError = 'نسخه انتخاب‌شده معتبر نیست.';
-        } elseif ($requestedFrontendMode === 'react' && !app_node_production_is_ready()) {
-            $frontendModeError = app_node_production_readiness_error_message();
-        } elseif (!app_set_production_frontend_mode($requestedFrontendMode)) {
-            $frontendModeError = 'ذخیره نسخه انتخاب‌شده انجام نشد. دسترسی نوشتن پوشه storage را بررسی کنید.';
         } else {
-            app_flash_set('settings_notice', $requestedFrontendMode === 'react'
-                ? 'نسخه React / TypeScript برای همه کاربران فعال شد.'
-                : 'نسخه PHP پشتیبان برای همه کاربران فعال شد.');
-            app_redirect('settings');
+            if ($requestedFrontendMode === 'react' && !app_node_production_is_ready()) {
+                $nodeAutostart = app_node_production_autostart();
+                if (($nodeAutostart['ready'] ?? false) !== true) {
+                    $frontendModeError = (string) ($nodeAutostart['error'] ?? app_node_production_readiness_error_message());
+                }
+            }
+
+            if ($frontendModeError === '') {
+                if (!app_set_production_frontend_mode($requestedFrontendMode)) {
+                    $frontendModeError = 'ذخیره نسخه انتخاب‌شده انجام نشد. دسترسی نوشتن پوشه storage را بررسی کنید.';
+                } else {
+                    app_flash_set('settings_notice', $requestedFrontendMode === 'react'
+                        ? 'نسخه React / TypeScript برای همه کاربران فعال شد.'
+                        : 'نسخه PHP پشتیبان برای همه کاربران فعال شد.');
+                    app_redirect('settings');
+                }
+            }
         }
     }
 

@@ -875,9 +875,9 @@ function app_set_production_frontend_mode($mode) {
     return is_file(app_production_frontend_mode_marker_path());
 }
 
-function app_node_production_readiness_status() {
+function app_node_production_readiness_status($forceRefresh = false) {
     static $cached = null;
-    if (is_array($cached)) {
+    if (!$forceRefresh && is_array($cached)) {
         return $cached;
     }
 
@@ -951,6 +951,145 @@ function app_node_production_is_ready() {
     return ($status['ready'] ?? false) === true;
 }
 
+function app_node_production_autostart_log_path() {
+    return APP_STORAGE_DIR . '/logs/node-autostart.log';
+}
+
+function app_node_production_autostart() {
+    $status = app_node_production_readiness_status(true);
+    if (($status['ready'] ?? false) === true) {
+        return [
+            'started' => false,
+            'ready' => true,
+            'error' => '',
+        ];
+    }
+
+    $launcherPath = __DIR__ . '/deploy/start-afteru-node.sh';
+    if (!is_file($launcherPath)) {
+        return [
+            'started' => false,
+            'ready' => false,
+            'error' => 'فایل راه‌انداز Node در deploy/start-afteru-node.sh پیدا نشد.',
+        ];
+    }
+
+    $disabledFunctions = array_filter(array_map('trim', explode(',', (string) ini_get('disable_functions'))));
+    $canShellExec = function_exists('shell_exec') && !in_array('shell_exec', $disabledFunctions, true);
+    $canExec = function_exists('exec') && !in_array('exec', $disabledFunctions, true);
+    if (!$canShellExec && !$canExec) {
+        return [
+            'started' => false,
+            'ready' => false,
+            'error' => 'امکان اجرای پردازش Node توسط PHP روی این سرور غیرفعال شده است (shell_exec/exec).',
+        ];
+    }
+
+    $logPath = app_node_production_autostart_log_path();
+    $logDir = dirname($logPath);
+    if (!is_dir($logDir) && !@mkdir($logDir, 0700, true) && !is_dir($logDir)) {
+        return [
+            'started' => false,
+            'ready' => false,
+            'error' => 'پوشه لاگ Node قابل ایجاد نیست.',
+        ];
+    }
+
+    $bashPath = is_executable('/bin/bash') ? '/bin/bash' : '/usr/bin/bash';
+    if (!is_executable($bashPath)) {
+        return [
+            'started' => false,
+            'ready' => false,
+            'error' => 'برنامه Bash برای اجرای خودکار Node پیدا نشد.',
+        ];
+    }
+    $command = 'nohup ' . escapeshellarg($bashPath) . ' ' . escapeshellarg($launcherPath)
+        . ' >> ' . escapeshellarg($logPath)
+        . ' 2>&1 < /dev/null & echo $!';
+    @file_put_contents($logPath, '');
+    $output = '';
+    if ($canShellExec) {
+        $output = (string) @shell_exec($command);
+    } else {
+        $outputLines = [];
+        $exitCode = 1;
+        @exec($command, $outputLines, $exitCode);
+        $output = implode("\n", $outputLines);
+    }
+    $pid = trim((string) $output);
+    if ($pid === '' || !ctype_digit($pid)) {
+        return [
+            'started' => false,
+            'ready' => false,
+            'error' => 'شروع خودکار Node توسط PHP انجام نشد.',
+        ];
+    }
+
+    try {
+        json_write_file(APP_STORAGE_DIR . '/.afteru-node-launch.json', [
+            'pid' => (int) $pid,
+            'requested_at' => time(),
+        ]);
+    } catch (RuntimeException $error) {
+        // The launch record is diagnostic only; a healthy Node process must not
+        // be rejected just because this optional file could not be persisted.
+    }
+
+    if (function_exists('set_time_limit') && !in_array('set_time_limit', $disabledFunctions, true)) {
+        @set_time_limit(35);
+    }
+    for ($attempt = 0; $attempt < 60; $attempt++) {
+        usleep(500000);
+        $status = app_node_production_readiness_status(true);
+        if (($status['ready'] ?? false) === true) {
+            return [
+                'started' => true,
+                'ready' => true,
+                'error' => '',
+            ];
+        }
+        if ($attempt >= 3 && is_file($logPath)) {
+            $currentLog = (string) @file_get_contents($logPath);
+            if (stripos($currentLog, 'exited before becoming ready') !== false
+                || stripos($currentLog, 'Node.js was not found') !== false
+                || stripos($currentLog, 'Production readiness gate failed') !== false
+                || stripos($currentLog, 'EADDRINUSE') !== false) {
+                break;
+            }
+        }
+    }
+
+    $lastLog = '';
+    if (is_file($logPath) && is_readable($logPath)) {
+        $logSize = (int) @filesize($logPath);
+        $readLength = min(4096, max(0, $logSize));
+        if ($readLength > 0) {
+            $handle = @fopen($logPath, 'rb');
+            if (is_resource($handle)) {
+                @fseek($handle, -$readLength, SEEK_END);
+                $lastLog = trim((string) @fread($handle, $readLength));
+                fclose($handle);
+            }
+        }
+    }
+    $error = 'راه‌اندازی خودکار Node آغاز شد اما هنوز آماده نشده است. این صفحه را چند لحظه دیگر باز کنید.';
+    if (stripos($lastLog, 'Node.js was not found') !== false) {
+        $error = 'برنامه Node.js روی سرور پیدا نشد.';
+    } elseif (stripos($lastLog, 'cannot prepare missing dependencies') !== false) {
+        $error = 'فایل‌های build یا وابستگی‌ها ناقص‌اند و کاربر PHP اجازه تکمیل خودکار آن‌ها را ندارد.';
+    } elseif (stripos($lastLog, 'Production readiness gate failed') !== false) {
+        $error = 'Node اجرا شد اما کنترل سلامت داده‌های فعلی ناموفق بود. جزئیات در storage/logs/node-autostart.log ثبت شده است.';
+    } elseif (stripos($lastLog, 'EADDRINUSE') !== false) {
+        $error = 'پورت داخلی Node در حال استفاده است اما سرویس موجود پاسخ آماده نمی‌دهد.';
+    }
+
+    return [
+        'started' => true,
+        'ready' => false,
+        'error' => $error,
+    ];
+}
+
 function app_node_production_readiness_error_message() {
     $status = app_node_production_readiness_status();
     if (($status['ready'] ?? false) === true) {
@@ -958,7 +1097,7 @@ function app_node_production_readiness_error_message() {
     }
 
     if (($status['reachable'] ?? false) !== true) {
-        return 'سرویس Node روی پورت 3000 اجرا نیست. پس از build، سرویس afteru را با systemd نصب و اجرا کنید؛ سپس دوباره تلاش کنید.';
+        return 'پردازش Node در دسترس نیست. با انتخاب نسخه React، راه‌اندازی خودکار دوباره انجام می‌شود.';
     }
 
     $failureLabels = [

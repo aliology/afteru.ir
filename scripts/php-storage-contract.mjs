@@ -11,6 +11,8 @@ const repoRoot = resolve(scriptsRoot, "..");
 const expectedStorageRoot = resolve(repoRoot, "storage");
 const bootstrapSource = await readFile(resolve(repoRoot, "bootstrap.php"), "utf8");
 const apacheRoutingSource = await readFile(resolve(repoRoot, ".htaccess"), "utf8");
+const settingsSource = await readFile(resolve(repoRoot, "settings.php"), "utf8");
+const nodeLauncherSource = await readFile(resolve(repoRoot, "deploy/start-afteru-node.sh"), "utf8");
 
 assert(
   bootstrapSource.includes("getenv('CHAT_STORAGE_DIR') ?: (__DIR__ . '/storage')"),
@@ -19,6 +21,11 @@ assert(
 assert(bootstrapSource.includes("APP_STORAGE_DIR . '/.afteru-react-enabled'"), "PHP production frontend marker path changed");
 assert(apacheRoutingSource.includes("storage/.afteru-react-enabled -f"), "Apache production frontend switch is missing");
 assert(apacheRoutingSource.includes("http://127.0.0.1:3000%{REQUEST_URI}"), "Apache React-mode Node proxy is missing");
+assert(bootstrapSource.includes("function app_node_production_autostart()"), "PHP Node autostart helper is missing");
+assert(settingsSource.includes("app_node_production_autostart()"), "Admin React switch no longer starts Node automatically");
+assert(nodeLauncherSource.includes("export PORT=3000"), "Automatic Node launcher and Apache proxy ports differ");
+assert(nodeLauncherSource.includes(".afteru-react-enabled"), "Automatic Node launcher does not activate React mode after readiness");
+assert(nodeLauncherSource.includes(".afteru-node-process.lock"), "Automatic Node launcher is missing its single-writer lock");
 
 for (const variable of [
   "AFTERU_LEGACY_STORAGE_DIR",
