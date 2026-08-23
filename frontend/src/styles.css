@@ -3367,3 +3367,65 @@ body {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Home keeps the production PHP geometry while React owns the controls. */
+.home-page .migrationAppShell {
+  padding-top: 0;
+}
+
+.migrationAppShell .home-top-bar {
+  min-height: 5.5rem;
+  height: auto;
+  padding-top: 12px;
+  padding-bottom: 12px;
+  flex-flow: row nowrap;
+  align-items: center;
+  justify-content: space-between;
+  direction: ltr;
+}
+
+.migrationAppShell .home-top-bar-meta {
+  flex: 0 1 auto;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  margin-right: auto;
+  direction: rtl;
+}
+
+.migrationAppShell .home-top-bar-status {
+  font-size: 0.9rem;
+  opacity: 0.95;
+  text-align: left;
+}
+
+.migrationAppShell .home-top-bar-actions {
+  gap: 10px;
+  justify-content: flex-start;
+  direction: rtl;
+}
+
+.migrationAppShell .home-top-bar .top-bar-account {
+  flex: 0 0 auto;
+  margin-right: 0;
+  margin-left: auto;
+  justify-content: flex-end;
+  direction: rtl;
+}
+
+@media (max-width: 600px) {
+  .migrationAppShell .home-top-bar {
+    min-height: 0;
+  }
+
+  .migrationAppShell .home-top-bar-meta {
+    width: auto;
+  }
+
+  .migrationAppShell .home-top-bar-actions {
+    width: auto;
+    flex-wrap: wrap;
+  }
+}

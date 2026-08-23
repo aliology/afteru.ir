@@ -6,14 +6,18 @@ function formatNoticeDate(timestamp: number) {
     return "";
   }
 
-  return new Intl.DateTimeFormat("fa-IR", {
-    dateStyle: "medium"
+  return new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+    day: "2-digit",
+    month: "2-digit",
+    timeZone: "Asia/Tehran",
+    year: "numeric"
   }).format(new Date(timestamp * 1000));
 }
 
 export function SiteNotice({ notice }: { notice: MigrationSiteNotice | null | undefined }) {
   if (!notice || (
     notice.primaryText.trim() === ""
+    && notice.items.length === 0
     && notice.updatedAt <= 0
     && notice.latestAppUpdateAt <= 0
     && notice.adminChatUrl.trim() === ""
@@ -66,11 +70,7 @@ export function SiteNotice({ notice }: { notice: MigrationSiteNotice | null | un
             <span>گروه تلگرام</span>
           </a>
         </div>
-        {notice.primaryText.split("\n").map((paragraph) => (
-          <p className="site-notice-text" key={paragraph}>
-            {paragraph}
-          </p>
-        ))}
+        {notice.primaryText ? <p className="site-notice-text">{notice.primaryText}</p> : null}
         <p className="site-notice-text">
           نسخه اپلیکیشن را به‌روز نگه دارید تا از آخرین امکانات سایت استفاده کنید
           {latestAppUpdateDate ? (
@@ -84,11 +84,11 @@ export function SiteNotice({ notice }: { notice: MigrationSiteNotice | null | un
             <a href={notice.appDownloadUrl} className="site-notice-download-button" download>دانلود آخرین نسخه</a>
           </div>
         ) : null}
-        <ul className="site-notice-list">
-          <li>آپدیت مهم: برای حفظ امنیت و حریم خصوصی شما، پیام‌ها و فایل‌های ارسالی در چند مرحله رمزنگاری می‌شوند و محافظت هوشمند در برابر دسترسی غیرمجاز فعال است.</li>
-          <li>تصاویر، PDF، فایل‌های صوتی و پیام‌های صوتی پس از ۲۴ ساعت به‌صورت خودکار حذف می‌شوند.</li>
-          <li>تاریخچه چت‌های خصوصی و گروهی فقط تا ۷ روز نگهداری می‌شود و پیام‌های قدیمی‌تر روزانه پاک خواهند شد.</li>
-        </ul>
+        {notice.items.length > 0 ? (
+          <ul className="site-notice-list">
+            {notice.items.map((item) => <li key={item}>{item}</li>)}
+          </ul>
+        ) : null}
     </SmoothDetails>
   );
 }

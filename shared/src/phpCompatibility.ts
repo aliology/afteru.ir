@@ -44,11 +44,33 @@ function emptyMigrationSiteNotice(adminChatUrl = "", appDownloadUrl = "", showDo
     adminAvatarUrl: "",
     adminChatUrl,
     appDownloadUrl,
+    items: [],
     latestAppUpdateAt: 0,
     primaryText: "",
     showDownload,
     telegramUrl: "https://t.me/afteruapp",
     updatedAt: 0
+  };
+}
+
+function normalizeMigrationSiteNotice(
+  value: unknown,
+  fallback = emptyMigrationSiteNotice()
+): MigrationSiteNotice {
+  if (!isRecord(value)) {
+    return fallback;
+  }
+
+  return {
+    adminAvatarUrl: normalizeString(value.adminAvatarUrl),
+    adminChatUrl: normalizeString(value.adminChatUrl) || fallback.adminChatUrl,
+    appDownloadUrl: normalizeString(value.appDownloadUrl) || fallback.appDownloadUrl,
+    items: Array.isArray(value.items) ? value.items.map(normalizeString).filter(Boolean) : [],
+    latestAppUpdateAt: Math.max(0, normalizeNumber(value.latestAppUpdateAt)),
+    primaryText: normalizeString(value.primaryText),
+    showDownload: typeof value.showDownload === "boolean" ? value.showDownload : fallback.showDownload,
+    telegramUrl: normalizeString(value.telegramUrl) || "https://t.me/afteruapp",
+    updatedAt: Math.max(0, normalizeNumber(value.updatedAt))
   };
 }
 
@@ -604,6 +626,7 @@ export function normalizePhpRecentPreviewBootstrapResponse(payload: unknown): Ph
       show_app_download: false,
       app_download_url: "",
       notice_admin_chat_url: "",
+      site_notice: emptyMigrationSiteNotice(),
       poll_interval_ms: 12000
     };
   }
@@ -623,6 +646,14 @@ export function normalizePhpRecentPreviewBootstrapResponse(payload: unknown): Ph
     show_app_download: normalizeBoolean(payload.show_app_download),
     app_download_url: normalizeString(payload.app_download_url),
     notice_admin_chat_url: normalizeString(payload.notice_admin_chat_url),
+    site_notice: normalizeMigrationSiteNotice(
+      payload.site_notice,
+      emptyMigrationSiteNotice(
+        normalizeString(payload.notice_admin_chat_url),
+        normalizeString(payload.app_download_url),
+        normalizeBoolean(payload.show_app_download)
+      )
+    ),
     poll_interval_ms: Math.max(3000, normalizeNumber(payload.poll_interval_ms) || 12000)
   };
 }
@@ -645,7 +676,7 @@ export function mapPhpRecentPreviewBootstrapToMigrationRecentBootstrapResponse(
     showAppDownload: payload.show_app_download,
     appDownloadUrl: payload.app_download_url,
     noticeAdminChatUrl: payload.notice_admin_chat_url,
-    siteNotice: emptyMigrationSiteNotice(payload.notice_admin_chat_url, payload.app_download_url, payload.show_app_download),
+    siteNotice: payload.site_notice,
     pollIntervalMs: payload.poll_interval_ms
   };
 }
@@ -673,6 +704,7 @@ export function normalizePhpChatPreviewBootstrapResponse(payload: unknown): PhpC
       other_public_key: null,
       group_member_keys: {},
       upload_limits: normalizePhpChatUploadLimits(null),
+      site_notice: emptyMigrationSiteNotice(),
       current_user_crypto: null
     };
   }
@@ -700,6 +732,7 @@ export function normalizePhpChatPreviewBootstrapResponse(payload: unknown): PhpC
     other_public_key: normalizePublicKeyJwk(payload.other_public_key),
     group_member_keys: normalizePreviewPublicKeyMap(payload.group_member_keys),
     upload_limits: normalizePhpChatUploadLimits(payload.upload_limits),
+    site_notice: normalizeMigrationSiteNotice(payload.site_notice),
     current_user_crypto: normalizeCurrentUserCryptoState(payload.current_user_crypto)
   };
 }
@@ -731,7 +764,7 @@ export function mapPhpChatPreviewBootstrapToMigrationChatBootstrapResponse(
     groupMemberCount: 0,
     canManageGroup: false,
     uploadLimits: mapPhpChatUploadLimitsToMigrationChatUploadLimits(payload.upload_limits),
-    siteNotice: emptyMigrationSiteNotice(),
+    siteNotice: payload.site_notice,
     currentUserCrypto: payload.current_user_crypto
   };
 }

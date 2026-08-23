@@ -3503,6 +3503,17 @@ if ($action === 'react_recent_preview_bootstrap') {
         'show_app_download' => !app_is_embedded_app_request() && !app_is_ios_request(),
         'app_download_url' => app_download_url(),
         'notice_admin_chat_url' => app_preview_chat_url(['cid' => build_cid($myEmail, 'admin@afteru.ir')]),
+        'site_notice' => [
+            'adminAvatarUrl' => app_site_notice_admin_avatar_url(),
+            'adminChatUrl' => app_preview_chat_url(['cid' => build_cid($myEmail, 'admin@afteru.ir')]),
+            'appDownloadUrl' => app_download_url(),
+            'items' => app_site_notice_items(),
+            'latestAppUpdateAt' => app_latest_app_update_timestamp(),
+            'primaryText' => app_site_notice_primary_text(),
+            'showDownload' => !app_is_embedded_app_request() && !app_is_ios_request(),
+            'telegramUrl' => 'https://t.me/afteruapp',
+            'updatedAt' => app_site_notice_updated_timestamp(),
+        ],
         'poll_interval_ms' => 12000,
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
@@ -3770,6 +3781,17 @@ if ($action === 'react_chat_preview_bootstrap') {
             'call_video_max_bytes' => APP_CALL_VIDEO_MAX_BYTES,
             'call_video_max_duration_seconds' => APP_CALL_VIDEO_MAX_DURATION_SECONDS,
             'media_retention_hours' => app_effective_media_retention_hours($myEmail),
+        ],
+        'site_notice' => [
+            'adminAvatarUrl' => app_site_notice_admin_avatar_url(),
+            'adminChatUrl' => app_preview_chat_url(['cid' => build_cid($myEmail, 'admin@afteru.ir')]),
+            'appDownloadUrl' => app_download_url(),
+            'items' => app_site_notice_items(),
+            'latestAppUpdateAt' => app_latest_app_update_timestamp(),
+            'primaryText' => app_site_notice_primary_text(),
+            'showDownload' => !app_is_embedded_app_request() && !app_is_ios_request(),
+            'telegramUrl' => 'https://t.me/afteruapp',
+            'updatedAt' => app_site_notice_updated_timestamp(),
         ],
         'current_user_crypto' => [
             'email' => $myEmail,

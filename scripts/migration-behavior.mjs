@@ -135,6 +135,17 @@ try {
   assert(loginCookies.some((cookie) => cookie.startsWith("PHPSESSID=")), "authenticated session cookie is missing");
   assert(loginCookies.some((cookie) => cookie.startsWith("afteru_remember=")), "persistent login cookie is missing");
 
+  const recentBootstrap = await app.inject({
+    method: "GET",
+    url: "/api/migration/bootstrap/recent",
+    headers: { cookie: authenticatedCookieHeader }
+  });
+  const recentBootstrapPayload = recentBootstrap.json();
+  assert(recentBootstrap.statusCode === 200 && recentBootstrapPayload.ok === true, "recent bootstrap failed");
+  assert(recentBootstrapPayload.siteNotice?.primaryText?.startsWith("این پلتفرم از اولین روز"), "site notice primary text is missing");
+  assert(recentBootstrapPayload.siteNotice?.items?.length === 3, "site notice must retain the three production items");
+  assert(recentBootstrapPayload.siteNotice.items[0].includes("در ۳ مرحله رمزنگاری می‌شوند"), "site notice security text was shortened");
+
   const argonSession = await app.inject({ method: "GET", url: "/api/migration/auth/session" });
   const argonLogin = await app.inject({
     method: "POST",

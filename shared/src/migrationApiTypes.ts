@@ -584,6 +584,7 @@ export interface MigrationSiteNotice {
   adminAvatarUrl: string;
   adminChatUrl: string;
   appDownloadUrl: string;
+  items: string[];
   latestAppUpdateAt: number;
   primaryText: string;
   showDownload: boolean;

@@ -29,7 +29,6 @@ export function RecentHomeControls({
               راهنما
             </button>
             {config.settingsUrl ? <a href={config.settingsUrl} className="top-link">تنظیمات</a> : null}
-            {config.legacyHomeUrl ? <a href={config.legacyHomeUrl} className="top-link">نسخه قدیمی</a> : null}
             <button
               type="button"
               className="top-link top-link-button"
@@ -44,15 +43,15 @@ export function RecentHomeControls({
         </div>
         <div className="top-bar-account">
           {config.currentUserAvatarUrl ? (
-            <span className="app-avatar-link" aria-hidden="true">
-              <span className="app-avatar">
+            <a href={config.settingsUrl} className="app-avatar-link" aria-label="رفتن به تنظیمات حساب">
+              <span className="app-avatar" aria-hidden="true">
                 <img src={config.currentUserAvatarUrl} alt="" className="app-avatar-image" />
               </span>
-            </span>
+            </a>
           ) : (
-            <span className="app-avatar-link" aria-hidden="true">
-              <span className="app-avatar app-avatar-placeholder">{config.currentUserAvatarInitial || "؟"}</span>
-            </span>
+            <a href={config.settingsUrl} className="app-avatar-link" aria-label="رفتن به تنظیمات حساب">
+              <span className="app-avatar app-avatar-placeholder" aria-hidden="true">{config.currentUserAvatarInitial || "؟"}</span>
+            </a>
           )}
         </div>
         <SiteNotice notice={config.siteNotice} />

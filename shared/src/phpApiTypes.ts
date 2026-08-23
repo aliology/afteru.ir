@@ -1,5 +1,6 @@
 import type { ChatPublicKeyJwk } from "./authTypes";
 import type { CurrentUserCryptoState, MessageVersion, ThreadType } from "./chatTypes";
+import type { MigrationSiteNotice } from "./migrationApiTypes";
 
 export interface PhpChatReactionSummaryItem {
   emoji: string;
@@ -192,6 +193,7 @@ export interface PhpRecentPreviewBootstrapResponse {
   show_app_download: boolean;
   app_download_url: string;
   notice_admin_chat_url: string;
+  site_notice: MigrationSiteNotice;
   poll_interval_ms: number;
 }
 
@@ -216,5 +218,6 @@ export interface PhpChatPreviewBootstrapResponse {
   other_public_key: ChatPublicKeyJwk | null;
   group_member_keys: PhpPreviewPublicKeyMap;
   upload_limits: PhpChatUploadLimits;
+  site_notice: MigrationSiteNotice;
   current_user_crypto: CurrentUserCryptoState | null;
 }
